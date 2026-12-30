@@ -104,7 +104,7 @@ final class KeyArt {
         private final Paint dots;
 
         Opened(Context c, String of) {
-            super(c, "Your key, and the app that it opens", 850);
+            super(c, "Your key and the app it opens", 850);
             land = new Land(Land.read(of));
             app = Look.icon(c, R.drawable.app_messages, c.getColor(R.color.accent));
             dots = ink(c.getColor(R.color.key));
@@ -579,7 +579,7 @@ final class KeyArt {
         int side = Look.dp(c, 16);
         top.setPadding(side, Look.dp(c, 11), side, Look.dp(c, 11));
         top.setBackgroundColor(0xffdfe8df);
-        TextView name = Look.text(c, "A made-up shop", 15, R.color.ink), is = Look.text(c, go != null ? "Sign in" : "You're signed in", 13, R.color.ink);
+        TextView name = Look.text(c, "Sample shop", 15, R.color.ink), is = Look.text(c, go != null ? "Sign in" : "You're signed in", 13, R.color.ink);
         name.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
         Look.add(top, name, 0, 0, 1);
         top.addView(is);
@@ -599,7 +599,7 @@ final class KeyArt {
             b.setCompoundDrawablePadding(Look.dp(c, 10));
             Look.add(in, b, 14, LinearLayout.LayoutParams.WRAP_CONTENT, 0);
         } else {
-            TextView n = Look.text(c, "7c1e 09ab f3d2 58e0", 16, R.color.ink), two = Look.text(c, "That's a key for this shop alone.", 14, R.color.mid);
+            TextView n = Look.text(c, "7c1e 09ab f3d2 58e0", 16, R.color.ink), two = Look.text(c, "This key is only for this shop.", 14, R.color.mid);
             n.setTypeface(Typeface.MONOSPACE);
             n.setTextColor(0xff23201c);
             Look.add(in, n, 10).setGravity(android.view.Gravity.CENTER);

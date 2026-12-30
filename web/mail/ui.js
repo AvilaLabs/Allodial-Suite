@@ -135,7 +135,7 @@ Mail.ui = (() => {
   const long = (t) => (t ? `${new Date(t).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })}, ${time(t)}` : 'No date');
   const size = (n) => (n < 1000 ? `${n} bytes` : n < 1e6 ? `${Math.round(n / 1e3)} KB` : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`);
   const many = (n, one) => `${n.toLocaleString('en')} ${one}${n === 1 ? '' : 's'}`;
-  const nameOf = ([mail, name] = ['']) => (name || mail || 'Nobody').replace(/^["']|["']$/g, '');
+  const nameOf = ([mail, name] = ['']) => (name || mail || 'No one').replace(/^["']|["']$/g, '');
   const token = (n = 12) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');
   return { EASE, still, touch, here, push, MAC, pic, key, round, button, Layer, time, midnight, short, long, size, many, nameOf, token };
 })();

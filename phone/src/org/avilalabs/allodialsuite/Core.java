@@ -24,7 +24,7 @@ final class Core {
         } catch (OutOfMemoryError e) {
             // said below
         }
-        return said(4, "There isn't enough memory for this.");
+        return said(4, "Not enough memory.");
     }
 
     static byte[] said(int how, String why) {

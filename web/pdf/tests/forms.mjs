@@ -10,12 +10,12 @@ const form = Pdf.clean(new Pdf.Doc(Pdf.bytes(Pdf.raw(tools.pdf([W('/FT/Tx/T(name
 const plain = tools.pdf([W('/FT/Sig/T(sig)', 420)], '', '', [0, 0, 612, 792], '/Annots[1 0 R]');
 live('forms', 8103, async (w) => {
   const p = await start(w), { same, check } = w, values = () => p.js('Object.fromEntries(Pdf.fields(page.app.book.doc).map((f) => [f.name, f.value]))'), errors = async () => (await p.js("document.querySelector('.alpdf-toasts')?.textContent || ''"));
-  await p.js("page.app.view.zoomTo('page')"); await p.open(form, 'Form'); await p.calm(); check('it says that scripts aren’t run', await p.js("/worked out by a script/.test(document.querySelector('.alpdf-notices').textContent)"));
+  await p.js("page.app.view.zoomTo('page')"); await p.open(form, 'Form'); await p.calm(); check('it says that scripts aren’t run', await p.js("/calculated by a script/.test(document.querySelector('.alpdf-notices').textContent)"));
   await p.click('.alpdf-field.text'); await p.type('Zoë Łuczak'); await p.shot('field'); await p.key('Tab'); await p.type('One line'); await p.key('Enter'); await p.type('and another'); await p.key('Tab'); await p.keys('P'); await p.key('Tab');
   await p.wait(50); await p.click('.alpdf-field.tick'); await p.click('(() => document.querySelectorAll(".alpdf-field.radio")[0])()'); await p.key('ArrowRight'); await p.click('(() => [...document.querySelectorAll(".alpdf-field.text")].at(-1))()'); await p.type('1234567'); await p.key('Escape');
   await p.js("(() => { const l = document.querySelector('.alpdf-field.list'); l.options[0].selected = l.options[2].selected = true; l.dispatchEvent(new Event('change')); })()");
   const v = await values(); same('everything is filled in', [v.name, v.about, v.land, v.days, v.yes !== 'Off', v.size, v.post], ['Zoë Łuczak', 'One line\nand another', ['Peru'], ['Mon', 'Wed'], true, 'L', '12345']);
-  await p.calm(); await p.shot('filled'); await p.click('.alpdf-field.sign'); check('a place for a signature is only shown', /doesn’t sign/.test(await errors()));
+  await p.calm(); await p.shot('filled'); await p.click('.alpdf-field.sign'); check('a place for a signature is only shown', /can’t sign it here/.test(await errors()));
   const bytes = await p.saved(), d = new Pdf.Doc(bytes); same('and saved', Pdf.fields(d).find((f) => f.name === 'name').value, 'Zoë Łuczak'); check('what was there before is still the beginning', form.every((x, i) => x === bytes[i]));
   if (tools.pdftotext) check('another program shows the answers', /Switzerland|Peru/.test(tools.words(bytes, 1)) && /and another/.test(tools.words(bytes, 1)), tools.words(bytes, 1));
   await p.js('page.app.view.el.focus()'); for (let i = 0; i < 9; i++) await p.key('z', 2); same('undo empties it again', (await values()).name, ''); await p.key('y', 2); same('and redo', (await values()).name, 'Zoë Łuczak');

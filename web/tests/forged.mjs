@@ -14,30 +14,30 @@ await live('forged', 7421, async (w) => {
   await w.until('it asks whose key that is', async () => /Did your own Allodial Key answer/.test(await says(a))); await a.shot('forged-first'); await sleep(1500);
   w.check('nothing is written down before', [await notes(a), stored() - before, await a.js('S.ready||false')].join() === '0,0,false', [await notes(a), stored() - before]);
   for (const x of ['real.nextKey(null)', 'real.keys.again()']) w.check(`${x.slice(0, 15)} doesn’t get around it`, /whose key/.test(await fails(a, x)), await fails(a, x));
-  await a.load(); await w.until('it starts over if the window is closed', async () => /only yours/.test(await says(a)));
+  await a.load(); await w.until('it starts over if the window is closed', async () => /No account needed/.test(await says(a)));
   await give(A, a, 'Use Allodial Key', forger, 0); await w.until('and asks again', async () => /Did your own/.test(await says(a))); await a.unwatched(() => a.click(a.text('No, or', 'dialog'), { wait: 900 }));
-  await w.until('a no forgets it', async () => /only yours/.test(await says(a))); w.check('altogether', await notes(a) === 0 && stored() === before);
+  await w.until('a no forgets it', async () => /No account needed/.test(await says(a))); w.check('altogether', await notes(a) === 0 && stored() === before);
   // files of the forger, so that there is something under that key
   const [X, x] = await start(forger, 0); await sure(x); await x.add([['Welcome.txt', 'hello']]); await x.safe(); before = stored();
   await give(A, a, 'Use Allodial Key', forger, 0); await w.until('planted files are shown and not taken for granted', async () => { const s = await says(a); return /Are these your files/.test(s) && s.includes('Welcome.txt'); }); await a.shot('forged-planted');
-  w.check('still nothing written', await notes(a) === 0 && stored() === before); await a.unwatched(() => a.click(a.text('No, they', 'dialog'), { wait: 900 })); await w.until('that is a no as well', async () => /only yours/.test(await says(a)));
+  w.check('still nothing written', await notes(a) === 0 && stored() === before); await a.unwatched(() => a.click(a.text('No, they', 'dialog'), { wait: 900 })); await w.until('that is a no as well', async () => /No account needed/.test(await says(a)));
   // a no in Allodial Key
-  await toApp(a); url = await asked(a); await bring(A, new URL(url).searchParams.get('return') + '#allodial-key=denied'); await w.until('it hears of a no', async () => /said no in Allodial Key/.test(await says(a))); await a.shot('forged-denied');
+  await toApp(a); url = await asked(a); await bring(A, new URL(url).searchParams.get('return') + '#allodial-key=denied'); await w.until('it hears of a no', async () => /declined in Allodial Key/.test(await says(a))); await a.shot('forged-denied');
   // Anybody could have sent that, so the answer to the same question still counts.
   await reply(A, me, url, 0); await sure(a); await w.until('the real one opens', opened(a)); await a.add([['Mine.txt', 'with my key']]); await a.safe();
   // the next start, when the notes know the key
-  await a.load(); await w.until('it asks at the next start', async () => /doesn’t keep your key/.test(await says(a)));
+  await a.load(); await w.until('it asks at the next start', async () => /doesn’t store your key/.test(await says(a)));
   for (const n of [0, 5]) {
     await give(A, a, 'Use Allodial Key', forger, n); await w.until(`number ${n} doesn’t open it`, async () => (n ? /Your key was replaced/ : /doesn’t open your files/).test(await says(a)));
-    url = await give(A, a, 'Continue', forger, n); w.check('it asks for the one that is missing', earlier(url) === '0', url); await w.until('and leaves it at that', async () => /doesn’t have the key that your files/.test(await says(a)));
-    await a.click(a.text('Try again', 'dialog')); await w.until('from the start', async () => /doesn’t keep your key/.test(await says(a)));
+    url = await give(A, a, 'Continue', forger, n); w.check('it asks for the one that is missing', earlier(url) === '0', url); await w.until('and leaves it at that', async () => /can’t open your files/.test(await says(a)));
+    await a.click(a.text('Try again', 'dialog')); await w.until('from the start', async () => /doesn’t store your key/.test(await says(a)));
   }
   await give(A, a, 'Use Allodial Key', me, 0); await w.until('the real one does', opened(a)); w.check('with everything', await textOf(a, 'Mine.txt') === 'with my key');
   // a new key for a drive that is open
   const as = async () => { await a.js(`theNextKey(dialog(),null,()=>window.went=true)`); await a.js(`$('dialog.box').showModal()`); };
   const still = async (over = false) => w.check('nothing has moved', await a.js(`!window.went&&S.number===0&&S.generation===0&&S.over===${over}`), await a.js('[window.went,S.number,S.generation,S.over]'));
   const both = async () => {
-    await give(A, a, 'Continue', forger, 1); await w.until('a key without mine isn’t taken', async () => /key you have now is missing/.test(await says(a)));
+    await give(A, a, 'Continue', forger, 1); await w.until('a key without mine isn’t taken', async () => /current key is missing/.test(await says(a)));
     w.check('not even by force', /makes no sense/.test(await fails(a, 'real.keys.begin()')) && /isn't here yet/.test(await fails(a, 'real.nextKey(null)')));
     url = await give(A, a, 'Ask for it', forger, 1); w.check('it asks for mine', earlier(url) === '0', url); await w.until('and gives up', async () => /doesn’t have your key/.test(await says(a)));
   };

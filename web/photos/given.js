@@ -14,10 +14,10 @@ function preview(bytes) {
   const doc = F.read(bytes), albums = [...doc.albums.values()].sort((a, b) => (b.made || 0) - (a.made || 0) || F.order(a.id, b.id)), stars = [...doc.pics.values()].filter((p) => p.star).length;
   const paras = albums.slice(0, 6).map((a) => `${a.name || 'Album'}, ${a.pics.size}`);
   if (stars) paras.push(count(stars, 'favourite'));
-  return { title: 'Photos', paras: paras.length ? paras : ['Your pictures by date, and in albums'] };
+  return { title: 'Photos', paras: paras.length ? paras : ['Your photos by date and album'] };
 }
 function text(bytes) { const doc = F.read(bytes); return [...[...doc.albums.values()].flatMap((a) => [a.name, a.note]), ...[...doc.pics.values()].map((p) => p.note)].filter(Boolean).join('\n'); }
 Object.assign(P, { blank: () => F.write(F.make()), preview, text, imports: {}, exports: {}, given: { KINDS, ending, kindOf, count, size } });
 /** What there is to see in Drive's made-up files: an album with the pictures that have these ids. */
-P.sample = (ids) => { const F = P.format, doc = F.make(); doc.albums.set('sampleseaside', F.joined(F.album({ id: 'sampleseaside', name: 'By the sea', made: 1760000000000 }), ids)); doc.pics.set(ids[0], F.pic({ id: ids[0], star: 1, note: 'Before anybody else was up' })); return F.write(doc); };
+P.sample = (ids) => { const F = P.format, doc = F.make(); doc.albums.set('sampleseaside', F.joined(F.album({ id: 'sampleseaside', name: 'By the sea', made: 1760000000000 }), ids)); doc.pics.set(ids[0], F.pic({ id: ids[0], star: 1, note: 'Before anyone else was up' })); return F.write(doc); };
 })();

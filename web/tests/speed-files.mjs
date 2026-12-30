@@ -2,7 +2,7 @@
 // same ones come out each time. A small Drive has what somebody has after a week, and a large one what somebody has after years.
 
 /** What all of the makers use. */
-const TOOLS = `{const W='the garden behind our house was made of gravel and nobody ever went there because it was hot in summer and wet in winter so four families met one evening to talk about soil and trees and who would water them'.split(' ');
+const TOOLS = `{const W='the garden behind our house was made of gravel and no one ever went there because it was hot in summer and wet in winter so four families met one evening to talk about soil and trees and who would water them'.split(' ');
   let s=7;const r=(n)=>{s=Math.imul(s^(s>>>15),2246822519)+0x9e3779b9>>>0;return s%n},line=(n)=>Array.from({length:n},()=>W[r(W.length)]).join(' ');
   window.Mk={r,line,put:(kind,name,bytes)=>add(kind,name,real.withFile(new Blob([bytes])),bytes.length)}}`;
 

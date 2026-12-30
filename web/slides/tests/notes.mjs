@@ -36,7 +36,7 @@ live('notes', 7716, async (w) => {
   await p.js(`(Slides.apart=false,1)`); await sleep(500); check('and that it isn’t', !SAID.test(await there()));
   // One screen, and you want them anyway
   await p.js(`(()=>{const d=Slides.now().around.showing.other.document;[...d.querySelectorAll('button')].find(b=>/Show my notes here/.test(b.textContent)).click();return 1})()`); await sleep(100);
-  check('if you say so they are shown, and it stays written there who sees them', SAID.test(await there()) && /Whoever sees this screen sees your notes/.test(await there()), await there()); await shot('notes-agreed');
+  check('if you say so they are shown, and it stays written there who sees them', SAID.test(await there()) && /Notes are visible to anyone who can see this screen/.test(await there()), await there()); await shot('notes-agreed');
   await p.js(`(Slides.apart=true,1)`); await sleep(500); await p.js(`(Slides.apart=false,1)`); await sleep(500); check('that was for this screen, and not for later', !SAID.test(await there()));
   await p.js(`(Slides.apart=true,1)`); await sleep(500); const v = (e) => p.js(`(()=>{const s=Slides.now().around.showing;return ${e}})()`);
   check('a clock and the next slide', /0:\d\d/.test(await there()) && /Second/.test(await v('s.v.then.textContent')));
@@ -50,12 +50,12 @@ live('notes', 7716, async (w) => {
   // No second window
   await p.js(`window.open=()=>null`); await begin(); await p.key('s'); await sleep(100);
   check('without a second window it asks first', !!await p.js(`!!${ask}`) && !SAID.test(await here()) && !await p.js(`!!${view}`)); await p.shot('notes-ask');
-  check('and says who would see them', /Everybody who sees this screen would see your notes/.test(await here()));
+  check('and says who would see them', /Anyone who can see this screen would see your notes/.test(await here()));
   await p.key('Enter'); await sleep(60); check('Enter at once means no', !await p.js(`!!${ask}||!!${view}`) && await now() === 'a', await now());
   await p.key('s'); await p.key('Escape'); check('so does Escape, and it goes on presenting', !await p.js(`!!${ask}`) && await now() === 'a');
   await p.key('s'); await p.key('PageDown'); check('a clicker goes on and takes the question away', !await p.js(`!!${ask}||!!${view}`) && await now() === 'b'); await p.key('PageUp');
   await p.key('s'); await p.click([80, 80]); check('a click beside it only takes it away', !await p.js(`!!${ask}`) && await now() === 'a');
-  await p.key('s'); await p.click(p.button('Show them here')); await sleep(100); check('if you say so they are next to the slide', await p.js(`!!document.querySelector('.sl-show.beside .sl-speaker')`) && SAID.test(await here()) && /Whoever sees this screen sees your notes/.test(await here()), await here()); await p.shot('notes-beside');
+  await p.key('s'); await p.click(p.button('Show them here')); await sleep(100); check('if you say so they are next to the slide', await p.js(`!!document.querySelector('.sl-show.beside .sl-speaker')`) && SAID.test(await here()) && /Notes are visible to anyone who can see this screen/.test(await here()), await here()); await p.shot('notes-beside');
   await p.key('ArrowRight'); await sleep(100); check('and go on with it', /Name the price/.test(await here())); await p.key('s'); check('S takes them away', !await p.js(`!!${view}`) && !SAID.test(await here()));
   await p.key('s'); check('and the next time it asks again', await p.js(`!!${ask}&&!${view}`)); await p.key('Escape'); await p.key('Escape'); await sleep(100); check('Escape ends it', !await now());
 

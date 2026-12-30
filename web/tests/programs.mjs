@@ -49,7 +49,7 @@ await live('programs', 7417, async (w) => {
   w.check('an old version can only be read', await a.js(`$('dialog.viewer').program.el.querySelector('.docs-edit')?.isContentEditable!==true`));
   for (let i = 0; i < 40 && await a.js(`!$('dialog.viewer .docs-edit')||$('dialog.viewer .docs-edit').textContent.includes('a7')||$('[aria-label="Older version"]')==null`); i++) { await a.click('[aria-label="Older version"]'); await sleep(250); }
   const old = await screen(a);
-  await a.click(a.text('Bring this version back')); await sleep(300);
+  await a.click(a.text('Restore this version')); await sleep(300);
   await w.until('the old version is back on the other screen', async () => (await screen(b)) === old && !old.includes('a7'), 15000);
   await sleep(1500); await b.click('.docs-edit'); await b.type('The hedge is after');
   await w.until('and writing goes on from it', async () => { const t = await words(a, 'Untitled.aldoc'); return t.includes('after') && !t.includes('a7'); }, 15000);
@@ -94,7 +94,7 @@ await live('programs', 7417, async (w) => {
   await a.add([['Costs.csv', 'What,Cost,Part\nTimber,120,007\nNails,8,012\n']]); await w.until('a table is there', async () => (await a.names()).includes('Costs.csv')); await sleep(700);
   await open(a, 'Costs.csv'); await w.until('it opens as text', () => a.js(`$('dialog.viewer textarea')?.value.includes('Timber')`));
   await a.click(a.text('Open in Sheets', '.viewbar')); await w.until('it shows first how it is read', () => a.js(`/Zeros in front/.test($('dialog.als-dialog[open], dialog[open].wide')?.innerText)`)); await a.shot('live-csv-first');
-  await a.click(a.text('Cancel', 'dialog.wide')); await sleep(300); w.check('and leaves it if somebody says so', (await a.js(`!!$('dialog.viewer textarea')&&![...S.files.values()].some(f=>cur(f)?.name==='Costs.alsheet')`)));
+  await a.click(a.text('Cancel', 'dialog.wide')); await sleep(300); w.check('and leaves it if someone says so', (await a.js(`!!$('dialog.viewer textarea')&&![...S.files.values()].some(f=>cur(f)?.name==='Costs.alsheet')`)));
   await a.click(a.text('Open in Sheets', '.viewbar')); await sleep(300); await a.click(a.text('Open', 'dialog.wide'));
   await w.until('and then as a spreadsheet', () => a.js(`!!$('dialog.viewer .als canvas')`)); await sleep(500); await a.shot('live-csv');
   await shut(w, a);

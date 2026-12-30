@@ -22,7 +22,7 @@ addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLow
 async function leave(go) {
   await now?.program.save();
   if (!dirty) { go(); return; }
-  const box = dialog('Leave this one?', h('p', {}, 'What you have changed isn’t saved to your computer yet.'), [button('Stay', () => box.close()), button('Leave it', () => { box.close(); go(); }, 'solid')]);
+  const box = dialog('Leave this one?', h('p', {}, 'Your changes aren’t saved to your computer yet.'), [button('Stay', () => box.close()), button('Leave it', () => { box.close(); go(); }, 'solid')]);
 }
 async function take(f) {
   try {

@@ -23,7 +23,7 @@
   /** Asks before something that isn't saved goes away. */
   function leave(then) {
     if (kept && !shown?.unsaved) return then();
-    const box = h('dialog', { class: 'box' }, h('h2', {}, 'It isn’t saved'), h('p', {}, 'What you wrote is only in this window.'), h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.close() }, 'Cancel'), h('button', { class: 'quiet', onclick: () => { box.close(); then(); } }, 'Go on without it'), h('button', { class: 'solid', onclick: async () => { box.close(); await save(); if (kept) then(); } }, 'Save')));
+    const box = h('dialog', { class: 'box' }, h('h2', {}, 'Not saved'), h('p', {}, 'Your changes are only in this window.'), h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.close() }, 'Cancel'), h('button', { class: 'quiet', onclick: () => { box.close(); then(); } }, 'Continue without saving'), h('button', { class: 'solid', onclick: async () => { box.close(); await save(); if (kept) then(); } }, 'Save')));
     box.addEventListener('close', () => box.remove());
     document.body.append(box);
     box.showModal();
@@ -32,14 +32,14 @@
     await shown.save();
     bytes = F.write(shown.editor.board);
     try {
-      if (!handle && window.showSaveFilePicker) handle = await showSaveFilePicker({ suggestedName: `${name || 'Board'}.alnotes`, types: [{ description: 'Board of notes', accept: { 'application/x-allodial-notes': ['.alnotes'] } }] });
+      if (!handle && window.showSaveFilePicker) handle = await showSaveFilePicker({ suggestedName: `${name || 'Board'}.alnotes`, types: [{ description: 'Notes board', accept: { 'application/x-allodial-notes': ['.alnotes'] } }] });
       if (handle) return await write();
     } catch (e) { if (e.name === 'AbortError') return; handle = null; }
     shown.editor.download(new Blob([bytes]), `${name || 'Board'}.alnotes`);
     kept = true; state();
   }
   async function pick() {
-    if (window.showOpenFilePicker) try { const [f] = await showOpenFilePicker({ types: [{ description: 'Boards of notes', accept: { 'application/octet-stream': ['.alnotes'] } }] }); return take(await f.getFile(), f); } catch (e) { if (e.name === 'AbortError') return; }
+    if (window.showOpenFilePicker) try { const [f] = await showOpenFilePicker({ types: [{ description: 'Notes boards', accept: { 'application/octet-stream': ['.alnotes'] } }] }); return take(await f.getFile(), f); } catch (e) { if (e.name === 'AbortError') return; }
     const i = h('input', { type: 'file', accept: '.alnotes', onchange: () => i.files[0] && take(i.files[0]) });
     i.click();
   }
@@ -57,7 +57,7 @@
     const notes = [
       { title: 'Shopping', pin: 1, color: 'sand', labels: ['home'], body: [check('Oat milk'), check('Bread'), check('Tomatoes'), check('the small ones', { in: 1 }), check('Coffee', { done: 1 }), check('Dish soap', { done: 1 })] },
       { title: 'Ideas for the lake', pin: 1, color: 'sky', labels: ['trip'], body: [say('Three days are enough if we take the early train.'), dot('Swim before breakfast'), dot('Walk to the old mill'), dot('Boat, if the wind is low')], remind: { at: clock(2, 9) } },
-      { title: '', body: [say('Mara says the plumber comes on Thursday between nine and eleven. Somebody has to be there.')], remind: { at: clock(1, 8) } },
+      { title: '', body: [say('Mara says the plumber comes on Thursday between nine and eleven. Someone has to be there.')], remind: { at: clock(1, 8) } },
       { title: 'Bread', color: 'clay', body: [say('Dough', { is: 'h2' }), say('500 g flour', { is: 'number' }), say('350 g water', { is: 'number' }), say('10 g salt', { is: 'number' }), say('a little yeast', { is: 'number' }), say(''), rich(['Leave it '], ['overnight', { b: 1 }], [' in the fridge. Bake it hot, with a lid for the first '], ['25 minutes', { b: 1 }], ['.'])] },
       { title: 'The way to the hut', labels: ['trip'], media: [{ draw: 'sampledraw', w: 1000, h: 620, strokes: [wave(470, 0), wave(510, 1.4), wave(550, 2.6), draw('ink', 9, [[90, 420], [240, 250], [330, 330], [500, 110], [690, 330], [760, 280], [920, 420]]), draw('red', 9, [[180, 420], [260, 370], [390, 385], [470, 300], [560, 290], [610, 240]]), draw('red', 9, [[590, 215], [635, 262]]), draw('red', 9, [[635, 212], [588, 266]])] }], body: [say('Left at the big stone, then up.')] },
       { title: 'Books', body: [check('The one about moss'), check('Something short for the train'), check('A cookbook for two', { done: 1 })] },

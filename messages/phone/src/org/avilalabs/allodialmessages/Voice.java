@@ -287,7 +287,7 @@ final class Voice {
 
         void tap(float x) {
             if (!u.n.e.optBoolean("whole")) {
-                on.tell("It is still on its way.");
+                on.tell("Still downloading.");
                 return;
             }
             if (x > right() && Voice.at(u.n.id) >= 0) {

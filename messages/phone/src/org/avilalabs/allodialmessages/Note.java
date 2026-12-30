@@ -94,7 +94,7 @@ final class Note {
         return switch (kind) {
             case "file" -> hidden() ? "Hidden message" : words.isEmpty() ? what() : words;
             case "voice" -> "Voice message";
-            case "ask" -> "Check who it is: " + text;
+            case "ask" -> "Verify: " + text;
             default -> hidden() ? "Hidden message" : text;
         };
     }

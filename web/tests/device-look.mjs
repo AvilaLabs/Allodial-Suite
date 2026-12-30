@@ -27,19 +27,19 @@ await live('device-look', 7465, async (w) => {
   // the new one is a phone, and then a laptop
   for (const [kind, fresh, old] of [['phone', ['phone', 'small'], ['laptop', 'low']], ['laptop', ['laptop', 'low'], ['phone', 'small']]]) {
     const B = await w.browser(), b = await window(B), at = `new-${kind}`;
-    await is(b, 'Your files, and only yours'); await press(b, 'I’ve used'); await is(b, 'Where is your key?'); await look(b, `${at}-0-where`, fresh);
+    await is(b, 'Private file storage'); await press(b, 'I’ve used'); await is(b, 'Where is your key?'); await look(b, `${at}-0-where`, fresh);
     await begin(b); await look(b, `${at}-1-shows`, fresh);
     await add(a, null); await w.until('it asks', () => a.js(`!!$('dialog.device-box .secret')`)); await look(a, `${at}-old-0-password`, old); await press(a, 'Cancel'); await add(a); await look(a, `${at}-old-1-reads`, old);
-    await see(a, await shown(b)); await is(a, 'Do both show the same letters?'); await look(a, `${at}-old-2-same`, old); await press(a, 'Yes, the same'); await is(a, 'Show this to the new device'); await look(a, `${at}-old-3-shows`, old);
-    await press(b, 'Read its code'); await is(b, 'Read the code on the other one'); await look(b, `${at}-2-reads`, fresh); await see(b, await shown(a)); await is(b, 'Do both show the same letters?'); await look(b, `${at}-3-same`, fresh);
+    await see(a, await shown(b)); await is(a, 'Do both devices show the same letters?'); await look(a, `${at}-old-2-same`, old); await press(a, 'Yes, the same'); await is(a, 'Show this to the new device'); await look(a, `${at}-old-3-shows`, old);
+    await press(b, 'Read its code'); await is(b, 'Scan the code on the other device'); await look(b, `${at}-2-reads`, fresh); await see(b, await shown(a)); await is(b, 'Do both devices show the same letters?'); await look(b, `${at}-3-same`, fresh);
     await press(b, 'Yes, the same'); await is(b, 'Choose a password'); await look(b, `${at}-4-password`, fresh); await choose(b); await w.until('it is open', opened(b));
-    await w.until('there is nothing from the other one, and it says why', () => b.js(`/nothing from there is here/.test($('dialog.box')?.textContent)`)); await look(b, `${at}-5-nothing`, fresh); await press(b, 'Continue'); await press(a, 'Done');
+    await w.until('there is nothing from the other one, and it says why', () => b.js(`/once both/.test($('dialog.box')?.textContent)`)); await look(b, `${at}-5-nothing`, fresh); await press(b, 'Continue'); await press(a, 'Done');
   }
   // without a camera
-  const N = await w.browser(), n = await window(N, false); await is(n, 'Your files, and only yours'); await press(n, 'I’ve used'); await press(n, 'In Drive on another device'); await is(n, 'The camera can’t be used'); await look(n, 'none-new', ['phone', 'laptop']);
-  await press(n, 'Type my key'); await is(n, 'Type your key');
-  await eyes(a, false); await add(a, null); await is(a, 'The camera can’t be used'); await look(a, 'none-old', ['phone', 'laptop']); await press(a, 'Close');
+  const N = await w.browser(), n = await window(N, false); await is(n, 'Private file storage'); await press(n, 'I’ve used'); await press(n, 'In Drive on another device'); await is(n, 'Camera not available'); await look(n, 'none-new', ['phone', 'laptop']);
+  await press(n, 'Enter my key'); await is(n, 'Enter your key');
+  await eyes(a, false); await add(a, null); await is(a, 'Camera not available'); await look(a, 'none-old', ['phone', 'laptop']); await press(a, 'Close');
   // there is one, and it isn't allowed
-  await eyes(n); await press(n, 'Back'); await begin(n); await n.js(`filmed.refuse='NotAllowedError'`); await press(n, 'Read its code'); await is(n, 'The camera can’t be used'); w.check('no camera is on', await lit(n) === 0);
+  await eyes(n); await press(n, 'Back'); await begin(n); await n.js(`filmed.refuse='NotAllowedError'`); await press(n, 'Read its code'); await is(n, 'Camera not available'); w.check('no camera is on', await lit(n) === 0);
   await look(n, 'refused-new', ['phone']); await press(n, 'Try again'); await is(n, 'Show this to your other device');
 });

@@ -104,7 +104,7 @@ final class Ask {
             != android.content.pm.PackageManager.PERMISSION_GRANTED && (!on.kept("notices", false)
             || on.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) {
             on.keep("notices", true);
-            on.allow(Manifest.permission.POST_NOTIFICATIONS, () -> { }, "Then you only see calls and messages when you open the app.");
+            on.allow(Manifest.permission.POST_NOTIFICATIONS, () -> { }, "You\'ll only see calls and messages when you open the app.");
             return;
         }
         try {
@@ -113,7 +113,7 @@ final class Ask {
             try {
                 on.startActivity(way(on, Reach.Need.STRICT));
             } catch (ActivityNotFoundException x) {
-                on.tell("This phone has no page for it in its settings.");
+                on.tell("This phone doesn't have that setting.");
             }
         }
     }
@@ -131,7 +131,7 @@ final class Ask {
         List<Reach.Need> left = Reach.missing(is(on));
         leave(on, left);
         for (Reach.Need n : left) if (Reach.asks(n)) return;
-        on.tell("Calls and messages can reach you now.");
+        on.tell("You'll now get calls and messages.");
     }
 
     /** It isn't asked for again, until something else is missing. */
@@ -158,8 +158,8 @@ final class Ask {
     /** What Android has to allow, and what is allowed already. */
     static void show(MainActivity on) {
         Sheet s = new Sheet(on, "Calls and messages");
-        Look.add(s.in, Look.text(on, "Most apps let a company like Google wake your phone, and it learns when somebody writes to you or calls. This one keeps a "
-            + "quiet connection to your own server instead. Android wants you to agree to that.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.text(on, "Most apps get notifications through Google, which can see when you\'re contacted. Messages connects "
+            + "directly to your own server instead, and needs your permission to do that.", 15, R.color.mid), 8);
         LinearLayout c = Look.card(s.in, 14);
         List<Reach.Need> missing = Reach.missing(is(on));
         boolean any = false;
@@ -178,7 +178,7 @@ final class Ask {
         });
         Look.add(s.in, go, 16);
         if (!any) return;
-        s.line("Leave it as it is", () -> leave(on, missing)).setGravity(android.view.Gravity.CENTER);
+        s.line("Not now", () -> leave(on, missing)).setGravity(android.view.Gravity.CENTER);
     }
 
     static int icon(Reach.Need n) {
@@ -193,11 +193,11 @@ final class Ask {
     /** Whether it would ring now, with everything that stands in the way, and a call for trying it. */
     static void test(MainActivity on) {
         on.act(() -> Core.json("call-bell", Long.MAX_VALUE, 0), b -> {
-            Sheet s = new Sheet(on, "Does this phone ring?");
+            Sheet s = new Sheet(on, "Test your ringer");
             Reach.Is is = is(on);
             is.line = b.optBoolean("hears");
             List<Reach.Need> missing = Reach.missing(is);
-            if (missing.isEmpty()) Look.add(s.in, Look.text(on, "Nothing stands in the way. Try it to be sure.", 15, R.color.mid), 8);
+            if (missing.isEmpty()) Look.add(s.in, Look.text(on, "Your settings look good. Try a test call.", 15, R.color.mid), 8);
             else {
                 LinearLayout c = Look.card(s.in, 14);
                 for (Reach.Need n : missing) Look.line(c, icon(n), Reach.title(n), Reach.why(n), Look.small(on, R.drawable.i_next, R.color.dim), () -> {
@@ -209,7 +209,7 @@ final class Ask {
             if (maker != null) Look.add(s.in, Look.text(on, maker, 14, R.color.dim), 14);
             Look.add(s.in, Look.pill(on, Look.FULL, "Call this phone", () -> {
                 s.close();
-                on.act(() -> Core.run("call-try", 20), r -> on.tell("Your server calls this phone in 20 seconds. Lock it and put it down."));
+                on.act(() -> Core.run("call-try", 20), r -> on.tell("You’ll get a test call in 20 seconds. Lock your phone and wait."));
             }), 16);
         });
     }
@@ -224,8 +224,8 @@ final class Ask {
             case "vivo", "iqoo" -> "turn on \"Autostart\" for this app";
             default -> null;
         };
-        return what == null ? null : "Phones from " + name.substring(0, 1).toUpperCase(Locale.ROOT) + name.substring(1) + " can end apps by rules of their own. "
-            + "If calls don't ring, look for the battery settings of the phone and " + what + ".";
+        return what == null ? null : "Phones from " + name.substring(0, 1).toUpperCase(Locale.ROOT) + name.substring(1) + " phones may "
+            + "close apps in the background. If calls don't ring, go to your phone's battery settings and " + what + ".";
     }
 
     /** An alarm that comes at its time also while the phone sleeps. Android allows that to an app that may stay connected. */

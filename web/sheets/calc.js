@@ -329,14 +329,14 @@ const SPECIAL = {
     const n = t.args.length;
     if (n < 3 || n % 2 === 0) throw new Mistake('LET needs pairs of a name and a value, and then a formula.');
     const vals = [];
-    for (let i = 0; i < n - 1; i += 2) { const x = t.args[i]; if (x.t !== 'name') throw new Mistake('A name in LET has to be a plain word.'); vals.push(build(t.args[i + 1], f, scope).raw); scope = { name: x.v.toLowerCase(), up: scope }; }
+    for (let i = 0; i < n - 1; i += 2) { const x = t.args[i]; if (x.t !== 'name') throw new Mistake('Names in LET must be single words.'); vals.push(build(t.args[i + 1], f, scope).raw); scope = { name: x.v.toLowerCase(), up: scope }; }
     const end = build(t.args[n - 1], f, scope), inner = (X) => { let env = X.env; const Y = { ...X }; for (const g of vals) { Y.env = env; env = { v: g({ ...Y }), up: env }; } Y.env = env; return Y; };
     return both((X) => end.val(inner(X)), (X) => end.raw(inner(X)));
   },
   LAMBDA(t, f, scope) {
     const n = t.args.length - 1;
     if (n < 0) throw new Mistake('LAMBDA needs a formula.');
-    for (let i = 0; i < n; i++) { const x = t.args[i]; if (x.t !== 'name') throw new Mistake('A name in LAMBDA has to be a plain word.'); scope = { name: x.v.toLowerCase(), up: scope }; }
+    for (let i = 0; i < n; i++) { const x = t.args[i]; if (x.t !== 'name') throw new Mistake('Names in LAMBDA must be single words.'); scope = { name: x.v.toLowerCase(), up: scope }; }
     const body = build(t.args[n], f, scope).raw;
     return both((X) => new Fn(n, (Y, values) => {
       if (values.length > n) return E.VALUE;
@@ -366,7 +366,7 @@ const SPECIAL = {
 function count(t, name, least, most) {
   const n = t.args.length;
   if (n < least) throw new Mistake(`${name} needs ${least === most ? '' : 'at least '}${least} ${least === 1 ? 'value' : 'values'}.`);
-  if (n > most) throw new Mistake(most ? `${name} takes at most ${most} ${most === 1 ? 'value' : 'values'}.` : `${name} takes nothing in its brackets.`);
+  if (n > most) throw new Mistake(most ? `${name} takes at most ${most} ${most === 1 ? 'value' : 'values'}.` : `${name} doesn’t take any values.`);
 }
 function calling(t, f, scope) {
   const low = t.f.toLowerCase();
@@ -400,7 +400,7 @@ function compiled(f) {
     }
     f.run = run;
   } catch (e) {
-    if (e instanceof RangeError) { f.mistake = 'This is too deep.'; return (f.run = still(E.CALC)); }
+    if (e instanceof RangeError) { f.mistake = 'This formula has too many levels.'; return (f.run = still(E.CALC)); }
     if (!(e instanceof Mistake)) throw e;
     f.mistake = e.message;
     f.run = still(E.VALUE);

@@ -97,7 +97,7 @@
   async function read(bytes, name, left) {
     const gone = new Map(), faces = new Map(), miss = (k, eg) => { const g = gone.get(k); if (g) g[0]++; else gone.set(k, [1, eg]); };
     let files;
-    try { files = await zipper().unzip(bytes, { most: 400 << 20 }); } catch { throw new Error(/^\xd0\xcf\x11\xe0/.test(String.fromCharCode(...bytes.slice(0, 4))) ? 'This is a file of an old Word, or one with a password. Save it as .docx first.' : 'This Word file is damaged, and can’t be read.'); }
+    try { files = await zipper().unzip(bytes, { most: 400 << 20 }); } catch { throw new Error(/^\xd0\xcf\x11\xe0/.test(String.fromCharCode(...bytes.slice(0, 4))) ? 'This is an old Word file or has a password. Save it as .docx without a password first.' : 'This Word file is damaged, and can’t be read.'); }
     const take = async (path) => { const f = files.get(path); if (!f) return null; try { const b = await f(); return b instanceof Uint8Array ? b : new Uint8Array(await new Response(b).arrayBuffer()); } catch { throw bad(); } };
     const xml = async (path) => { const b = await take(path); return b && parse(new TextDecoder(b[0] === 0xff ? 'utf-16le' : b[0] === 0xfe ? 'utf-16be' : 'utf-8').decode(b)); };
     const rels = async (path) => { const i = path.lastIndexOf('/') + 1, out = new Map(), x = await xml(`${path.slice(0, i)}_rels/${path.slice(i)}.rels`); for (const r of x ? all(x, 'Relationship') : []) out.set(r.a.Id, { to: r.a.Target || '', out: r.a.TargetMode === 'External', type: (r.a.Type || '').split('/').pop() }); return out; };
@@ -577,7 +577,7 @@
     const noteNo = new Map(E.noteOrder(doc).filter((n) => doc.notes.has(n)).map((n, i) => [n, i + 1])), comNo = new Map([...doc.comments.keys()].map((c, i) => [c, i])), g = pageOf(doc.page);
     let shapes = 0, changes = 1000;
     const iso = (t) => new Date(t || 0).toISOString().replace(/\.\d+Z/, 'Z');
-    const by = (id) => { const q = doc.suggestions.get(id); return `w:id="${changes++}" w:author="${esc(q?.by || 'Somebody')}" w:date="${iso(q?.at)}"`; };
+    const by = (id) => { const q = doc.suggestions.get(id); return `w:id="${changes++}" w:author="${esc(q?.by || 'Someone')}" w:date="${iso(q?.at)}"`; };
     // Everything that something points to gets a name, and so does every heading that a table of contents lists.
     const names = new Map(), called = (id) => { if (!names.has(id)) names.set(id, `_Ref${100000 + names.size}`); return names.get(id); }, tocs = new Map(doc.blocks.filter((b) => b.kind === 'toc').map((b) => [b.id, E.tocOf(doc, b)]));
     for (const l of tocs.values()) for (const x of l) called(x.id);
@@ -627,7 +627,7 @@
     };
     // Comments. Answers are comments of their own that point to the first.
     const said = [], more = [], ids = new Map(), paraId = (n) => (0x10000000 + n).toString(16).toUpperCase();
-    for (const [id, c] of doc.comments) if (ends.has(id)) { const l = []; for (const x of [c, ...c.replies]) { const n = said.length; l.push(n); const ps = x.text.split('\n'); said.push(`<w:comment w:id="${n}" w:author="${esc(x.by || 'Somebody')}" w:date="${iso(x.at)}" w:initials="">${ps.map((t, i) => `<w:p${i === ps.length - 1 ? ` w14:paraId="${paraId(n + 1)}"` : ''}><w:r><w:t xml:space="preserve">${esc(t)}</w:t></w:r></w:p>`).join('')}</w:comment>`); more.push(`<w15:commentEx w15:paraId="${paraId(n + 1)}"${n > l[0] ? ` w15:paraIdParent="${paraId(l[0] + 1)}"` : ''} w15:done="${c.done ? 1 : 0}"/>`); } ids.set(id, l); }
+    for (const [id, c] of doc.comments) if (ends.has(id)) { const l = []; for (const x of [c, ...c.replies]) { const n = said.length; l.push(n); const ps = x.text.split('\n'); said.push(`<w:comment w:id="${n}" w:author="${esc(x.by || 'Someone')}" w:date="${iso(x.at)}" w:initials="">${ps.map((t, i) => `<w:p${i === ps.length - 1 ? ` w14:paraId="${paraId(n + 1)}"` : ''}><w:r><w:t xml:space="preserve">${esc(t)}</w:t></w:r></w:p>`).join('')}</w:comment>`); more.push(`<w15:commentEx w15:paraId="${paraId(n + 1)}"${n > l[0] ? ` w15:paraIdParent="${paraId(l[0] + 1)}"` : ''} w15:done="${c.done ? 1 : 0}"/>`); } ids.set(id, l); }
     const thread = (c) => ids.get(c) || [];
 
     // Every list gets a number of its own, so that it starts from the beginning. `now` has the one in use for each level.

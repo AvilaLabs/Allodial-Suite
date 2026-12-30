@@ -83,7 +83,7 @@ final class Calls {
         NotificationChannel ring = new NotificationChannel(RING, "Incoming calls", NotificationManager.IMPORTANCE_HIGH),
             talk = new NotificationChannel(TALK, "Calls", NotificationManager.IMPORTANCE_LOW),
             missed = new NotificationChannel(MISSED, "Missed calls", NotificationManager.IMPORTANCE_DEFAULT),
-            second = new NotificationChannel(SECOND, "A second call during a call", NotificationManager.IMPORTANCE_HIGH);
+            second = new NotificationChannel(SECOND, "Call waiting", NotificationManager.IMPORTANCE_HIGH);
         second.setSound(null, null);
         second.setVibrationPattern(new long[] {0, 200});
         second.enableVibration(true);
@@ -343,7 +343,7 @@ final class Calls {
         if (s.optBoolean("trial")) return "Test call";
         boolean says = !Stay.kept(app).getBoolean("lock", false) && Stay.kept(app).getInt("says", Stay.WHO) != Stay.THAT;
         String name = s.optString("name");
-        return says && !name.isEmpty() ? name : "Somebody";
+        return says && !name.isEmpty() ? name : "Someone";
     }
 
     /** The first name, for a sentence. */
@@ -448,7 +448,7 @@ final class Calls {
             if (now.optInt("n") == n || !is("talking") || now.has("side") || p == null) on.startActivity(new Intent(on, CallPage.class));
             else {
                 Sheet s = new Sheet(on, "Call " + People.name(p) + "?");
-                Look.add(s.in, Look.text(on, now.optString("name") + " waits in the meantime, and hears nothing.", 15, R.color.mid), 8);
+                Look.add(s.in, Look.text(on, now.optString("name") + " is on hold and can\'t hear you.", 15, R.color.mid), 8);
                 Look.add(s.in, Look.pill(on, Look.FULL, "Hold and call", () -> {
                     s.close();
                     begin(on, n, video);
@@ -481,7 +481,7 @@ final class Calls {
             on.startActivity(new Intent(on, CallPage.class));
         });
         on.allow(Manifest.permission.RECORD_AUDIO, video ? () -> on.allow(Manifest.permission.CAMERA, go,
-            "Without the camera, make a voice call instead.") : go, "Without the microphone nobody would hear you.");
+            "No camera access. You can make a voice call instead.") : go, "Allow the microphone so they can hear you.");
     }
 
     // -- as long as it lasts
@@ -594,22 +594,22 @@ final class Calls {
         on.act(() -> Core.json("call-settings"), s -> {
             Sheet x = new Sheet(on, "Calls");
             if (!s.optBoolean("able")) {
-                Look.add(x.in, Look.text(on, "The server you use is an older one or runs without a code, and can't connect calls.", 15, R.color.mid), 8);
+                Look.add(x.in, Look.text(on, "Your server doesn't support calls. It may need an update.", 15, R.color.mid), 8);
                 return;
             }
             boolean[] is = {s.optBoolean("relayed"), s.optBoolean("thrifty")};
             Runnable keep = () -> on.command("call-settings", is[0] ? 1 : 0, is[1] ? 1 : 0);
             android.widget.LinearLayout a = Look.card(x.in, 14);
-            Toggle.line(a, R.drawable.i_server, "Always through the server", "The people you call then never see the address of your phone in the network. "
-                + "Without this, only the ones you have checked can see it, and calls with them have less delay.", is[0], v -> {
+            Toggle.line(a, R.drawable.i_server, "Always relay calls", "Hides your IP address from everyone you call. When this is "
+                + "off, contacts you've verified can see it, and calls with them have less delay.", is[0], v -> {
                     is[0] = v;
                     keep.run();
                 });
-            Toggle.line(a, R.drawable.i_storage, "Use less data", "A softer picture, at most about 160 MB an hour in each direction.", is[1], v -> {
+            Toggle.line(a, R.drawable.i_storage, "Use less data", "Lower video quality, up to about 160 MB per hour each way.", is[1], v -> {
                 is[1] = v;
                 keep.run();
             });
-            Look.line(a, R.drawable.i_bell, "Does this phone ring?", "See whether something stands in the way, and try it.",
+            Look.line(a, R.drawable.i_bell, "Test your ringer", "Check your settings and make a test call",
                 Look.small(on, R.drawable.i_next, R.color.dim), () -> {
                     x.close();
                     Ask.test(on);

@@ -96,15 +96,15 @@ Object.assign(Sheet.prototype, {
     if (v.editing && !v.commit()) return;
     v.book.run();
     const show = h('div', { class: 'als-sheetview' }), form = h('div', { class: 'als-form' }), say = h('span', { class: 'als-hint', role: 'status' }), prev = h('button', { class: 'quiet', type: 'button', onclick: () => { at--; turn(); } }, 'Back'), next = h('button', { class: 'quiet', type: 'button', onclick: () => { at++; turn(); } }, 'Next');
-    const turn = () => { L = layout(v); if (!L) { show.replaceChildren(hint('There is nothing on this sheet to print')); say.textContent = ''; go.disabled = true; return; } at = Math.max(0, Math.min(L.pages.length - 1, at)); show.replaceChildren(page(v, L, at)); say.textContent = `Page ${at + 1} of ${L.pages.length}${L.scale < 0.999 || L.scale > 1.001 ? `, at ${Math.round(L.scale * 100)}%` : ''}`; prev.disabled = !at; next.disabled = at === L.pages.length - 1; go.disabled = false; };
+    const turn = () => { L = layout(v); if (!L) { show.replaceChildren(hint('Nothing to print on this sheet')); say.textContent = ''; go.disabled = true; return; } at = Math.max(0, Math.min(L.pages.length - 1, at)); show.replaceChildren(page(v, L, at)); say.textContent = `Page ${at + 1} of ${L.pages.length}${L.scale < 0.999 || L.scale > 1.001 ? `, at ${Math.round(L.scale * 100)}%` : ''}`; prev.disabled = !at; next.disabled = at === L.pages.length - 1; go.disabled = false; };
     const set = (o) => { if (ro) { const x = s.things.page; x.set('p', clean({ ...x.get('p'), ...o })); } else v.setThing('page', 'p', o, s); draw(); turn(); };
     const draw = () => {
       const p = s.things.page.get('p') || {}, on = p.on?.[0], sel = v.trimmed(v.range), many = sel.r1 !== sel.r2 || sel.c1 !== sel.c2, r = v.at.r, id = String(s.R.id(r)), has = (p.breaks || []).map(String).includes(id);
       form.replaceChildren(...[row('What', select('what', [['', 'The whole sheet'], ...(on ? [['keep', areaName(on)]] : []), ...(many && (!on || areaName(on) !== areaName(sel)) ? [['sel', `Only ${areaName(sel)}`]] : [])], on ? 'keep' : '', (k) => { if (k !== 'keep') set({ on: k ? [v.book.rangeOut(s, { sheet: s, ...sel })] : null }); })),
         row('Paper', select('paper', Object.entries(PAPER).map(([k, x]) => [k, x[2]]), p.paper || 'a4', (k) => set({ paper: k === 'a4' ? null : k }))), chips('turned', [['', 'Upright'], ['1', 'On its side']], p.turned ? '1' : '', (k) => set({ turned: k ? true : null })),
         row('Size', select('fit', [['', 'As wide as the page'], ['page', 'All on one page'], ['100', 'As it is'], ...(typeof p.fit === 'number' && p.fit !== 100 ? [[String(p.fit), `${p.fit}%`]] : []), ['own', 'Another size…']], p.fit === undefined || p.fit === 'width' ? '' : String(p.fit), (k) => { if (k === 'own') set({ fit: 80 }); else set({ fit: !k ? null : k === 'page' ? k : +k }); }), typeof p.fit === 'number' && input('pct', p.fit, (t) => { const n = Math.round(parseFloat(t)); if (n >= 10 && n <= 400) set({ fit: n }); }, { inputmode: 'numeric', 'aria-label': 'Percent' })),
-        row('Edges', select('margin', [['', 'Normal'], ['narrow', 'Narrow'], ['wide', 'Wide']], p.margin || '', (k) => set({ margin: k || null }))), row('On every page', input('heads', Number.isInteger(p.heads) ? p.heads : s.frozen[0], (t) => { const n = Math.round(+t); if (n >= 0 && n <= 100) set({ heads: n }); }, { inputmode: 'numeric', 'aria-label': 'How many rows at the top are on every page' }), h('span', {}, 'top rows')),
-        tick('lines', 'Lines between the cells', p.lines, (on2) => set({ lines: on2 || null })), tick('numbers', 'Page numbers', p.numbers !== false, (on2) => set({ numbers: on2 ? null : false })), r > 0 && tick('break', `A new page before row ${r + 1}`, has, (on2) => set({ breaks: (() => { const l = (p.breaks || []).map(String).filter((k) => k !== id); if (on2) l.push(id); return l.length ? l : null; })() })), tick('see', 'Show where the pages end in the sheet', !!v.grid.breaksOn, (on2) => this.showBreaks(on2))].filter(Boolean));
+        row('Edges', select('margin', [['', 'Normal'], ['narrow', 'Narrow'], ['wide', 'Wide']], p.margin || '', (k) => set({ margin: k || null }))), row('On every page', input('heads', Number.isInteger(p.heads) ? p.heads : s.frozen[0], (t) => { const n = Math.round(+t); if (n >= 0 && n <= 100) set({ heads: n }); }, { inputmode: 'numeric', 'aria-label': 'Repeat top rows on every page' }), h('span', {}, 'top rows')),
+        tick('lines', 'Gridlines', p.lines, (on2) => set({ lines: on2 || null })), tick('numbers', 'Page numbers', p.numbers !== false, (on2) => set({ numbers: on2 ? null : false })), r > 0 && tick('break', `A new page before row ${r + 1}`, has, (on2) => set({ breaks: (() => { const l = (p.breaks || []).map(String).filter((k) => k !== id); if (on2) l.push(id); return l.length ? l : null; })() })), tick('see', 'Show page breaks in the sheet', !!v.grid.breaksOn, (on2) => this.showBreaks(on2))].filter(Boolean));
     };
     const go = h('button', { class: 'solid', type: 'button', onclick: () => { box.close(); this.printing(L); } }, 'Print or save as PDF');
     draw();
@@ -115,7 +115,7 @@ Object.assign(Sheet.prototype, {
   /** Puts all pages into the document, prints it, and takes them out again. */
   printing(L) {
     const v = this.view; if (!L) return;
-    if (L.pages.length > 500) { toast(`These would be ${countOf(L.pages.length, 'page')}. Select a part first.`); return; }
+    if (L.pages.length > 500) { toast(`That would be ${countOf(L.pages.length, 'page')}. Select a smaller range first.`); return; }
     const dark = document.documentElement.classList.contains('als-dark'), g = paperGrid(v.grid), all = h('div', { class: 'als-printed' }), size = new CSSStyleSheet();
     size.replaceSync(`@page { size: ${L.name}; margin: 0 }`);
     document.documentElement.classList.remove('als-dark'); // the charts are drawn for paper too
@@ -124,7 +124,7 @@ Object.assign(Sheet.prototype, {
     const end = () => { all.remove(); document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => x !== size); document.documentElement.classList.remove('als-prints'); };
     this.printed = { pages: L.pages.length, end };
     addEventListener('afterprint', end, { once: true });
-    setTimeout(() => { try { print(); } catch { end(); toast('Printing isn’t possible here'); } }, 50);
+    setTimeout(() => { try { print(); } catch { end(); toast('Printing isn’t available here'); } }, 50);
   },
   /** Lines in the sheet where pages end. */
   showBreaks(on) { const g = this.view.grid; g.breaksOn = !!on; g.breaksAt = null; g.ask(); },

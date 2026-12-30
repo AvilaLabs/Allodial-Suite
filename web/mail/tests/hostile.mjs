@@ -33,10 +33,10 @@ live('hostile', 7870, async (w) => {
   w.check('nothing was asked for', w.asked.filter((u) => u.includes('seen')).length === 0, w.asked.filter((u) => u.includes('seen')));
   w.check('the page is where it was', await t.js(`location.pathname==='/mail/'&&typeof Mail==='object'`));
   await t.click(t.row('Evil 1')); await w.until('its files are shown by name', () => t.see('.html', '.almail-files')); await t.click(`(document.querySelector('.almail-file'))`); await sleep(200);
-  w.check('a page isn’t opened', await t.see('can’t show this kind of file', 'dialog')); await t.key('Escape');
+  w.check('a page isn’t opened', await t.see('can’t preview this file', 'dialog')); await t.key('Escape');
   await t.click(`(document.querySelectorAll('.almail-file')[1])`); await sleep(400); w.check('a drawing is only a picture', await t.js(`!!document.querySelector('.almail-look img')&&typeof top.hacked==='undefined'`)); await t.key('Escape');
   // Answering one of them
-  await t.click(t.row('Evil 6')); await sleep(200); await t.key('r'); await w.until('it is answered', () => t.js(`!!${app}.writer?.d.old`)); await t.click('.almail-dots'); await sleep(300); await t.click(t.button('Put it into the text')); await sleep(200);
+  await t.click(t.row('Evil 6')); await sleep(200); await t.key('r'); await w.until('it is answered', () => t.js(`!!${app}.writer?.d.old`)); await t.click('.almail-dots'); await sleep(300); await t.click(t.button('Insert into the message')); await sleep(200);
   w.check('still nothing ran', await t.js(`typeof top.hacked==='undefined'&&!document.querySelector('.almail-text script,.almail-text img[onerror]')`));
   // Pasting
   await t.js(`(()=>{const d=new DataTransfer();d.setData('text/html','<b onclick="top.hacked=40">bold</b><img src=x onerror=top.hacked=41><script>top.hacked=42</script><a href="javascript:top.hacked=43">l</a><p style="position:fixed">end</p>');d.setData('text/plain','x');const e=document.querySelector('.almail-text');e.focus();getSelection().selectAllChildren(e);e.dispatchEvent(new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true}))})()`); await sleep(200);

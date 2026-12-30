@@ -18,8 +18,8 @@ await live('app', 7416, async (w) => {
   await w.until('the window that asked goes on by itself', opened(a));
   await a.add([['Mine.txt', 'with my key']]); await a.safe();
   // the key isn't kept, so it takes the app again
-  await a.load(); await w.until('it asks again the next time', async () => /doesn’t keep your key/.test(await says(a))); await a.shot('app-again');
-  await give(A, a, 'Use Allodial Key', 'somebody else', 0); await w.until('another Allodial Key doesn’t open it', async () => /doesn’t open your files/.test(await says(a)));
+  await a.load(); await w.until('it asks again the next time', async () => /doesn’t store your key/.test(await says(a))); await a.shot('app-again');
+  await give(A, a, 'Use Allodial Key', 'someone else', 0); await w.until('another Allodial Key doesn’t open it', async () => /doesn’t open your files/.test(await says(a)));
   await a.click(a.text('Back', 'dialog')); url = await give(A, a, 'Use Allodial Key', me, 0); w.check('nothing earlier is asked for', earlier(url) === null, url); await w.until('the right one does', opened(a)); w.check('with everything', await textOf(a, 'Mine.txt') === 'with my key');
   const key = everyday(me, 0), kept = () => readdirSync(A.prof, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name)).filter((f) => { try { const b = readFileSync(f); return b.includes(key) || b.includes(key.toString('hex')); } catch { return false; } });
   w.check('the key is nowhere in the profile', !kept().length, kept());
@@ -28,11 +28,11 @@ await live('app', 7416, async (w) => {
   await w.until('the other has it too', async () => (await b.names()).join() === 'Mine.txt'); await b.add([['Two.txt', '2']]); await b.safe();
   const theft = async () => { await a.js(`go('computers')`); await sleep(500); await a.js(`stolen(S.computers.find(c=>!c.here))`); await sleep(500); await a.click(a.text('Put nothing back', 'dialog')); };
   await theft(); await a.shot('app-replace');
-  await give(A, a, 'I replaced it', me, 0); await w.until('the old key alone doesn’t do', async () => /still has the key from before/.test(await says(a)));
-  await give(A, a, 'Try again', 'somebody else', 1); await w.until('a new key alone doesn’t do', async () => /key you have now is missing/.test(await says(a))); await a.shot('app-missing');
-  await a.click(a.text('Cancel', 'dialog')); await sleep(300); w.check('and leaves it if nobody says so', await a.js(`S.number===0&&!S.over&&!$('dialog')`));
+  await give(A, a, 'I replaced it', me, 0); await w.until('the old key alone doesn’t do', async () => /still has the old key/.test(await says(a)));
+  await give(A, a, 'Try again', 'someone else', 1); await w.until('a new key alone doesn’t do', async () => /current key is missing/.test(await says(a))); await a.shot('app-missing');
+  await a.click(a.text('Cancel', 'dialog')); await sleep(300); w.check('and leaves it if no one says so', await a.js(`S.number===0&&!S.over&&!$('dialog')`));
   await theft(); url = await give(A, a, 'I replaced it', me, 1); w.check('the right one brings both', earlier(url) === null, url);
-  await w.until('it asks once more', async () => /^Lock out/.test(await says(a))); await a.click(a.text('Lock it out', 'dialog')); await w.until('it is locked out', () => a.js(`$('dialog h2')?.textContent.endsWith('is locked out')`), 15000); await a.click(a.text('Done', 'dialog'));
+  await w.until('it asks once more', async () => /^Lock out/.test(await says(a))); await a.click(a.text('Lock out', 'dialog')); await w.until('it is locked out', () => a.js(`$('dialog h2')?.textContent.endsWith('is locked out')`), 15000); await a.click(a.text('Done', 'dialog'));
   await w.until('the other hears of it', () => b.js(`$('dialog h2')?.textContent==='There is a new key'`), 15000); await b.click(b.text('Use the new key', 'dialog'));
   await give(B, b, 'Continue', me, 1); await w.until('and is on it with no more questions', () => b.js(`!$('dialog')&&S.number===1&&!S.over`), 15000);
   // a new browser gets only the newest key, and has the files from before all the same

@@ -33,7 +33,7 @@ final class Core {
         try {
             return pass(args);
         } catch (OutOfMemoryError e) {
-            throw new Problem("There isn't enough memory for this.");
+            throw new Problem("Not enough memory.");
         }
     }
 
@@ -45,7 +45,7 @@ final class Core {
             out.write(b, 0, b.length);
         }
         byte[] r = call(out.toByteArray());
-        if (r == null) throw new Problem("There isn't enough memory for this.");
+        if (r == null) throw new Problem("Not enough memory.");
         byte[] rest = Arrays.copyOfRange(r, 1, r.length);
         if (r[0] != 0) throw new Problem(new String(rest, StandardCharsets.UTF_8));
         return rest;
@@ -55,14 +55,14 @@ final class Core {
         try {
             return new JSONObject(new String(run(args), StandardCharsets.UTF_8));
         } catch (JSONException e) {
-            throw new Problem("The answer makes no sense.");
+            throw new Problem("Something went wrong. Try again.");
         }
     }
 
     /** The window and the service may both ask for it, and only the first does something. */
     static synchronized void open(Context c) throws Problem {
         File folder = new File(c.getNoBackupFilesDir(), "messages");
-        if (!folder.isDirectory() && !folder.mkdirs()) throw new Problem("There is no place for the notes.");
+        if (!folder.isDirectory() && !folder.mkdirs()) throw new Problem("There's no storage available.");
         run("open", folder.getPath(), key("notes"));
         Calls.begin(c);
     }
@@ -85,7 +85,7 @@ final class Core {
             m.init(k);
             return m.doFinal(("allodial-suite/v0/messages/" + what).getBytes(StandardCharsets.US_ASCII));
         } catch (GeneralSecurityException | java.io.IOException e) {
-            throw new Problem("The phone's key store doesn't work.");
+            throw new Problem("This phone's secure storage isn't working.");
         }
     }
 }

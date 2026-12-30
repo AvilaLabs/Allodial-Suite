@@ -14,16 +14,16 @@ const stored = () => { try { return JSON.parse(localStorage.getItem('pdf')) || {
  *  and is emptied before it goes away, so that no browser offers to remember what was in it. */
 function passwordField(open) {
   const say = h('p', { class: 'alpdf-wrong', role: 'alert' }), input = h('input', { type: 'password', class: 'alpdf-line', 'aria-label': 'Password', autocomplete: 'one-time-code', autocapitalize: 'off', spellcheck: 'false' });
-  const see = button('Show', () => { const on = input.type === 'password'; input.type = on ? 'text' : 'password'; see.textContent = on ? 'Hide' : 'Show'; see.setAttribute('aria-label', on ? 'Hide the password' : 'Show the password'); input.focus(); }, 'alpdf-text', { 'aria-label': 'Show the password' });
+  const see = button('Show', () => { const on = input.type === 'password'; input.type = on ? 'text' : 'password'; see.textContent = on ? 'Hide' : 'Show'; see.setAttribute('aria-label', on ? 'Hide password' : 'Show password'); input.focus(); }, 'alpdf-text', { 'aria-label': 'Show password' });
   const go = async () => {
-    if (yes.disabled) return; if (!input.value) { say.textContent = 'Type the password first.'; input.focus(); return; }
+    if (yes.disabled) return; if (!input.value) { say.textContent = 'Enter the password first.'; input.focus(); return; }
     yes.disabled = true; say.textContent = ''; await Pdf.rest(); let wrong; try { wrong = await open(input.value); } finally { yes.disabled = false; }
     if (wrong) { say.textContent = wrong; input.focus(); input.select(); } else input.value = '';
   }, yes = button('Open', go, 'solid');
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } }); input.addEventListener('input', () => { say.textContent = ''; });
   return { el: h('div', { class: 'alpdf-password' }, h('div', {}, input, see, yes), say), input };
 }
-const WRONG = 'That password doesn’t open it. Capital letters count.';
+const WRONG = 'Wrong password. Passwords are case sensitive.';
 const WISH = { print: 'printed', change: 'changed', copy: 'copied from', fill: 'filled in' };
 /** "printed, changed or copied from" */
 const wishes = (l) => l.map((k) => WISH[k]).join(', ').replace(/, ([^,]*)$/, ' or $1');
@@ -38,7 +38,7 @@ class Bars {
     const G = (g, name) => { const main = T(last[g]), box = h('span', { class: 'alpdf-pair', 'data-group': g }, main, h('button', { type: 'button', class: 'alpdf-more', 'aria-label': `${name}, more kinds`, 'aria-haspopup': 'menu', onclick: (e) => menu(e.currentTarget, GROUPS[g].map((k) => [Pdf.TOOL_NAMES[k], () => { last[g] = k; app.keepPrefs({ last }); box.replaceChild(T(k), box.firstChild); app.tools.choose(k); }, { icon: k, keys: key(k), on: last[g] === k }])) }, mark('down'))); return box; };
     this.page = h('input', { class: 'alpdf-page', inputmode: 'numeric', 'aria-label': 'Page', autocomplete: 'off' }); this.of = h('span', { class: 'alpdf-of' });
     this.page.addEventListener('focus', () => this.page.select()); this.page.addEventListener('keydown', (e) => { if (e.key === 'Enter') { const s = this.page.value.trim(), { names } = app.view, i = names ? names.findIndex((n) => n.toLowerCase() === s.toLowerCase()) : -1; if (i >= 0) app.jump(i); else if (parseInt(s, 10) > 0) app.jump(parseInt(s, 10) - 1); app.view.el.focus({ preventScroll: true }); this.turned(); } else if (e.key === 'Escape') { app.view.el.focus({ preventScroll: true }); this.turned(); } if (!(e.ctrlKey || e.metaKey)) e.stopPropagation(); }); this.page.addEventListener('blur', () => this.turned());
-    this.scale = h('button', { type: 'button', class: 'quiet alpdf-scale', 'aria-label': 'Size', 'aria-haspopup': 'menu', onclick: () => { const { view } = app; menu(this.scale, [['As wide as the window', () => view.zoomTo('width'), { on: view.zoom === 'width' }], ['The whole page', () => view.zoomTo('page'), { on: view.zoom === 'page' }], null, ...[0.5, 0.75, 1, 1.25, 1.5, 2, 4].map((z) => [`${z * 100} %`, () => view.zoomTo(z), { on: view.zoom === z, keys: z === 1 ? 'Ctrl+0' : undefined }])]); } });
+    this.scale = h('button', { type: 'button', class: 'quiet alpdf-scale', 'aria-label': 'Size', 'aria-haspopup': 'menu', onclick: () => { const { view } = app; menu(this.scale, [['Fit width', () => view.zoomTo('width'), { on: view.zoom === 'width' }], ['The whole page', () => view.zoomTo('page'), { on: view.zoom === 'page' }], null, ...[0.5, 0.75, 1, 1.25, 1.5, 2, 4].map((z) => [`${z * 100} %`, () => view.zoomTo(z), { on: view.zoom === z, keys: z === 1 ? 'Ctrl+0' : undefined }])]); } });
     this.panel = tool('panel', 'Pages, contents and notes', () => app.side.toggle(), { 'aria-pressed': 'false' });
     this.back = tool('undo', `Undo (${K('Ctrl+Z')})`, () => app.undo()); this.forth = tool('redo', `Redo (${K('Ctrl+Y')})`, () => app.redo());
     this.el = app.phone ? this.handBar(T, edit) : h('div', { class: 'alpdf-bar', role: 'toolbar', 'aria-label': 'Tools' },
@@ -54,7 +54,7 @@ class Bars {
   handBar(T, edit) {
     const { app } = this;
     this.pill = h('button', { type: 'button', class: 'alpdf-pill', 'aria-label': 'Go to a page', onclick: () => this.goTo() });
-    this.plus = tool('add', 'Put on the page', (e) => this.handPut(e.currentTarget), { 'aria-haspopup': 'menu', 'aria-pressed': 'false' });
+    this.plus = tool('add', 'Insert', (e) => this.handPut(e.currentTarget), { 'aria-haspopup': 'menu', 'aria-pressed': 'false' });
     return h('div', { class: 'alpdf-bar', role: 'toolbar', 'aria-label': 'Tools' }, this.panel, tool('search', 'Find', () => app.search.show(app.search.el.hidden)), edit && [T('highlight'), T('text'), T('draw'), this.plus, this.back], tool('more', 'More', (e) => this.more(e.currentTarget), { 'aria-haspopup': 'menu' }));
   }
   handPut(near) { menu(near, ['note', 'picture', null, 'tick', 'cross', 'dot', null, 'underline', 'strike', null, 'box', 'oval', 'line', 'arrow', null, 'black'].map((k) => k && [Pdf.TOOL_NAMES[k], () => this.app.tools.choose(k), { icon: k }])); }
@@ -69,11 +69,11 @@ class Bars {
   }
   more(near) {
     const { app } = this, e = !app.readonly, fields = Pdf.fields(app.book.doc).filter((f) => ['text', 'choice', 'list', 'tick', 'radio'].includes(f.kind) && !f.fixed);
-    menu(near, [app.phone && app.book.next.length > 0 && ['Redo', () => app.redo(), { icon: 'redo' }], ['Print', () => app.print(), { icon: 'print', keys: 'Ctrl+P' }], ['Save the pages as pictures', () => app.asPictures(), { icon: 'picture' }], ['Save the text', () => app.asText(), { icon: 'text' }], null,
-      e && ['Turn this page', () => app.turnPage(app.view.at, 90), { icon: 'turn' }], e && ['Crop', () => app.tools.choose('crop'), { icon: 'crop' }], e && ['Put pages in', () => app.pickFiles((f) => app.insert(f, app.view.at + 1)), { icon: 'add' }], e && ['Divide the file', () => app.divide(), { icon: 'pages' }], e && ['Page numbers', () => app.numbers(), { icon: 'number' }], null,
-      e && fields.length > 0 && ['Empty the form', () => app.do('Empty the form', (t) => { for (const f of fields) Pdf.setField(t, f, Pdf.emptyField(f)); return true; }), { about: 'All fields as they were at the start' }], e && fields.length > 0 && ['Make the answers part of the page', () => app.do('Make the answers part of the page', (t) => { Pdf.fixFields(t); return true; }, { ink: true }), { about: 'Nobody can change them any more' }], null,
-      ['Hidden things', () => app.hiddenThings(), { icon: 'eye' }], e && ['Make it smaller', () => app.smaller(), { icon: 'small' }], ['Dark pages', () => app.dark(!app.prefs.dark), { icon: 'moon', on: !!app.prefs.dark }], null,
-      !Pdf.inApp() && ['The browser’s own viewer', () => app.browserView()], ['About this file', () => app.about()]], { right: true });
+    menu(near, [app.phone && app.book.next.length > 0 && ['Redo', () => app.redo(), { icon: 'redo' }], ['Print', () => app.print(), { icon: 'print', keys: 'Ctrl+P' }], ['Save pages as images', () => app.asPictures(), { icon: 'picture' }], ['Save text', () => app.asText(), { icon: 'text' }], null,
+      e && ['Rotate this page', () => app.turnPage(app.view.at, 90), { icon: 'turn' }], e && ['Crop', () => app.tools.choose('crop'), { icon: 'crop' }], e && ['Insert pages', () => app.pickFiles((f) => app.insert(f, app.view.at + 1)), { icon: 'add' }], e && ['Split file', () => app.divide(), { icon: 'pages' }], e && ['Page numbers', () => app.numbers(), { icon: 'number' }], null,
+      e && fields.length > 0 && ['Clear form', () => app.do('Clear form', (t) => { for (const f of fields) Pdf.setField(t, f, Pdf.emptyField(f)); return true; }), { about: 'Reset form' }], e && fields.length > 0 && ['Flatten form', () => app.do('Flatten form', (t) => { Pdf.fixFields(t); return true; }, { ink: true }), { about: 'Answers can no longer be changed' }], null,
+      ['Hidden data', () => app.hiddenThings(), { icon: 'eye' }], e && ['Reduce file size', () => app.smaller(), { icon: 'small' }], ['Dark pages', () => app.dark(!app.prefs.dark), { icon: 'moon', on: !!app.prefs.dark }], null,
+      !Pdf.inApp() && ['Browser viewer', () => app.browserView()], ['About this file', () => app.about()]], { right: true });
   }
   zoomed() { this.scale.textContent = `${Math.round(this.app.view.scale * 100)} %`; }
   turned() { const { view } = this.app, n = view.sheets.length, name = view.names?.[view.at]; if (document.activeElement !== this.page) this.page.value = name || String(view.at + 1); this.of.textContent = name && name !== String(view.at + 1) ? `(${view.at + 1} of ${n})` : `of ${n}`; if (this.pill) { this.pill.textContent = `${view.at + 1} / ${n}`; this.pill.hidden = n < 2; } }
@@ -89,12 +89,12 @@ class Bars {
     const l = [], may = m ? t.may(m) : !app.readonly, st = t.write || t.style(kind), now = m ? { color: m.color?.length ? m.color : [0], width: m.d.dict('BS')?.num('W', 1) ?? 1.5, size: m.kind === 'text' ? Pdf.textStyle(m.d.get('DA')).size || 12 : null } : st;
     if (m?.kind === 'text') now.color = Pdf.textStyle(m.d.get('DA')).color;
     const set = (c, join) => { if (t.write) { t.write.set(c); if (!m) t.keepStyle('text', c); } else if (m) t.change(c, join); if (!m && !t.write) t.keepStyle(kind, c); else if (m && c.color) t.keepStyle(kind, c); this.tool(); };
-    if (t.kind === 'black' && !m) { const n = t.black.length; l.push(h('span', { class: 'alpdf-tell' }, n ? `${Pdf.manyOf(n, 'place')} marked` : 'Pull a box over what should go, or mark text'), button('Find words', () => app.search.show()), n > 0 && button('Clear', () => { const had = t.black; t.black = []; for (const x of app.view.sheets) t.drawBlack(x); this.tool(); toast('Cleared', 'Undo', () => t.addBlack(had)); }), n > 0 && button('Black out', () => app.blackNow(), 'solid')); } else if (t.kind === 'crop' && !m) l.push(...(t.crop ? [button('Crop this page', () => app.crop(false), 'solid'), app.view.sheets.length > 1 && button('Crop all pages', () => app.crop(true)), !this.plus && button('Cancel', () => app.tools.choose('select'))] : [h('span', { class: 'alpdf-tell' }, 'Pull a box around what should stay. The rest is only hidden and stays in the file.')])); else if (kind !== 'select' && may) {
+    if (t.kind === 'black' && !m) { const n = t.black.length; l.push(h('span', { class: 'alpdf-tell' }, n ? `${Pdf.manyOf(n, 'place')} marked` : 'Drag a box over what to remove, or select text'), button('Find words', () => app.search.show()), n > 0 && button('Clear', () => { const had = t.black; t.black = []; for (const x of app.view.sheets) t.drawBlack(x); this.tool(); toast('Cleared', 'Undo', () => t.addBlack(had)); }), n > 0 && button('Redact', () => app.blackNow(), 'solid')); } else if (t.kind === 'crop' && !m) l.push(...(t.crop ? [button('Crop this page', () => app.crop(false), 'solid'), app.view.sheets.length > 1 && button('Crop all pages', () => app.crop(true)), !this.plus && button('Cancel', () => app.tools.choose('select'))] : [h('span', { class: 'alpdf-tell' }, 'Drag a box around the part to keep. The rest is hidden but stays in the file.')])); else if (kind !== 'select' && may) {
       if (!['picture', 'file', 'black', 'crop'].includes(kind)) { const eq = (a, b) => a && b && (a.length === b.length ? a.every((v, i) => Math.abs(v - b[i]) < 0.02) : a.length === 1 && b.every((v) => Math.abs(v - a[0]) < 0.02)); l.push(h('span', { class: 'alpdf-colors', role: 'radiogroup', 'aria-label': 'Color' }, Object.entries(Pdf.COLORS).map(([name, c]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(!!eq(now.color, c)), 'aria-label': name, title: name, style: `--c:${Pdf.cssOf(c)}`, onpointerdown: (e) => e.preventDefault(), onclick: () => { closePopup(); set({ color: c }); } })))); if (this.plus && (m || !TEXTUAL.has(kind))) l.push(this.dye(l.pop(), now.color)); }
       if (['draw', 'box', 'oval', 'line', 'arrow'].includes(kind)) l.push(ui.select([['1', 'Thin'], ['2', 'Medium'], ['4', 'Thick'], ['8', 'Very thick']].map(([v, n]) => [v, n]), ['1', '2', '4', '8'].reduce((a, b) => (Math.abs(b - now.width) < Math.abs(a - now.width) ? b : a)), (v) => set({ width: +v }), { 'aria-label': 'Thickness' }));
       if (kind === 'text') { const sizes = [6, 8, 9, 10, 11, 12, 14, 16, 18, 24, 32, 48]; if (!sizes.includes(now.size)) sizes.push(now.size); l.push(ui.select(sizes.sort((a, b) => a - b).map((v) => [String(v), `${+v.toFixed(1)} pt`]), String(now.size), (v) => set({ size: +v }), { 'aria-label': 'Size of the text' })); }
     }
-    if (m && !t.write) { if (m.kind === 'text' && may) l.push(this.plus ? tool('text', 'Write', () => t.writeText(t.on)) : button('Write', () => t.writeText(t.on))); const say = m.text && m.kind !== 'text' ? 'Open the note' : m.replies ? 'Answers' : m.kind === 'text' ? 'Answer' : 'Add a note'; l.push(this.plus ? tool('note', say, () => t.card()) : button(say, () => t.card())); if (may) l.push(tool('drop', 'Delete (Del)', () => t.drop())); }
+    if (m && !t.write) { if (m.kind === 'text' && may) l.push(this.plus ? tool('text', 'Write', () => t.writeText(t.on)) : button('Write', () => t.writeText(t.on))); const say = m.text && m.kind !== 'text' ? 'Open note' : m.replies ? 'Answers' : m.kind === 'text' ? 'Answer' : 'Add a note'; l.push(this.plus ? tool('note', say, () => t.card()) : button(say, () => t.card())); if (may) l.push(tool('drop', 'Delete (Del)', () => t.drop())); }
     if (this.plus) { this.plus.setAttribute('aria-pressed', String(t.kind !== 'select' && !this.el.querySelector(`[data-tool="${t.kind}"]`))); if (t.kind !== 'select' || on || t.write) l.push(!t.write && tool('undo', 'Undo', () => app.undo(), { class: 'alpdf-tool alpdf-undo' }), ['black', 'crop'].includes(t.kind) ? tool('close', 'Stop this', () => t.choose('select'), { class: 'alpdf-tool alpdf-done alpdf-stop' }) : tool('check', 'Done', () => app.handBack(), { class: 'alpdf-tool alpdf-done' })); }
     const had = this.props.contains(document.activeElement) && [...this.props.querySelectorAll('button, select')].indexOf(document.activeElement); this.props.replaceChildren(...l.filter(Boolean)); this.props.hidden = !this.props.childElementCount; if (had !== false) (this.props.querySelectorAll('button, select')[Math.max(0, had)] || app.view.el).focus({ preventScroll: true });
   }
@@ -114,15 +114,15 @@ class App {
   }
   /** A file with a password is opened into memory, and everything here works with that. What is in Drive stays as it is until something changes.
    *  `last` is what Drive has, and `base` is the same without a password. */
-  take(bytes) { const { doc, lock } = Pdf.plain(bytes, this.password); if (!doc.pages.length) throw new Trouble('No page in this file can be read. It is damaged, or it isn’t a PDF.'); this.book = new Pdf.Book(doc); this.base = doc.whole; this.lock = lock && { ...lock, whole: bytes, plain: doc.whole }; }
+  take(bytes) { const { doc, lock } = Pdf.plain(bytes, this.password); if (!doc.pages.length) throw new Trouble('This file is damaged or isn’t a PDF.'); this.book = new Pdf.Book(doc); this.base = doc.whole; this.lock = lock && { ...lock, whole: bytes, plain: doc.whole }; }
   broken(e) { if (!(e instanceof Trouble)) console.warn(e); this.book = null; this.cant(e instanceof Trouble ? e : new Trouble('This file is damaged and can’t be shown here.')); }
   /** Asks as often as it takes. The password is only kept while the file is open. */
   askFor(bytes) {
     const field = passwordField(async (p) => {
       this.password = p; try { this.take(bytes); } catch (e) { this.password = ''; if (e.kind === 'locked') return WRONG; this.broken(e); return null; }
-      field.input.value = ''; this.show().catch((e) => { console.error(e); this.cant(new Trouble('Something went wrong while this file was opened.')); }); return null;
+      field.input.value = ''; this.show().catch((e) => { console.error(e); this.cant(new Trouble('Something went wrong while opening this file.')); }); return null;
     });
-    this.el.replaceChildren(h('div', { class: 'alpdf-cant alpdf-locked' }, ui.mark('lock'), h('h2', {}, 'This PDF has a password'), h('p', {}, 'Whoever sent it to you can tell you. It is only used here, to open the file, and it isn’t kept.'), field.el, !Pdf.inApp() && button('The browser’s own viewer', () => this.browserView(), 'alpdf-text')));
+    this.el.replaceChildren(h('div', { class: 'alpdf-cant alpdf-locked' }, ui.mark('lock'), h('h2', {}, 'This PDF has a password'), h('p', {}, 'Ask the person who sent it to you. The password isn’t saved.'), field.el, !Pdf.inApp() && button('Browser viewer', () => this.browserView(), 'alpdf-text')));
     if (!document.activeElement || document.activeElement === document.body || this.el.contains(document.activeElement) || this.el.closest('dialog')?.contains(document.activeElement)) field.input.focus({ preventScroll: true });
   }
   /** What goes into Drive. If nothing is changed that is the file as it came, with its password. */
@@ -131,7 +131,7 @@ class App {
   /** Whether something of the file is lost if it is saved: its password, or what its author asked for. */
   get guarded() { return !!this.lock && (this.lock.needed || this.lock.limits.length > 0); }
   /** Says it for as long as it is so. */
-  bare(on) { if (!on) { this.saidBare?.remove(); this.saidBare = null; } else if (!this.saidBare?.isConnected && !this.toldBare) { this.toldBare = true; this.saidBare = this.bars.notice('This file has no password any more. Anybody who gets a copy of it can open it. The version with the password is under History.'); } }
+  bare(on) { if (!on) { this.saidBare?.remove(); this.saidBare = null; } else if (!this.saidBare?.isConnected && !this.toldBare) { this.toldBare = true; this.saidBare = this.bars.notice('This file no longer has a password. Anyone who gets a copy can open it. The protected version is in History.'); } }
   async show() {
     if (this.gone) return;
     this.engine = Pdf.engine(this.base); this.book.heard = (x) => this.heard(x); this.view = new Pdf.View(this); this.side = new Pdf.Side(this); this.tools = new Pdf.Tools(this); this.fill = new Pdf.Fill(this); this.search = new Pdf.Search(this); this.bars = new Bars(this);
@@ -150,13 +150,13 @@ class App {
   }
   /** What has to be said about this file, and only that. */
   told() {
-    const { doc } = this.book, own = () => !Pdf.inApp() && button('The browser’s own viewer', () => this.browserView(), 'alpdf-text'), signed = Pdf.signatures(doc).filter((s) => !s.stamp); this.signed = signed.length > 0;
-    if (Pdf.onlyXfa(doc)) this.bars.notice('This form is made in a way (XFA) that only a few programs can show. What you see here is the page for all the others.', own());
-    if (signed.length) this.bars.notice(`This file is digitally signed${signed[0].by ? ` by ${signed[0].by}` : ''}. This program doesn’t check that.`);
-    if (doc.repaired || this.lock?.damaged) this.bars.notice('This file is damaged. Everything that could still be read is shown.', own());
-    if (!this.readonly && Pdf.fields(doc).some((f) => f.auto)) this.bars.notice('Some fields of this form are worked out by a script. Scripts in files aren’t run here, so please fill those in yourself.');
+    const { doc } = this.book, own = () => !Pdf.inApp() && button('Browser viewer', () => this.browserView(), 'alpdf-text'), signed = Pdf.signatures(doc).filter((s) => !s.stamp); this.signed = signed.length > 0;
+    if (Pdf.onlyXfa(doc)) this.bars.notice('This form uses a format (XFA) that isn’t supported here.', own());
+    if (signed.length) this.bars.notice(`This file is digitally signed${signed[0].by ? ` by ${signed[0].by}` : ''}. The signature isn’t verified here.`);
+    if (doc.repaired || this.lock?.damaged) this.bars.notice('This file is damaged. Showing what could be recovered.', own());
+    if (!this.readonly && Pdf.fields(doc).some((f) => f.auto)) this.bars.notice('Some fields are normally calculated by a script. Scripts don’t run here, so fill those in yourself.');
   }
-  cant(e) { this.el.replaceChildren(h('div', { class: 'alpdf-cant' }, h('h2', {}, e.kind === 'sealed' ? 'This file is encrypted' : 'This file can’t be shown here'), h('p', {}, e.message), !Pdf.inApp() && h('p', {}, 'The browser may be able to. It shows the file as it is, and nothing leaves this computer.'), !Pdf.inApp() && button('Open it with the browser’s own viewer', () => this.browserView(), 'solid'))); }
+  cant(e) { this.el.replaceChildren(h('div', { class: 'alpdf-cant' }, h('h2', {}, e.kind === 'sealed' ? 'This file is encrypted' : 'This file can’t be shown here'), h('p', {}, e.message), !Pdf.inApp() && h('p', {}, 'Your browser may be able to open it. Nothing leaves this computer.'), !Pdf.inApp() && button('Open in the browser’s viewer', () => this.browserView(), 'solid'))); }
   /** What the Back of a phone closes. True if there was something. */
   handBack() {
     const { tools: t, view, side, search } = this, own = this.el.querySelector('.alpdf-browser'); if (own) { own.querySelector('button').click(); return true; } if (!this.book || !t) return false;
@@ -164,21 +164,21 @@ class App {
     return true;
   }
   async browserView() {
-    if (this.book) { await this.save(); } const bytes = this.book ? this.bytes() : this.last, url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), box = h('div', { class: 'alpdf-browser' }, h('div', { class: 'alpdf-bar' }, button('Back', () => { box.remove(); URL.revokeObjectURL(url); (this.view?.el || this.el.querySelector('.alpdf-password input'))?.focus({ preventScroll: true }); }), h('p', { class: 'alpdf-hint' }, 'The browser’s own viewer. What you write in it isn’t kept in Drive.')), h('iframe', { src: url, title: this.file.name })); this.el.append(box); box.querySelector('button').focus();
+    if (this.book) { await this.save(); } const bytes = this.book ? this.bytes() : this.last, url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), box = h('div', { class: 'alpdf-browser' }, h('div', { class: 'alpdf-bar' }, button('Back', () => { box.remove(); URL.revokeObjectURL(url); (this.view?.el || this.el.querySelector('.alpdf-password input'))?.focus({ preventScroll: true }); }), h('p', { class: 'alpdf-hint' }, 'Browser viewer. Changes you make here aren’t saved to Drive.')), h('iframe', { src: url, title: this.file.name })); this.el.append(box); box.querySelector('button').focus();
   }
 
   // ---- changing ---------------------------------------------------------------------------------------------------------------------------
 
   /** Whether this may be changed. For a signed file that has to be said once. */
   may() {
-    if (this.readonly) { toast('This is an earlier version. It can’t be changed.'); return false; } const { signed, guarded, lock } = this; if ((!signed && !guarded) || this.agreed) return true;
+    if (this.readonly) { toast('This is an earlier version. You can’t edit it.'); return false; } const { signed, guarded, lock } = this; if ((!signed && !guarded) || this.agreed) return true;
     if (!this.asking) {
       this.asking = true; const text = [];
-      if (guarded && lock.needed) text.push(h('p', {}, 'If you change it, the new version is saved without the password. This program only reads the old kind of encryption that passwords in PDFs use, and doesn’t write it.'), h('p', {}, 'In Drive the file stays encrypted like everything else there. But a copy that you download or send can be opened by anybody who gets it.'));
-      if (guarded && lock.limits.length) text.push(h('p', {}, `The author asked that this file isn’t ${wishes(lock.limits)}. ${lock.needed ? 'The new version doesn’t say that any more.' : 'If you change it, the new version doesn’t say that any more.'}`));
-      if (signed) text.push(h('p', {}, guarded ? 'The file is digitally signed too. It has to be written anew, so the new version has no signature that holds.' : 'If you change it, the digital signature no longer holds for the file as it is then. Other programs will say that it was changed after it was signed.'));
-      text.push(h('p', { class: 'alpdf-hint' }, guarded ? 'The version you have now stays as it is, under History.' : 'What was signed stays in the file as it was, and your change is written behind it.'));
-      const box = dialog(guarded ? lock.needed ? 'This file has a password' : 'The author set limits' : 'This file is signed', h('div', {}, text), [button('Leave it as it is', () => box.close(), 'quiet', { autofocus: true }), button(guarded && lock.needed ? 'Change it without the password' : 'Change it anyway', () => { this.agreed = true; box.close(); }, 'solid')], { back: this.view.el }); box.addEventListener('close', () => { this.asking = false; });
+      if (guarded && lock.needed) text.push(h('p', {}, 'If you edit it, the new version is saved without a password.'), h('p', {}, 'It stays encrypted in Drive, but anyone who gets a downloaded copy can open it.'));
+      if (guarded && lock.limits.length) text.push(h('p', {}, `The author asked that this file isn’t ${wishes(lock.limits)}. ${lock.needed ? 'The new version won’t include those limits.' : 'If you edit it, the new version won’t include those limits.'}`));
+      if (signed) text.push(h('p', {}, guarded ? 'This file is also digitally signed. The new version won’t have a valid signature.' : 'If you edit it, other programs will show that it was changed after it was signed.'));
+      text.push(h('p', { class: 'alpdf-hint' }, guarded ? 'The current version stays in History.' : 'The signed content stays in the file, and your changes are added to it.'));
+      const box = dialog(guarded ? lock.needed ? 'This file has a password' : 'The author set limits' : 'This file is signed', h('div', {}, text), [button('Don’t change it', () => box.close(), 'quiet', { autofocus: true }), button(guarded && lock.needed ? 'Edit without the password' : 'Change it anyway', () => { this.agreed = true; box.close(); }, 'solid')], { back: this.view.el }); box.addEventListener('close', () => { this.asking = false; });
     } return false;
   }
   do(label, f, o) { if (!this.may()) return null; try { return this.book.do(label, f, o) ?? true; } catch (e) { if (!(e instanceof Trouble)) console.error(e); toast(e instanceof Trouble ? e.message : 'This didn’t work, and nothing was changed.'); return null; } }
@@ -200,7 +200,7 @@ class App {
   }
   reopen() { this.engine.close(); const { doc } = this.book; this.engine = Pdf.engine(doc.whole ?? doc.b); if (doc.changed.size) this.engine.update([...doc.changed].map(([n, v]) => [n, v === null ? null : Pdf.toBytes(v)]), Pdf.bytes(Pdf.write(doc.trailer)), true); this.view.job = null; }
   dress(x) { this.tools.dressLinks(x); this.tools.dressMarks(x); this.fill.dress(x); this.tools.drawBlack(x); this.search.paint(x); }
-  turnPage(i, by) { this.do('Turn a page', (t) => { Pdf.turnPages(t, [i], by); return true; }); }
+  turnPage(i, by) { this.do('Rotate a page', (t) => { Pdf.turnPages(t, [i], by); return true; }); }
   crop(all) { const { x, r } = this.tools.crop, list = all ? this.view.sheets.map((s) => s.i) : [x.i]; this.tools.choose('select'); this.do('Crop', (t) => { Pdf.cropPages(t, list, r); return true; }); }
   pickFiles(then, accept = '.pdf,application/pdf,image/*', several = true) { const i = h('input', { type: 'file', accept, multiple: several, hidden: true }); i.addEventListener('change', () => { const l = [...i.files]; i.remove(); if (l.length) then(l); }); i.addEventListener('cancel', () => i.remove()); this.el.append(i); i.click(); }
   /** Pages of other files, or pictures, before the page `at`. */
@@ -208,14 +208,14 @@ class App {
     if (!this.may()) return; const parts = [];
     for (const f of files) { try { const b = new Uint8Array(await f.arrayBuffer()); if (Pdf.find(b, '%PDF', 0, 1100) >= 0) { const d = await this.openOther(f.name, b); if (!d) continue; if (!d.pages.length) throw new Trouble('It has no page that can be read.'); parts.push({ doc: d }); } else parts.push({ picture: await Pdf.readPicture(b) }); } catch (e) { toast(`${f.name} can’t be put in. ${e.message}`); } }
     if (!parts.length) return; const n = this.view.sheets.length, { box, turn } = this.book.doc.frame(this.book.doc.pages[Math.max(0, Math.min(n - 1, at - 1))]), wide = [box[2] - box[0], box[3] - box[1]].sort((a, b) => a - b); let came = 0;
-    if (this.do('Put pages in', (t) => { const fresh = parts.flatMap((p) => (p.doc ? Pdf.bring(t, p.doc, p.doc.pages.map((_, i) => i)) : [Pdf.picturePage(t, p.picture, wide)])); came = fresh.length; Pdf.arrange(t, [...Array(at).keys(), ...fresh.map(() => null), ...Array.from({ length: n - at }, (_, i) => at + i)], fresh); return true; })) { this.view.go(at); toast(`${Pdf.manyOf(came, 'page')} came in`, 'Undo', () => this.undo()); }
+    if (this.do('Insert pages', (t) => { const fresh = parts.flatMap((p) => (p.doc ? Pdf.bring(t, p.doc, p.doc.pages.map((_, i) => i)) : [Pdf.picturePage(t, p.picture, wide)])); came = fresh.length; Pdf.arrange(t, [...Array(at).keys(), ...fresh.map(() => null), ...Array.from({ length: n - at }, (_, i) => at + i)], fresh); return true; })) { this.view.go(at); toast(`${Pdf.manyOf(came, 'page')} came in`, 'Undo', () => this.undo()); }
   }
   /** Another file for its pages. If it has a password, that is asked for, and null comes back if somebody doesn't want to say it. */
   async openOther(name, b) {
     try { return Pdf.plain(b).doc; } catch (e) { if (e.kind !== 'locked') throw e; }
     return new Promise((ok) => {
       let doc = null; const field = passwordField((p) => { try { ({ doc } = Pdf.plain(b, p)); } catch (e) { if (e.kind === 'locked') return WRONG; toast(e.message); } field.input.value = ''; box.close(); return null; });
-      const box = dialog(`${name} has a password`, h('div', {}, field.el, h('p', { class: 'alpdf-hint' }, 'Its pages come in without it. Anybody who can open this file can see them.')), [button('Cancel', () => box.close())], { back: this.view.el }); field.input.focus(); box.addEventListener('close', () => { field.input.value = ''; ok(doc); });
+      const box = dialog(`${name} has a password`, h('div', {}, field.el, h('p', { class: 'alpdf-hint' }, 'Its pages are added without the password. Anyone who can open this file can see them.')), [button('Cancel', () => box.close())], { back: this.view.el }); field.input.focus(); box.addEventListener('close', () => { field.input.value = ''; ok(doc); });
     });
   }
   pickPicture() { this.pickFiles(([f]) => this.placePicture(f), 'image/*', false); }
@@ -238,8 +238,8 @@ class App {
   rememberNow() { clearTimeout(this.soon); const { view } = this, y = view?.el.scrollTop, x = view?.sheetAt(y); if (!x || !this.ready_ || !view.el.clientHeight) return; const seen = { ...stored().seen }; delete seen[this.mark]; const l = Object.entries(seen).slice(-59); this.keepPrefs({ seen: { ...Object.fromEntries(l), [this.mark]: [x.i, +((y - x.top) / (x.h * view.k)).toFixed(4)] } }); }
   copy() { this.copyText(this.view.copied()); }
   /** An author can ask that nothing is copied. A file can't enforce that, so it is said and not refused. */
-  get copied() { return this.lock?.limits.includes('copy') ? 'Copied. The author asked that nothing is copied from this file.' : 'Copied'; }
-  async copyText(t) { try { await navigator.clipboard.writeText(t); toast(this.copied); } catch { const had = document.activeElement, a = h('textarea', { class: 'alpdf-away' }); a.value = t; this.el.append(a); a.select(); const ok = document.execCommand('copy'); a.remove(); had?.focus?.({ preventScroll: true }); toast(ok ? this.copied : 'The browser doesn’t allow copying here.'); } }
+  get copied() { return this.lock?.limits.includes('copy') ? 'Copied. Note that the author asked not to copy from this file.' : 'Copied'; }
+  async copyText(t) { try { await navigator.clipboard.writeText(t); toast(this.copied); } catch { const had = document.activeElement, a = h('textarea', { class: 'alpdf-away' }); a.value = t; this.el.append(a); a.select(); const ok = document.execCommand('copy'); a.remove(); had?.focus?.({ preventScroll: true }); toast(ok ? this.copied : 'Your browser blocked copying.'); } }
   key(e, loose = false) {
     if (e.defaultPrevented || document.querySelector('.alpdf-popup, .alpdf-box[open]') || this.el.querySelector('.alpdf-browser')) return; const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase(), typing = e.target.closest?.('input, textarea, select, .alpdf-field'); let ate = true;
     if (ctrl && k === 'f') this.search.show(); else if (ctrl && k === 'p') this.print(); else if (ctrl && (k === '+' || k === '=')) this.view.zoomStep(1); else if (ctrl && k === '-') this.view.zoomStep(-1); else if (ctrl && k === '0') this.view.zoomTo(1);
@@ -266,16 +266,16 @@ class App {
   async changed(bytes) {
     await this.working; if (this.gone) return; if (!this.book) { this.last = bytes; await this.start(); return; }
     this.flush(); const mine = this.dirty || this.saving ? this.book.bytes() : this.base, own = !same(mine, this.base); if (same(bytes, this.asSaved(mine))) { this.last = bytes; this.base = mine; return; }
-    let now; try { now = Pdf.plain(bytes, this.password); } catch (e) { if (e.kind === 'locked') toast('What another computer saved has another password. Drive keeps both versions.'); throw e; }
+    let now; try { now = Pdf.plain(bytes, this.password); } catch (e) { if (e.kind === 'locked') toast('Another computer saved a version with a different password. Drive kept both.'); throw e; }
     // A password that somebody has just given the file isn't dropped without asking.
-    const theirs = now.doc.whole, lock = now.lock && { ...now.lock, whole: bytes, plain: theirs }; if (own && lock?.needed && !(this.lock?.needed && this.agreed)) { toast('Another computer gave this file a password. Drive keeps both versions.'); throw new Trouble('One version has a password, so both are kept.', 'clash'); }
-    let out = theirs; if (own) try { out = Pdf.merge(this.base, mine, theirs); } catch (e) { toast('Another computer changed the same thing. Drive keeps both versions.'); throw e; }
-    const book = new Pdf.Book(out); if (!book.doc.pages.length) throw new Trouble('What another computer saved can’t be read.');
+    const theirs = now.doc.whole, lock = now.lock && { ...now.lock, whole: bytes, plain: theirs }; if (own && lock?.needed && !(this.lock?.needed && this.agreed)) { toast('Another computer added a password to this file. Drive kept both versions.'); throw new Trouble('One version has a password, so both are kept.', 'clash'); }
+    let out = theirs; if (own) try { out = Pdf.merge(this.base, mine, theirs); } catch (e) { toast('Another computer changed the same thing. Drive kept both versions.'); throw e; }
+    const book = new Pdf.Book(out); if (!book.doc.pages.length) throw new Trouble('The version from another computer can’t be read.');
     const { tools, view } = this, on = tools.on?.num, w = tools.write; if (w) w.done(); book.heard = (x) => this.heard(x); const had = this.lock; this.book = book; this.last = bytes; this.base = theirs; this.lock = lock; if (lock && !own) this.agreed = false; if (had?.needed) this.bare(!lock?.needed); this.reopen(); view.build(); view.stale(null, true); tools.held.clear(); tools.black = tools.black.filter((b) => view.sheets.some((x) => x.id === b.id)); tools.on = null; if (on) { const o = tools.find(on); if (o) tools.pick(o, true); }
     this.side.fill(); if (!this.search.el.hidden) this.search.find(); this.bars.tool(); if (!same(out, theirs)) this.changedHere(); else { this.dirty = false; }
   }
   async close() {
-    while (this.book && !this.readonly && (this.saving || this.dirty)) { await this.save(); if (this.failed) throw new Error('It couldn’t be saved, so it is still open. It is tried again in a moment.'); }
+    while (this.book && !this.readonly && (this.saving || this.dirty)) { await this.save(); if (this.failed) throw new Error('Couldn’t save, so this is still open. Trying again in a moment.'); }
     this.flush(); if (this.dirty && this.book) return this.close(); if (this.view) this.rememberNow();
     this.gone = true; this.password = ''; this.el.querySelectorAll('.alpdf-password input').forEach((i) => { i.value = ''; }); clearTimeout(this.timer); clearTimeout(this.soon); closePopup(true); document.removeEventListener('keydown', this.onkey); document.removeEventListener('copy', this.oncopy); document.removeEventListener('paste', this.onpaste); this.side?.close(); this.view?.close(); this.engine?.close(); this.el.remove();
   }
@@ -286,7 +286,7 @@ Object.assign(Pdf, {
   App, wishes,
   open(element, file, options = {}) {
     const app = new App(element, file, options), ready = app.start();
-    ready.catch((e) => { console.error(e); app.cant(new Trouble('Something went wrong while this file was opened.')); });
+    ready.catch((e) => { console.error(e); app.cant(new Trouble('Something went wrong while opening this file.')); });
     return {
       app, ready, back: () => app.handBack(),
       async changed(bytes) { await ready; await app.changed(bytes); },

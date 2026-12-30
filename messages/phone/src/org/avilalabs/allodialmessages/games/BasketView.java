@@ -772,8 +772,8 @@ final class BasketView extends FlickView {
 
     @Override String say() {
         return switch (stage) {
-            case "ready" -> "The hall is empty until you start.";
-            case "play" -> "Your round is on. " + sum(mine) + " points so far.";
+            case "ready" -> "Ready to start";
+            case "play" -> "Go! " + sum(mine) + " points so far.";
             default -> "You have " + sum(mine) + " points" + (Games.over(e) ? ", they have " + sum(theirs) + "." : ".");
         };
     }

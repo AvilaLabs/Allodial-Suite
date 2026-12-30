@@ -12,15 +12,15 @@ const ROWS = 1048576, COLS = 16384; // as many as Excel has
 /** An error is a value like any other. There is one object for each, so they can be compared with ===. */
 class Err { constructor(code, say) { this.code = code; this.say = say; } toString() { return this.code; } toJSON() { return this.code; } }
 const E = {
-  NULL: new Err('#NULL!', 'These two ranges have no cell in common.'),
-  DIV: new Err('#DIV/0!', 'Something is divided by zero or by an empty cell.'),
+  NULL: new Err('#NULL!', 'These two ranges don’t overlap.'),
+  DIV: new Err('#DIV/0!', 'Division by zero or an empty cell.'),
   VALUE: new Err('#VALUE!', 'A value has the wrong kind, such as text where a number belongs.'),
-  REF: new Err('#REF!', 'A cell this formula used is gone.'),
+  REF: new Err('#REF!', 'This formula refers to a deleted cell.'),
   NAME: new Err('#NAME?', 'There is no function or name spelled like this here.'),
   NUM: new Err('#NUM!', 'This number is too large, or there is no answer.'),
-  NA: new Err('#N/A', 'Nothing was found.'),
-  SPILL: new Err('#SPILL!', 'The result needs more cells, and one of them isn’t empty.'),
-  CALC: new Err('#CALC!', 'This can’t be worked out, or it would take too long.'),
+  NA: new Err('#N/A', 'No results.'),
+  SPILL: new Err('#SPILL!', 'The result doesn’t fit because one of the cells it needs isn’t empty.'),
+  CALC: new Err('#CALC!', 'This can’t be calculated, or it would take too long.'),
   CIRC: new Err('#CIRC!', 'This formula depends on itself.'),
 };
 const ERRORS = new Map(Object.values(E).map((e) => [e.code, e]));

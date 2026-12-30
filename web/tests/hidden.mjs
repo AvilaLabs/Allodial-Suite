@@ -25,6 +25,6 @@ await live('hidden', 7440, async (w) => {
   await a.js(`(async()=>{const L=(await pics.ready,pics.app.lib);window.learned=[];const was=L.learn.bind(L);L.learn=(it)=>{learned.push([it.id,L.soon.has(it.id)]);return was(it)};return 1})()`);
   w.check('nothing was made small meanwhile', (await a.js(`pics.app.lib.left`)) >= 100, await a.js(`pics.app.lib.left`));
   await A.raw('Target.closeTarget', { targetId: over }); await A.raw('Target.activateTarget', { targetId: a.id });
-  await w.until('it goes on when somebody comes back', async () => !(await away()) && (await learned()) >= 100, 60000);
+  await w.until('it goes on when someone comes back', async () => !(await away()) && (await learned()) >= 100, 60000);
   const first = await a.js(`learned.map((x)=>x[1])`), n = first.filter(Boolean).length; w.check('with those in sight first', n > 0 && first.slice(0, n).every(Boolean), [n, first.slice(0, 40)]);
 });

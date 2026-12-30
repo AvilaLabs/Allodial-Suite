@@ -329,7 +329,7 @@ function mesh(s, d, kind, m, f, space, color, px, x0, y0, w, h, run) {
   const tone = (c) => { if (f) return c; const k = c.join(); let v = rgb.get(k); if (!v) { const q = space.rgb(c); v = [q >> 16, q >> 8 & 255, q & 255]; if (rgb.size < 1e5) rgb.set(k, v); } return v; };
   const tri = (p, q, r, cp, cq, cr) => {
     if (--left < 0) return;
-    if (!(left & 1023) && performance.now() > run.end) throw new Trouble('This page takes too long to draw, so only a part is shown.', 'heavy');
+    if (!(left & 1023) && performance.now() > run.end) throw new Trouble('This page is too complex, so only part of it is shown.', 'heavy');
     const X = [p[0] - x0, q[0] - x0, r[0] - x0], Y = [p[1] - y0, q[1] - y0, r[1] - y0], det = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]);
     if (!det || !isFinite(det)) return;
     const a = Math.max(0, Math.floor(Math.min(...X) - 0.5)), z = Math.min(w - 1, Math.ceil(Math.max(...X))), t = Math.max(0, Math.floor(Math.min(...Y) - 0.5)), u = Math.min(h - 1, Math.ceil(Math.max(...Y)));

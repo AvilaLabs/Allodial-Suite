@@ -15,9 +15,9 @@ Forms.share(function sent(Forms) {
       save();
       const copied = async (b) => { try { await navigator.clipboard.writeText(text); } catch { area.hidden = false; area.focus(); area.select(); return; } b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy it as text'; }, 2500); };
       const area = el('textarea', 'alf-in'); area.readOnly = true; area.hidden = true; area.rows = 6; area.value = text; area.setAttribute('aria-label', 'Your answers as text');
-      return el('div', 'alf-sent', el('p', '', 'Your answers aren’t sent yet. They are in a file that your browser has saved with your other downloads.'), el('p', 'alf-file', name),
+      return el('div', 'alf-sent', el('p', '', 'Your answers haven’t been sent yet. They’re in a file in your Downloads folder.'), el('p', 'alf-file', name),
         doc.form.back ? prose(doc.form.back, 'alf-about') : el('p', '', 'Send this file to whoever gave you the form, for example as an attachment.'),
-        el('p', 'alf-faint', 'The file isn’t encrypted. Whoever gets it can read your answers.'),
+        el('p', 'alf-faint', 'The file isn’t encrypted. Anyone who gets it can read your answers.'),
         el('div', 'alf-foot', button('solid', 'Save the file again', save), button('quiet', 'Copy it as text', copied), button('quiet', 'Change my answers', () => page.edit())), area);
     }
     at.replaceChildren();

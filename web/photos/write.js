@@ -124,7 +124,7 @@ async function bareJpeg(blob, keep) {
     if ((m >= 0xe0 && m <= 0xef && !(m === 0xe0 && head.startsWith('JFIF\0')) && m !== 0xee && !colour) || m === 0xfe) continue;
     out.push(b.subarray(from, at + n));
   }
-  if (!scan) throw cannot('This picture is damaged, so what it says can’t be taken out.');
+  if (!scan) throw cannot('This photo is damaged, so its details can’t be removed.');
   const n = b[scan + 2] << 8 | b[scan + 3];
   out.push(b.subarray(scan, jpegEnd(b, scan + 2 + n)));
   return new Blob(out, { type: 'image/jpeg' });
@@ -133,7 +133,7 @@ async function barePng(blob, keep) {
   const b = await all(blob), v = view(b), out = [b.subarray(0, 8)], x = await R.read(blob);
   for (let at = 8; at + 12 <= b.length;) {
     const n = v.getUint32(at), kind = letters(b, at + 4, 4), end = at + 12 + n;
-    if (end > b.length) throw cannot('This picture is damaged, so what it says can’t be taken out.');
+    if (end > b.length) throw cannot('This photo is damaged, so its details can’t be removed.');
     // Only what is needed to draw it stays.
     if (/^(?:IHDR|PLTE|IDAT|IEND|tRNS|gAMA|cHRM|sRGB|iCCP|cICP|mDCV|cLLI|sBIT|bKGD|pHYs|acTL|fcTL|fdAT)$/.test(kind)) out.push(b.subarray(at, end));
     at = end;
@@ -161,7 +161,7 @@ async function bareGif(blob) {
     const from = at;
     if (b[at] === 0x21) { const kind = b[at + 1], app = letters(b, at + 3, 11); at = skip(at + 2); if (kind === 0xf9 || (kind === 0xff && /^(?:NETSCAPE2|ANIMEXTS1)\.0$/.test(app))) out.push(b.subarray(from, at)); }
     else if (b[at] === 0x2c) { at = skip(at + 10 + (b[at + 9] & 128 ? 3 << ((b[at + 9] & 7) + 1) : 0) + 1); out.push(b.subarray(from, at)); }
-    else throw cannot('This picture is damaged, so what it says can’t be taken out.');
+    else throw cannot('This photo is damaged, so its details can’t be removed.');
   }
   return new Blob([...out, Uint8Array.of(0x3b)], { type: 'image/gif' });
 }
@@ -170,11 +170,11 @@ async function bareHeif(blob) {
   const src = new R.Source(blob), holes = [];
   let seen = false;
   for await (const [kind, from, to] of R.top(src)) {
-    if (kind === 'meta') { seen = true; for (const x of R.items(await src.get(from, to - from), from).list.values()) if (x.type === 'Exif' || x.type === 'mime' || x.type === 'uri ') { if (!x.parts?.length) throw cannot('What this picture says about itself can’t be found, so it can’t be taken out.'); holes.push(...x.parts); } }
+    if (kind === 'meta') { seen = true; for (const x of R.items(await src.get(from, to - from), from).list.values()) if (x.type === 'Exif' || x.type === 'mime' || x.type === 'uri ') { if (!x.parts?.length) throw cannot('This photo’s details can’t be read, so they can’t be removed.'); holes.push(...x.parts); } }
     else if (kind === 'uuid' || kind === 'udta') holes.push([from, to - from]);
-    else if (kind === 'moov') throw cannot('This picture moves, and what those say can’t be taken out yet.');
+    else if (kind === 'moov') throw cannot('Details can’t be removed from animated images yet.');
   }
-  if (!seen) throw cannot('This picture is damaged, so what it says can’t be taken out.');
+  if (!seen) throw cannot('This photo is damaged, so its details can’t be removed.');
   return filled(blob, holes);
 }
 function filled(blob, holes, type = blob.type) {
@@ -188,7 +188,7 @@ async function bareFilm(blob) {
   const free = (b, from, start, to) => { b.set(enc('free'), start + 4); b.fill(0, from, to); };
   for await (const [kind, from, to, start] of R.top(src)) {
     if (kind === 'uuid' || kind === 'udta' || kind === 'meta') { const b = (await src.get(start, to - start)).slice(); free(b, from - start, 0, b.length); parts.push(blob.slice(at, start), b); at = to; continue; }
-    if (kind === 'moof') throw cannot('This video is in many small parts, and what those say can’t be taken out yet.');
+    if (kind === 'moof') throw cannot('Details can’t be removed from this type of video yet.');
     if (kind !== 'moov') continue;
     seen = true;
     if (to - from > 64e6) throw cannot('This video is too large for that.');
@@ -197,14 +197,14 @@ async function bareFilm(blob) {
       for (const [k, g, e, s] of [...R.boxes(b, f, t)]) {
         if (k === 'udta' || k === 'meta' || k === 'uuid') free(b, g, s, e);
         else if (k === 'mvhd' || k === 'tkhd' || k === 'mdhd') b.fill(0, g + 4, g + (b[g] === 1 ? 20 : 12)); // when it was made and changed
-        else if (k === 'trak') { const x = R.inside(b, ['mdia', 'hdlr'], g, e), what = x ? letters(b, x[0] + 8, 4) : ''; if (!/^(?:vide|soun|text|sbtl|subt|clcp|auxv)$/.test(what)) throw cannot('This video has more than picture and sound in it, such as the way that was walked. That can’t be taken out yet.'); walk(g, e, deep + 1); }
+        else if (k === 'trak') { const x = R.inside(b, ['mdia', 'hdlr'], g, e), what = x ? letters(b, x[0] + 8, 4) : ''; if (!/^(?:vide|soun|text|sbtl|subt|clcp|auxv)$/.test(what)) throw cannot('This video contains extra data, such as a GPS track, that can’t be removed yet.'); walk(g, e, deep + 1); }
         else if (k === 'mdia' && deep < 5) walk(g, e, deep + 1);
       }
     };
     walk(0, b.length, 0);
     parts.push(blob.slice(at, from), b); at = to;
   }
-  if (!seen) throw cannot('This video is damaged, so what it says can’t be taken out.');
+  if (!seen) throw cannot('This video is damaged, so its details can’t be removed.');
   return new Blob([...parts, blob.slice(at)], { type: blob.type || 'video/mp4' });
 }
 /** A copy without place, camera, captions and everything else that isn't the picture. `keep` can have { date, zone }, which only some kinds can keep. */
@@ -212,7 +212,7 @@ async function bare(blob, keep) {
   const kind = R.sniff(new Uint8Array(await blob.slice(0, 64).arrayBuffer()));
   const how = { jpeg: bareJpeg, png: barePng, webp: bareWebp, gif: bareGif, heic: bareHeif, avif: bareHeif, mp4: bareFilm }[kind];
   if (kind === 'bmp') return blob; // it has no room for any of this
-  if (!how) throw cannot('What this kind of file says about itself can’t be taken out yet.');
+  if (!how) throw cannot('Details can’t be removed from this file type yet.');
   return how(blob, keep);
 }
 const canDate = (name) => /\.(?:jpe?g|jpe|png|webp)$/i.test(name);

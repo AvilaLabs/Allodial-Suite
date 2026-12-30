@@ -103,7 +103,7 @@ pub enum What {
     Got {
         no: u64,
     },
-    /// "Somebody has answered this invitation before you."
+    /// "Someone has answered this invitation before you."
     Used,
     /// The same message with another text. Only the one who wrote it can do that, and what it said before stays to be seen.
     Edit {

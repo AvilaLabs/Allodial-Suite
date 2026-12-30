@@ -100,7 +100,7 @@ final class Write extends LinearLayout {
         });
         box.addView(field, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
         mic = round(R.drawable.i_mic, 0, ink.mid);
-        mic.setContentDescription("Voice message. Tap, or hold while you speak");
+        mic.setContentDescription("Voice message. Tap or hold to record");
         mic.setOnClickListener(v -> talk.speak());
         mic.setOnTouchListener(new Hold());
         send = round(R.drawable.i_up, ink.accent, ink.onAccent);
@@ -183,7 +183,7 @@ final class Write extends LinearLayout {
         newcomer.addView(i, new LayoutParams(Look.dp(on, 20), Look.dp(on, 20)));
         LinearLayout c = Look.column(on);
         c.addView(Look.weight(Look.text(on, title, 14, R.color.accent), 550));
-        c.addView(Look.text(on, (by.isEmpty() ? "Added" : "Added by " + by) + " since you last wrote.", 13.5f, R.color.dim));
+        c.addView(Look.text(on, (by.isEmpty() ? "Added" : "Added by " + by) + " since your last message.", 13.5f, R.color.dim));
         LayoutParams p = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
         p.leftMargin = Look.dp(on, 14);
         newcomer.addView(c, p);
@@ -509,7 +509,7 @@ final class Write extends LinearLayout {
         void let() {
             if (!held) return;
             if (from.ms < 500) {
-                on.tell("Hold it while you speak, or tap it once.");
+                on.tell("Hold to record, or tap once.");
                 away();
                 return;
             }
@@ -534,7 +534,7 @@ final class Write extends LinearLayout {
         private void sent() {
             Voice.quiet();
             if (ms < 600) {
-                on.tell("That was too short.");
+                on.tell("Too short.");
                 spoken(this);
                 return;
             }
@@ -567,7 +567,7 @@ final class Write extends LinearLayout {
                 setBackground(Look.round(ink.on, Look.dp(on, 23)));
                 words.setFontFeatureSettings("tnum");
                 red.setColor(ink.red);
-                setContentDescription("It is listening");
+                setContentDescription("Listening");
             }
 
             void more(float v) {

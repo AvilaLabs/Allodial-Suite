@@ -159,13 +159,13 @@ final class Lift extends FrameLayout implements Layer {
         // What it does to the other phone is said right there, and what only counts here stands apart from it.
         if ((n.is("text") || sent) && own && n.e.optLong("back_until") > now) {
             gap();
-            item(R.drawable.i_undo, "Unsend", talk.group() ? "Removes it from everybody's phone" : "Removes it from both phones", () -> talk.takeBack(n), true);
+            item(R.drawable.i_undo, "Unsend", talk.group() ? "Remove it for everyone" : "Remove it from both phones", () -> talk.takeBack(n), true);
         }
         gap();
         item(R.drawable.i_trash, talk.alone() ? "Delete" : "Delete for me", () -> talk.delete(java.util.List.of(n)), true);
         // An admin can take away what somebody else wrote.
         if (talk.group() && !n.mine && !n.small() && !n.opened && talk.admin()) {
-            item(R.drawable.i_trash, "Delete for everybody", "Removes it from everybody's phone", () -> talk.deleteForAll(n), true);
+            item(R.drawable.i_trash, "Delete for everyone", "Remove it for everyone", () -> talk.deleteForAll(n), true);
         }
     }
 

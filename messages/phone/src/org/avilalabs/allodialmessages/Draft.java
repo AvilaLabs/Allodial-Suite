@@ -49,7 +49,7 @@ final class Draft {
             Files.write(next.toPath(), all);
             Files.move(next.toPath(), file(on).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (GeneralSecurityException | IOException | JSONException e) {
-            throw new Core.Problem("The invitation can't be kept on this phone.");
+            throw new Core.Problem("The invitation couldn't be saved.");
         }
     }
 
@@ -95,12 +95,12 @@ final class Draft {
         return first < 0 ? new String[] {all.trim()} : new String[] {all.substring(first).replaceAll("\\s+", ""), best.replaceAll("\\s+", "")};
     }
 
-    private static final String PART = "This is only a part of the code, or a letter in it is wrong. Copy the whole message and paste it again.";
+    private static final String PART = "Part of the code is missing or wrong. Copy the whole message and paste it again.";
 
     /** What the other person gets, with the letters at the end. It is for somebody who has never heard of this. */
     static String message(String letters) {
-        return "I'd like to write with you on Allodial Messages, where only the two of us can read along. In the app, choose “Somebody invited me” and paste this "
-            + "whole message. It works once, for 14 days.\n\n" + letters;
+        return "Let's talk on Allodial Messages. In the app, tap “I have an invitation” and paste this whole message. It works once and "
+            + "expires in 14 days.\n\n" + letters;
     }
 
     /** An invitation has this many letters, and the code of its server comes after them. */
@@ -108,10 +108,11 @@ final class Draft {
 
     /** Looks for the code of a server in it, and for an invitation. What is thrown says what to do. */
     static Draft read(String all) throws Core.Problem {
-        if (all.isBlank()) throw new Core.Problem("Copy the code first, and then paste it here.");
+        if (all.isBlank()) throw new Core.Problem("Copy the code first, then paste it here.");
         boolean any = Pattern.compile("allo(host)?1[a-z0-9]", Pattern.CASE_INSENSITIVE).matcher(all).find();
         // A server can also have an address, for trying things out.
-        if (!any && !all.trim().matches("[\\w.\\-\\[\\]:]+:\\d{1,5}")) throw new Core.Problem("There's no code in this. Copy the whole message that you got, and paste it again.");
+        if (!any && !all.trim().matches("[\\w.\\-\\[\\]:]+:\\d{1,5}")) throw new Core.Problem("There's no code in this. Copy the whole "
+            + "message and paste it again.");
         Core.Problem why = null;
         for (String code : letters(all)) try {
             boolean invited = Core.json("check-host", code).optBoolean("invitation");
@@ -135,7 +136,7 @@ final class Draft {
         try {
             return read(code);
         } catch (Core.Problem e) {
-            throw code.toLowerCase(java.util.Locale.ROOT).startsWith("allo1") ? e : new Core.Problem("This is a code of something else. Go on to the right one.");
+            throw code.toLowerCase(java.util.Locale.ROOT).startsWith("allo1") ? e : new Core.Problem("That's a different kind of code.");
         }
     }
 }

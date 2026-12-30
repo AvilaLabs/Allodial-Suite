@@ -29,7 +29,7 @@ const kept = C.writeFile((() => { const d = C.readFile(add.bytes); d.events.set(
   same('nor one with the same number that was written earlier', C.withInvitation(x.bytes, change({}, [['SEQUENCE:0', 'SEQUENCE:1'], ['Room 4', 'Room 1']]), 'yes', MARA).why, 'older');
 }
 // Strangers
-for (const [n, i, o] of [['an email from somebody else', moved, { sender: 'eve@evil.example', me }], ['somebody who says it is theirs', change({}, [['Mara.Holt@Example.com', 'eve@evil.example'], ['SEQUENCE:0', 'SEQUENCE:9'], later]), { sender: 'eve@evil.example', me }]]) {
+for (const [n, i, o] of [['an email from someone else', moved, { sender: 'eve@evil.example', me }], ['someone who says it is theirs', change({}, [['Mara.Holt@Example.com', 'eve@evil.example'], ['SEQUENCE:0', 'SEQUENCE:9'], later]), { sender: 'eve@evil.example', me }]]) {
   const x = C.withInvitation(add.bytes, i, 'yes', o); same(n, [x.does, x.why, x.sure, x.bytes], ['nothing', 'stranger', false, null]);
 }
 { const x = C.withInvitation(add.bytes, moved, null, { me }); same('if Mail doesn’t know who sent it', [x.does, x.sure], ['change', false]); }
@@ -71,7 +71,7 @@ const own = (e = mine) => { const d = C.readFile(blank); d.events.set(e.id, e); 
   // Bo takes it, answers, and the answer comes back.
   const bo = { mail: 'bo@example.org', name: 'Bo' }, theirs = C.withInvitation(blank, i, 'yes', { sender: me.mail, me: bo }), reply = C.invitation(C.answer(i, bo, 'yes', 'With cake')), got = C.withInvitation(own(), reply, null, { sender: bo.mail, me });
   same('there and back', [theirs.does, reply.kind, got.does, got.say, C.event(got.bytes, 'own1').guests['bo@example.org'].answer, C.event(got.bytes, 'own1').guests['bo@example.org'].words], ['add', 'answer', 'answer', 'Bo is coming to “Dinner, at ours”.', 'yes', 'With cake']);
-  same('answered for somebody else', C.withInvitation(own(), reply, null, { sender: 'cy@example.org', me }).why, 'stranger');
+  same('answered for someone else', C.withInvitation(own(), reply, null, { sender: 'cy@example.org', me }).why, 'stranger');
   same('not a guest', C.withInvitation(own(), C.invitation(C.answer(i, { mail: 'eve@evil.example' }, 'yes')), null, { sender: 'eve@evil.example', me }).why, 'stranger');
   same('to a time that has changed', C.withInvitation(own(C.editEvent(mine, { seq: 2 })), reply, null, { sender: bo.mail, me }).why, 'older');
   same('the older answer', C.withInvitation(got.bytes, { ...reply, stamp: reply.stamp - 60, who: { ...reply.who, answer: 'no' } }, null, { sender: bo.mail, me }).why, 'older');

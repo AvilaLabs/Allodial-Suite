@@ -4,9 +4,9 @@
 (() => {
 const C = globalThis.Contacts, F = C.format, { mark, round, button, avatar, menu, dialog, toast, upper, dateSaid, phoneSaid, marked, copy, still, touch, EASE } = C.ui;
 const { KINDS, PARTS } = F;
-const TITLE = { tel: 'Phone', mail: 'Email', addr: 'Address', web: 'Website', chat: 'Message', date: 'Date', rel: 'Relation', work: 'Work', own: 'Own field' }, ICONS = { tel: 'phone', mail: 'mail', addr: 'home', web: 'web', chat: 'chat', date: 'date', rel: 'rel', work: 'work', own: 'own' };
-const NAMES = { prefix: 'Title', first: 'First name', middle: 'Middle name', last: 'Last name', suffix: 'After the name', nick: 'Nickname', firstSound: 'First name, how it sounds', middleSound: 'Middle name, how it sounds', lastSound: 'Last name, how it sounds', as: 'Show as' };
-const PART = { street: 'Street', more: 'Second line', box: 'PO box', city: 'City', region: 'State or region', code: 'Postal code', country: 'Country', company: 'Company', department: 'Department', title: 'Job title', sound: 'Company, how it sounds' };
+const TITLE = { tel: 'Phone', mail: 'Email', addr: 'Address', web: 'Website', chat: 'Message', date: 'Date', rel: 'Relation', work: 'Work', own: 'Custom field' }, ICONS = { tel: 'phone', mail: 'mail', addr: 'home', web: 'web', chat: 'chat', date: 'date', rel: 'rel', work: 'work', own: 'own' };
+const NAMES = { prefix: 'Title', first: 'First name', middle: 'Middle name', last: 'Last name', suffix: 'After the name', nick: 'Nickname', firstSound: 'First name (phonetic)', middleSound: 'Middle name (phonetic)', lastSound: 'Last name (phonetic)', as: 'Show as' };
+const PART = { street: 'Street', more: 'Second line', box: 'PO box', city: 'City', region: 'State or region', code: 'Postal code', country: 'Country', company: 'Company', department: 'Department', title: 'Job title', sound: 'Company (phonetic)' };
 const digitsOf = (s) => { const n = C.finding.number(s); return (n.all ? '+' : '') + n.digits + (n.ext ? `,${n.ext}` : ''); };
 
 // ---- showing ---------------------------------------------------------------------------------------------------------------------------
@@ -30,7 +30,7 @@ function show(app, p) {
   const box = h('div', { class: 'alc-person' });
   if (p.gone) {
     const into = p.into && app.book.get(p.into);
-    box.append(h('div', { class: 'alc-bar' }, h('span', {}, into ? ['Joined with ', h('button', { type: 'button', class: 'alc-link', onclick: () => app.go({ kind: 'all' }, into.id) }, F.nameOf(into)), '. '] : 'Deleted. ', `Kept for ${app.left(p)}.`), !ro && h('span', { class: 'alc-bar-do' }, button('Restore', () => app.restore([p.id]), 'quiet edge'), button('Delete for good', () => app.erase([p.id])))));
+    box.append(h('div', { class: 'alc-bar' }, h('span', {}, into ? ['Merged with ', h('button', { type: 'button', class: 'alc-link', onclick: () => app.go({ kind: 'all' }, into.id) }, F.nameOf(into)), '. '] : 'Deleted. ', `Kept for ${app.left(p)}.`), !ro && h('span', { class: 'alc-bar-do' }, button('Restore', () => app.restore([p.id]), 'quiet edge'), button('Delete permanently', () => app.erase([p.id])))));
   }
   const name = F.nameOf(p), sound = F.soundOf(p.name);
   box.append(h('header', { class: 'alc-top' }, avatar(p, 'large'), h('div', { class: 'alc-who' },
@@ -55,8 +55,8 @@ function show(app, p) {
   }
   if (p.note) field('note', 'Note', h('span', { class: 'alc-note' }, p.note), p.note);
   if (fields.children.length) box.append(fields);
-  for (const [k, v] of p.also) box.append(h('div', { class: 'alc-bar alc-also' }, h('span', {}, `Changed on two ${touch() ? 'devices' : 'computers'}. ${NAMES[k]} could also be `, h('b', {}, v), '.'), !ro && h('span', { class: 'alc-bar-do' }, button('Use this', () => put({ name: { ...p.name, [k]: v }, also: p.also.filter((x) => !(x[0] === k && x[1] === v)) }, 'the name'), 'quiet edge'), button('Leave it out', () => put({ also: p.also.filter((x) => !(x[0] === k && x[1] === v)) }, 'the name')))));
-  if (p.vcard.length) box.append(h('details', { class: 'alc-more' }, h('summary', {}, `${C.given.count(p.vcard.length, 'field')} from another program`), h('p', {}, 'Contacts keeps them and writes them out again.'), h('pre', {}, p.vcard.map((s) => (s.length > 300 ? `${s.slice(0, 300)}…` : s)).join('\n'))));
+  for (const [k, v] of p.also) box.append(h('div', { class: 'alc-bar alc-also' }, h('span', {}, `Changed on two ${touch() ? 'devices' : 'computers'}. ${NAMES[k]} may also be `, h('b', {}, v), '.'), !ro && h('span', { class: 'alc-bar-do' }, button('Use this', () => put({ name: { ...p.name, [k]: v }, also: p.also.filter((x) => !(x[0] === k && x[1] === v)) }, 'the name'), 'quiet edge'), button('Skip it', () => put({ also: p.also.filter((x) => !(x[0] === k && x[1] === v)) }, 'the name')))));
+  if (p.vcard.length) box.append(h('details', { class: 'alc-more' }, h('summary', {}, `${C.given.count(p.vcard.length, 'field')} from another program`), h('p', {}, 'These are kept when you export.'), h('pre', {}, p.vcard.map((s) => (s.length > 300 ? `${s.slice(0, 300)}…` : s)).join('\n'))));
   return box;
 }
 function when(x) {
@@ -91,7 +91,7 @@ class Form {
   write(change, what) {
     const p = F.with(this.p, change);
     if (!this.book.get(this.id) && this.empty(p)) { this.start = p; return; }
-    this.own = true; this.app.change({ people: [p] }, { what: what || (this.fresh ? 'adding somebody' : `editing ${F.nameOf(this.start) || 'somebody'}`), key: this.key, form: true }); this.own = false;
+    this.own = true; this.app.change({ people: [p] }, { what: what || (this.fresh ? 'adding someone' : `editing ${F.nameOf(this.start) || 'someone'}`), key: this.key, form: true }); this.own = false;
     this.drawFace();
   }
 
@@ -131,9 +131,9 @@ class Form {
       r.get = () => { const v = { ...r.value }; for (const [k, i] of inputs) if (i.value.trim()) v[k] = i.value; else delete v[k]; return v; };
       r.first = () => inputs.get(keys[0]); put();
     } else if (kind === 'date') {
-      const day = h('input', { class: 'alc-in alc-day', inputmode: 'numeric', maxlength: '2', placeholder: 'Day', 'aria-label': 'Day' }), year = h('input', { class: 'alc-in alc-year', inputmode: 'numeric', maxlength: '4', placeholder: 'Year', 'aria-label': 'Year, if you know it' }), free = h('input', { class: 'alc-in', 'aria-label': 'Date', maxlength: '200' });
+      const day = h('input', { class: 'alc-in alc-day', inputmode: 'numeric', maxlength: '2', placeholder: 'Day', 'aria-label': 'Day' }), year = h('input', { class: 'alc-in alc-year', inputmode: 'numeric', maxlength: '4', placeholder: 'Year', 'aria-label': 'Year (optional)' }), free = h('input', { class: 'alc-in', 'aria-label': 'Date', maxlength: '200' });
       const month = h('select', { class: 'alc-in alc-month', 'aria-label': 'Month' }, h('option', { value: '' }, 'Month'), Array.from({ length: 12 }, (_, i) => h('option', { value: i + 1 }, new Intl.DateTimeFormat(C.ui.locale(), { month: 'long', timeZone: 'UTC' }).format(Date.UTC(2000, i, 1)))));
-      const first = new Intl.DateTimeFormat(C.ui.locale()).formatToParts(0).find((x) => x.type === 'day' || x.type === 'month').type, warn = h('small', { class: 'alc-warn', role: 'status', hidden: true }, 'There is no such day');
+      const first = new Intl.DateTimeFormat(C.ui.locale()).formatToParts(0).find((x) => x.type === 'day' || x.type === 'month').type, warn = h('small', { class: 'alc-warn', role: 'status', hidden: true }, 'That date doesn’t exist');
       field = h('div', { class: 'alc-date' });
       r.set = (v) => { r.value = v; const d = F.dateOf(v); if (v && !d) { free.value = v; field.replaceChildren(free); } else { day.value = d?.d || ''; month.value = d?.m || ''; year.value = d?.y || ''; field.replaceChildren(...(first === 'day' ? [day, month] : [month, day]), year, warn); } };
       r.get = () => {
@@ -150,7 +150,7 @@ class Form {
       e.value = x.value; e.addEventListener('input', changed); r.set = (v) => { r.value = v; if (e.value !== v) e.value = v; }; r.get = () => e.value; r.first = () => e;
     }
     r.labels = this.label(kind, r, changed);
-    r.el = h('div', { class: `alc-line kind-${kind}`, 'data-kind': kind }, mark(ICONS[kind]), field, kind !== 'work' && r.labels, h('button', { type: 'button', class: 'round alc-out', 'aria-label': `Take out ${TITLE[kind].toLowerCase()}`, title: 'Take out', onclick: () => { const next = r.el.nextElementSibling || r.el.previousElementSibling; this.rows = this.rows.filter((o) => o !== r); r.el.remove(); this.writeKind(kind, r.id); this.drawMore(); (next?.querySelector('input, textarea') || this.more.querySelector('button'))?.focus(); } }, mark('close')));
+    r.el = h('div', { class: `alc-line kind-${kind}`, 'data-kind': kind }, mark(ICONS[kind]), field, kind !== 'work' && r.labels, h('button', { type: 'button', class: 'round alc-out', 'aria-label': `Take out ${TITLE[kind].toLowerCase()}`, title: 'Remove', onclick: () => { const next = r.el.nextElementSibling || r.el.previousElementSibling; this.rows = this.rows.filter((o) => o !== r); r.el.remove(); this.writeKind(kind, r.id); this.drawMore(); (next?.querySelector('input, textarea') || this.more.querySelector('button'))?.focus(); } }, mark('close')));
     return r;
   }
   /** The labels to choose from, and one of your own. */
@@ -185,7 +185,7 @@ class Form {
   drawMore() {
     const born = this.rows.some((r) => r.kind === 'date' && r.label === 'birthday'), chip = (text, act) => h('button', { type: 'button', class: 'alc-chip', onclick: act }, mark('add'), text), noted = !this.noteRow.hidden;
     const l = [chip('Phone', () => this.add('tel')), chip('Email', () => this.add('mail')), chip('Address', () => this.add('addr')), born ? chip('Date', () => this.add('date')) : chip('Birthday', () => this.add('date', 'birthday')), chip('Website', () => this.add('web')), !noted && chip('Note', () => { this.noteRow.hidden = false; this.drawMore(); this.note.focus(); }),
-      h('button', { type: 'button', class: 'alc-chip', 'aria-haspopup': 'menu', onclick: (e) => menu(e.currentTarget, [['Message', () => this.add('chat'), { icon: 'chat' }], ['Relation', () => this.add('rel'), { icon: 'rel' }], !this.rows.some((r) => r.kind === 'work') ? ['Company', () => this.add('work'), { icon: 'work' }] : ['Another company', () => this.add('work'), { icon: 'work' }], this.rows.some((r) => r.kind === 'work') && ['Department', () => this.part('work', 'department'), { icon: 'work' }], this.rows.some((r) => r.kind === 'addr') && ['Second line of the address', () => this.part('addr', 'more'), { icon: 'home' }], ['A field of your own', () => this.add('own'), { icon: 'own' }], null, 'Name', ...F.NAME.filter((k) => k !== 'order' && !k.endsWith('Sound') && !this.names0.has(k)).map((k) => [NAMES[k], () => { this.names0.add(k); this.drawNames(); this.names.get(k).focus(); }]), !(this.names0.has('firstSound') && this.names0.has('lastSound')) && ['How the name sounds', () => { this.names0.add('firstSound').add('lastSound'); this.drawNames(); this.names.get(F.familyFirst(this.p.name) ? 'lastSound' : 'firstSound').focus(); }], ['Last name comes first', () => { this.write({ name: { ...this.p.name, order: F.familyFirst(this.p.name) ? 'first' : 'last' } }); this.drawNames(); }, { check: F.familyFirst(this.p.name) }], null, 'Labels', ...this.app.labelEntries([this.p], (labels) => this.write({ labels }))]) }, mark('more'), 'More'),
+      h('button', { type: 'button', class: 'alc-chip', 'aria-haspopup': 'menu', onclick: (e) => menu(e.currentTarget, [['Message', () => this.add('chat'), { icon: 'chat' }], ['Relation', () => this.add('rel'), { icon: 'rel' }], !this.rows.some((r) => r.kind === 'work') ? ['Company', () => this.add('work'), { icon: 'work' }] : ['Another company', () => this.add('work'), { icon: 'work' }], this.rows.some((r) => r.kind === 'work') && ['Department', () => this.part('work', 'department'), { icon: 'work' }], this.rows.some((r) => r.kind === 'addr') && ['Second line of the address', () => this.part('addr', 'more'), { icon: 'home' }], ['Custom field', () => this.add('own'), { icon: 'own' }], null, 'Name', ...F.NAME.filter((k) => k !== 'order' && !k.endsWith('Sound') && !this.names0.has(k)).map((k) => [NAMES[k], () => { this.names0.add(k); this.drawNames(); this.names.get(k).focus(); }]), !(this.names0.has('firstSound') && this.names0.has('lastSound')) && ['Phonetic name', () => { this.names0.add('firstSound').add('lastSound'); this.drawNames(); this.names.get(F.familyFirst(this.p.name) ? 'lastSound' : 'firstSound').focus(); }], ['Last name comes first', () => { this.write({ name: { ...this.p.name, order: F.familyFirst(this.p.name) ? 'first' : 'last' } }); this.drawNames(); }, { check: F.familyFirst(this.p.name) }], null, 'Labels', ...this.app.labelEntries([this.p], (labels) => this.write({ labels }))]) }, mark('more'), 'More'),
       h('button', { type: 'button', class: 'alc-chip', onclick: () => this.app.paste('') }, mark('paste'), 'Paste an address or signature')];
     this.more.replaceChildren(...l.filter(Boolean));
   }
@@ -196,7 +196,7 @@ class Form {
   picture(near) {
     const p = this.p, choose = () => this.app.choosePicture((pic) => this.write({ pics: [pic, ...this.p.pics.slice(1)] }));
     if (!p.pics.length) { choose(); return; }
-    menu(near, [['Choose another picture', choose, { icon: 'camera' }], ...p.pics.slice(1).map((x, i) => [`Use the ${['second', 'third', 'fourth', 'fifth'][i] || 'next'} picture`, () => this.write({ pics: [x, ...p.pics.filter((y) => y !== x)] })]), ['Take the picture out', () => this.write({ pics: p.pics.slice(1) }), { icon: 'bin' }]]);
+    menu(near, [['Choose another image', choose, { icon: 'camera' }], ...p.pics.slice(1).map((x, i) => [`Use the ${['second', 'third', 'fourth', 'fifth'][i] || 'next'} picture`, () => this.write({ pics: [x, ...p.pics.filter((y) => y !== x)] })]), ['Remove image', () => this.write({ pics: p.pics.slice(1) }), { icon: 'bin' }]]);
   }
 
   /** Something changed, here or on another computer. What somebody is typing in stays under their fingers. */

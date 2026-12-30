@@ -17,7 +17,7 @@ live('use', 7830, async (w) => {
   await t.key('u'); w.check('back to the list', await t.js(`document.activeElement.className==='almail-list'&&!${app}.open`));
   await t.click(`(${t.row('Photos from Sunday 1')}.querySelector('.almail-tick'))`); await t.click(t.row('Library') === '' ? '' : t.row('A book is due 3'), { modifiers: SHIFT });
   w.check('three are picked', await t.see('3 picked', '.almail-bar')); await t.shot('picked');
-  await t.key('#'); await toast('3 conversations moved to the bin'); await w.until('gone from the list', async () => !(await t.list()).includes('A book is due 3'));
+  await t.key('#'); await toast('3 conversations moved to trash'); await w.until('gone from the list', async () => !(await t.list()).includes('A book is due 3'));
   await t.click(t.button('Undo', '.almail-toasts')); await w.until('all three are back', async () => (await t.list()).filter((s) => /Sunday 1$|shed 2$|due 3$/.test(s)).length === 3);
   await t.key('Escape'); await t.click(`(${t.row('Bike parts 5')}.querySelector('.almail-star'))`); await w.until('the star is at the provider', () => flag('Bike parts 5', '\\Flagged'));
   await t.key('g'); await t.key('s'); await w.until('starred', async () => (await t.list()).join() === 'Bike parts 5'); await t.key('g'); await t.key('i');

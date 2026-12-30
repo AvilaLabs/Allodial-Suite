@@ -145,7 +145,7 @@ final class Panel extends LinearLayout implements Keys.Around {
         asked.setPadding(Look.dp(c, 14), Look.dp(c, 6), Look.dp(c, 14), Look.dp(c, 6));
         asked.setMinHeight(Look.dp(c, 40));
         asked.setShowSoftInputOnFocus(false);
-        View close = Look.button(c, R.drawable.i_close, c.getColor(R.color.mid), "Close the search", () -> {
+        View close = Look.button(c, R.drawable.i_close, c.getColor(R.color.mid), "Close search", () -> {
             closeSearch();
             typist.start(to, info, false);
         });

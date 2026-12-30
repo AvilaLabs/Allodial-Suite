@@ -29,15 +29,15 @@ await live('pdf', +process.env.PORT || 7437, async (w) => {
     const versions = await a.js(`${G}.v.length`); await a.js(`view(${G}),1`); await w.until('it asks for the password', () => a.js(`document.activeElement===document.querySelector('${ask}')`)); await sleep(300); await a.shot('pdf-asks');
     await a.type('open it'); await a.key('Enter'); await w.until('and opens', () => a.js(`!!${there}`)); await sleep(1200); await shut(a); await a.safe(); w.check('looking at it saves nothing', (await a.js(`${G}.v.length`)) === versions && as(await held(a), secret));
     await a.js(`view(${G}),1`); await w.until('it asks again the next time', () => a.js(`!!document.querySelector('${ask}')`)); await a.type('open it'); await a.key('Enter'); await w.until('and opens again', () => a.js(`!!${there}`)); await sleep(400);
-    await a.click('[data-tool=text]'); await w.until('it says what a change means', () => a.js(`/saved without the password/.test(document.querySelector('.alpdf-box[open]')?.textContent)`)); await a.click('.alpdf-box[open] .solid'); await sleep(150); await a.click('[data-tool=text]');
-    await a.mouse('mousePressed', 500, 480); await a.mouse('mouseReleased', 500, 480); await sleep(200); await a.type('Seen by Ann'); await a.key('Escape'); await a.key('Escape'); await w.until('and that it has none now', () => a.js(`/no password any more/.test(document.querySelector('.alpdf-notices')?.textContent)`)); await a.shot('pdf-open-now');
+    await a.click('[data-tool=text]'); await w.until('it says what a change means', () => a.js(`/saved without a password/.test(document.querySelector('.alpdf-box[open]')?.textContent)`)); await a.click('.alpdf-box[open] .solid'); await sleep(150); await a.click('[data-tool=text]');
+    await a.mouse('mousePressed', 500, 480); await a.mouse('mouseReleased', 500, 480); await sleep(200); await a.type('Seen by Ann'); await a.key('Escape'); await a.key('Escape'); await w.until('and that it has none now', () => a.js(`/no longer has a password/.test(document.querySelector('.alpdf-notices')?.textContent)`)); await a.shot('pdf-open-now');
     await shut(a); await a.safe(); await w.until('the other computer has it without a password', async () => { const t = await held(b); return !Pdf.raw(t).includes('/Encrypt') && (await Pdf.text(t)).includes('Seen by Ann') && (await Pdf.text(t)).includes('river'); });
     w.check('the one with the password is an older version', as(await held(b, `${G}.v[0]`), secret)); w.check('nothing kept the password', !(await a.js(`JSON.stringify({...localStorage})+document.documentElement.outerHTML`)).includes('open it'));
   } else console.log('left out: libqpdf isn’t here, so no file with a password');
   // a draft of it
   await a.safe(); await open(a); await a.js(`Object.defineProperty(cur(${F}),'size',{value:6e6,configurable:true}),1`);
   await a.click('[data-tool=text]'); const [u, v] = [400, 540]; await a.mouse('mousePressed', u, v + 60); await a.mouse('mouseReleased', u, v + 60); await sleep(200); await a.type('Before the crash'); await a.key('Escape');
-  await w.until('a draft is kept', async () => (await a.js(`document.querySelector('.saves').textContent`)) === 'Draft kept on this computer', 12000);
+  await w.until('a draft is kept', async () => (await a.js(`document.querySelector('.saves').textContent`)) === 'Draft saved on this computer', 12000);
   w.quiet = /./; await A.quit(true); await sleep(300); const A2 = await w.browser(A.prof), a2 = await A2.window(); await a2.ready();
   await w.until('and is back after a crash', async () => (await words(a2)).includes('Before the crash')); await a2.safe(); await w.until('on the other one too', async () => (await words(b)).includes('Before the crash'));
 });

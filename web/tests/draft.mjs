@@ -10,7 +10,7 @@ await live('draft', 7431, async (w) => {
   await count(A); await a.js(`(async()=>{const t='Beginning\\n'+Array.from({length:900},()=>'The hedge is ours. '+Array.from({length:30},()=>Math.random().toString(36).slice(2,8)).join(' ')).join('\\n');const b=await Docs.imports.txt(new TextEncoder().encode(t));putBeside('doc','Large.aldoc',b,null)})()`); await a.safe();
   await open(a, 'Large'); await a.js(`Object.defineProperty(cur(${F('Large')}),'size',{value:5e6,configurable:true}),1`);
   await a.key('Home', 2); await a.type('Apricot '); await w.until('it says that it isn’t saved', async () => (await says(a)) === 'Not saved yet', 3000); await a.shot('draft-owed');
-  await w.until('and then that there is a draft', async () => (await says(a)) === 'Draft kept on this computer', 12000); await a.shot('draft-kept');
+  await w.until('and then that there is a draft', async () => (await says(a)) === 'Draft saved on this computer', 12000); await a.shot('draft-kept');
   const first = await count(A); await a.type('Bramble '); await sleep(4500); await a.type('Cherry '); await sleep(4500); const more = await count(A);
   w.check('later ones only write what is new', more > 0 && more < first * 0.8, [first, more]); console.log('written', first, more);
   w.check('nothing of it is saved in Drive', !(await words(a, 'Large')).includes('Apricot'));

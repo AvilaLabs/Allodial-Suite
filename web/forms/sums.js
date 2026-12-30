@@ -77,7 +77,7 @@ function table(doc) {
   const quiz = doc.form.quiz && qs.some(([, o]) => !o.gone && isScored(o));
   if (quiz) cols.push({ title: 'Points', kind: 'number' });
   for (const [id, o] of qs) {
-    const title = titleOf(o) + (o.gone ? ' (taken out of the form)' : '');
+    const title = titleOf(o) + (o.gone ? ' (deleted from the form)' : '');
     if (o.kind === 'grid') { for (const [r, x] of listed(o.rows, true)) if (!x.gone || uses.get(id)?.has(r)) cols.push({ title: `${title} [${nameOf(o, 'rows', r)}]`, kind: 'text', of: id, row: r }); } else cols.push({ title, kind: { number: 'number', scale: 'number', date: 'date' }[FAMILY[o.kind]] || 'text', of: id });
   }
   const odd = answers.some(([, a]) => a.left); if (odd) cols.push({ title: 'What didn’t fit the form', kind: 'text' });

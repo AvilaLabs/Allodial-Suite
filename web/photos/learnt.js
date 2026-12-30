@@ -20,7 +20,7 @@ function fact(o) {
 const wallOf = (f) => (f.how === HOW.video || f.how === HOW.file ? P.dates.here(f.t) : f.t);
 
 const enc = (s) => new TextEncoder().encode(s);
-const wrong = (what) => new Error(`${what} is damaged. Photos makes it again.`);
+const wrong = (what) => new Error(`${what} is damaged. Photos will rebuild it.`);
 function parse(bytes, name, version, what) {
   let all, head;
   try { all = new TextDecoder('utf-8', { fatal: true }).decode(bytes).split('\n'); head = JSON.parse(all[0]); } catch { throw wrong(what); }
@@ -42,12 +42,12 @@ facts.write = (doc) => {
 };
 facts.read = (bytes) => {
   if (!bytes.length) return facts.make();
-  const { head, all } = parse(bytes, 'alfacts', FACTS, 'The file with what Photos knows about your pictures'), doc = facts.make();
+  const { head, all } = parse(bytes, 'alfacts', FACTS, 'Photos index'), doc = facts.make();
   const packs = Array.isArray(head.packs) ? head.packs.map((x) => (Array.isArray(x) && fits(KEY, x[0]) && isId(x[1]) ? x : ['', ''])) : [], cams = Array.isArray(head.cameras) ? head.cameras : [];
   for (const [k, id] of packs) if (k) doc.packs.set(k, id);
   for (let i = 1; i < all.length; i++) {
     let l;
-    try { l = JSON.parse(all[i]); } catch { throw wrong('The file with what Photos knows about your pictures'); }
+    try { l = JSON.parse(all[i]); } catch { throw wrong('Photos index'); }
     if (!Array.isArray(l) || !isId(l[0])) continue;
     const [id, is, t = 0, how = 0, w, h, kind, hue, p, c, lat = 0, lon = 0, long, zone = 0, zoned, none, more] = l;
     doc.facts.set(id, fact({ id, is, t, how: how % 10, day: how >= 10, w, h, kind, hue, pack: packs[p - 1]?.[0], camera: cams[c - 1], lat: lat || lon ? lat : null, lon: lat || lon ? lon : null, long, zone: zoned ? zone : null, none, more }));
@@ -85,7 +85,7 @@ small.write = (doc) => {
   for (const [, p] of all) { out.set(p.data, at); at += p.data.length; }
   return out;
 };
-const PACK = 'A file with small pictures';
+const PACK = 'Thumbnails';
 /** Where each small picture is. What it says is only the front of the file, which is given with the size of the whole. */
 small.index = (front, size) => {
   let end = -1;
@@ -136,7 +136,7 @@ function program(it, title, about) {
     open(element) { element.append(h('div', { class: 'alp-about' }, h('h2', {}, title), h('p', {}, about))); return { changed() {}, async save() {}, unsaved: false, async close() { element.replaceChildren(); } }; },
   });
 }
-program(facts, 'What Photos knows', 'The date, size, place and camera of each picture, so that Photos doesn’t have to fetch them all again. You can delete this file, and Photos makes a new one.');
-program(small, 'Small pictures', 'Photos shows these until the whole picture is there. You can delete this file, and Photos makes a new one.');
+program(facts, 'What Photos knows', 'Stores the date, size, place and camera of each photo. If you delete it, Photos creates it again.');
+program(small, 'Thumbnails', 'Small versions of your photos. If you delete it, Photos creates it again.');
 Object.assign(P, { facts, small, HOW, NONE, fact, wallOf });
 })();

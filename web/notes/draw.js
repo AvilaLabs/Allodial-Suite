@@ -132,7 +132,7 @@
       !n.title && !body.length && !pics.length && h('p', { class: 'nt-none' }, 'Empty note'),
       foot.length ? h('div', { class: 'nt-chips' }, foot) : null,
       app.readonly ? null : h('button', { type: 'button', class: 'nt-pick', 'aria-label': 'Select', title: 'Select', tabindex: -1, 'data-act': 'pick' }, pic('tick')),
-      away ? null : h('div', { class: 'nt-acts' }, [['away', n.away ? 'Take out of the archive' : 'Archive'], ['more', 'More'], ['pin', n.pin ? 'Unpin' : 'Pin']].map(([k, label]) => h('button', { type: 'button', class: `nt-knob${k === 'pin' && n.pin ? ' on' : ''}`, 'aria-label': label, title: label, tabindex: -1, 'data-act': k }, pic(k === 'pin' && n.pin ? 'pinned' : k)))));
+      away ? null : h('div', { class: 'nt-acts' }, [['away', n.away ? 'Unarchive' : 'Archive'], ['more', 'More'], ['pin', n.pin ? 'Unpin' : 'Pin']].map(([k, label]) => h('button', { type: 'button', class: `nt-knob${k === 'pin' && n.pin ? ' on' : ''}`, 'aria-label': label, title: label, tabindex: -1, 'data-act': k }, pic(k === 'pin' && n.pin ? 'pinned' : k)))));
     e.setAttribute('aria-label', [F.nameOfNote(n), n.pin && 'pinned', n.remind && `reminder ${remindSays(n.remind, new Date(app.now()))}`, F.factsOf(n).boxes && `${F.factsOf(n).done} of ${F.factsOf(n).boxes} ticked`].filter(Boolean).join(', ') || 'Empty note');
     return e;
   }

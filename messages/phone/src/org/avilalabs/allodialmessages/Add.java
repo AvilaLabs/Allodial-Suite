@@ -30,12 +30,12 @@ final class Add extends Page {
         Look.add(c, r, 0);
         big(r, R.drawable.i_code, "Show my code", "They scan it", true, () -> name(on, "Who is it?", "Show my code", n -> invite(n, false)));
         big(r, R.drawable.i_scan, "Scan their code", "They show it", false, () -> scan());
-        say(c, "One of you shows, the other scans. The app then tells you both to do it the other way around, and you're done.", 14).setTextSize(14.5f);
+        say(c, "One of you shows a code and the other scans it. Then you switch.", 14).setTextSize(14.5f);
         Look.heading(c, "You're apart", 30);
         LinearLayout k = Look.card(c, 0);
-        Look.line(k, R.drawable.i_forward, "Send an invitation", "Through any app. Afterwards you compare four words on a call.", Look.small(on, R.drawable.i_next, R.color.dim),
-            () -> name(on, "Who is it for?", "Make the invitation", n -> invite(n, true)));
-        Look.line(k, R.drawable.i_copy, "I got an invitation", "Paste the message that somebody sent you.", Look.small(on, R.drawable.i_next, R.color.dim), this::letters);
+        Look.line(k, R.drawable.i_forward, "Send an invitation", "Send it through any app. Afterward, you compare four words on a call.", Look.small(on, R.drawable.i_next, R.color.dim),
+            () -> name(on, "Who is it for?", "Create invitation", n -> invite(n, true)));
+        Look.line(k, R.drawable.i_copy, "I got an invitation", "Paste the message you received.", Look.small(on, R.drawable.i_next, R.color.dim), this::letters);
         return Look.scroll(c);
     }
 
@@ -65,11 +65,11 @@ final class Add extends Page {
         EditText e = Look.add(s.in, Look.field(on, "Name", false), 14);
         e.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         e.setSingleLine();
-        Look.add(s.in, Look.text(on, "Your key signs under this name for them, and they can see it.", 14, R.color.dim), 8);
+        Look.add(s.in, Look.text(on, "They’ll see this name.", 14, R.color.dim), 8);
         Runnable done = () -> {
             String n = e.getText().toString().trim();
             if (n.isEmpty()) {
-                on.tell("Type a name first.");
+                on.tell("Enter a name first.");
                 return;
             }
             s.close();
@@ -96,19 +96,20 @@ final class Add extends Page {
 
     /** The camera first. Who it is can be typed after that, when the other phone isn't held up any more. */
     private void scan() {
-        on.camera(() -> on.push(new Scan<>(on, "Scan their code", "It's under Add someone, Show my code.", Add::invitation, t -> name(on, "Who is it?", "Add", n ->
+        on.camera(() -> on.push(new Scan<>(on, "Scan their code", "On their phone: Add someone > Show my code.", Add::invitation, t -> name(on, "Who is it?", "Add", n ->
             on.act(() -> Core.json("accept", t, n, 1), r -> instead(new Person(on, r.optInt("n"), Person.NEAR)))))));
     }
 
     /** Whoever shows the code of their server by mistake is told so while the camera is still on. */
     private static String invitation(String code) throws Core.Problem {
-        if (!code.toLowerCase(java.util.Locale.ROOT).startsWith("allo1")) throw new Core.Problem("This isn't an invitation. Look for Show my code on their phone.");
+        if (!code.toLowerCase(java.util.Locale.ROOT).startsWith("allo1")) throw new Core.Problem("This isn't an invitation. On their "
+            + "phone, tap Add someone, then Show my code.");
         return code;
     }
 
     private void letters() {
         Sheet s = new Sheet(on, "I got an invitation");
-        EditText name = Look.add(s.in, Look.field(on, "Name", false), 14), l = Look.field(on, "Letters of the invitation", true);
+        EditText name = Look.add(s.in, Look.field(on, "Name", false), 14), l = Look.field(on, "Invitation code", true);
         FrameLayout f = new FrameLayout(on);
         f.addView(l, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
         TextView paste = Look.weight(Look.text(on, "Paste", 15, R.color.accent), 560);
@@ -124,11 +125,11 @@ final class Add extends Page {
         });
         Look.add(s.in, f, 10);
         name.setSingleLine();
-        Look.add(s.in, Look.text(on, "Your key signs under this name for them, and they can see it.", 14, R.color.dim), 8);
+        Look.add(s.in, Look.text(on, "They’ll see this name.", 14, R.color.dim), 8);
         var wrong = Look.wrong(s.in, l, name);
         Look.add(s.in, Look.pill(on, Look.FULL, "Add", () -> {
             if (name.getText().toString().isBlank()) {
-                wrong.accept("Type a name first.");
+                wrong.accept("Enter a name first.");
                 return;
             }
             on.act(() -> Core.json("accept", Draft.read(l.getText().toString()).code, name.getText()), r -> {

@@ -113,7 +113,7 @@ function markStyle(m) {
 class Later { constructor() { this.cell = null; } }
 const later = new Later();
 
-const SPREAD = 'The cells of this file are too far apart to be opened here.';
+const SPREAD = 'This file is too large to open.';
 class Book {
   constructor(doc) {
     this.sheets = []; this.byId = new Map(); this.names = new Map(); this.kept = []; this.formulas = new Map();

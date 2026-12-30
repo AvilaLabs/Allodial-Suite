@@ -184,10 +184,10 @@ public final class MainActivity extends Activity {
         was = ready();
         if (!was) {
             boolean listed = listed();
-            Look.add(c, Look.text(this, "This keyboard can't go online. Android makes sure of that, since the app never asked for access to the internet.",
+            Look.add(c, Look.text(this, "This keyboard has no internet access.",
                 16, R.color.mid), 12);
-            Look.add(c, Look.text(this, listed ? "Now choose it as the one you write with." : "Android first asks you to switch it on, and warns that a "
-                + "keyboard sees everything you type. That is true of every keyboard.", 16, R.color.mid), 10);
+            Look.add(c, Look.text(this, listed ? "Now select it as your keyboard." : "Android will ask you to turn it on and warn "
+                + "you that it can see what you type. It shows this for every keyboard.", 16, R.color.mid), 10);
             Look.add(c, Look.pill(this, Look.FULL, listed ? "Choose the keyboard" : "Switch it on", () -> {
                 if (listed) all().showInputMethodPicker();
                 else startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
@@ -200,33 +200,33 @@ public final class MainActivity extends Activity {
             Look.add(c, e, 18);
         }
         LinearLayout k = Look.card(c, 22);
-        Look.line(k, R.drawable.k_keys, "Type twenty sentences", "It learns how your thumbs land, and shows how fast and how exact you are.", null, () -> show(TRY));
-        Look.line(k, R.drawable.i_lock, "What it has learned", "Look at it, or delete it.", null, () -> show(LEARNED));
+        Look.line(k, R.drawable.k_keys, "Type twenty sentences", "Teach it how you type, and see your speed and accuracy.", null, () -> show(TRY));
+        Look.line(k, R.drawable.i_lock, "Learned words", "View or delete", null, () -> show(LEARNED));
 
         Look.heading(c, "Writing", 26);
         k = Look.card(c, 0);
-        choose(k, "Correct words", Set.correct(this), new String[] {"Never", "Only when it is nearly sure", "Yes"}, i -> Set.put(this, "correct", i));
-        flip(k, "Glide over the letters", "Draw a line through the letters of a word.", "glide", true);
-        flip(k, "Offer words", "Three of them over the keys. A space takes the one in the middle.", "strip", true);
-        flip(k, "Capital letters by themselves", null, "caps", true);
-        flip(k, "Two spaces make a period", null, "period", true);
-        flip(k, "Learn from what you write", "Never in password fields, never numbers, and never rows of words that could be a key.", "learn", true);
+        choose(k, "Correct words", Set.correct(this), new String[] {"Never", "Only when it’s confident", "Yes"}, i -> Set.put(this, "correct", i));
+        flip(k, "Swipe typing", "Slide your finger across the letters of a word", "glide", true);
+        flip(k, "Offer words", "Space picks the one in the middle", "strip", true);
+        flip(k, "Auto-capitalize", null, "caps", true);
+        flip(k, "Double space for a period", null, "period", true);
+        flip(k, "Learn from what you type", "Never saves passwords, numbers, or words that could be a key", "learn", true);
 
         Look.heading(c, "Keys", 26);
         k = Look.card(c, 0);
         slide(k, "Height", Set.height(this), 80, 130, 5, i -> i + " %", i -> Set.put(this, "height", i));
-        choose(k, "Width", Set.hand(this), new String[] {"Full", "For the left hand", "For the right hand"}, i -> Set.put(this, "hand", i));
-        flip(k, "Row of digits", "Over the letters, all the time.", "digits", false);
-        choose(k, "Money sign", Set.MONEY.indexOf(Set.money(this)), Set.MONEY.split(""), i -> Set.put(this, "money", i));
-        flip(k, "Show the key over the finger", null, "preview", true);
-        flip(k, "Small signs on the letters", "What you get when you hold one.", "hints", false);
-        choose(k, "Color of the ground", Math.min(Set.tint(this), Tone.names().length - 1), Tone.names(), i -> Set.put(this, "tint", i));
-        slide(k, "Buzz", Set.buzz(this) < 0 ? -10 : Set.buzz(this), -10, 100, 10, i -> i < 0 ? "As the phone does" : i == 0 ? "None" : i + " %", i -> {
+        choose(k, "Width", Set.hand(this), new String[] {"Full", "Left-handed", "Right-handed"}, i -> Set.put(this, "hand", i));
+        flip(k, "Number row", "Always show numbers above the letters", "digits", false);
+        choose(k, "Currency symbol", Set.MONEY.indexOf(Set.money(this)), Set.MONEY.split(""), i -> Set.put(this, "money", i));
+        flip(k, "Pop-up on key press", null, "preview", true);
+        flip(k, "Show long-press symbols", "In the corner of each key", "hints", false);
+        choose(k, "Background color", Math.min(Set.tint(this), Tone.names().length - 1), Tone.names(), i -> Set.put(this, "tint", i));
+        slide(k, "Buzz", Set.buzz(this) < 0 ? -10 : Set.buzz(this), -10, 100, 10, i -> i < 0 ? "Same as phone" : i == 0 ? "None" : i + " %", i -> {
             Set.put(this, "buzz", i < 0 ? -1 : i);
             Buzz.press(root);
         });
         flip(k, "Sound", null, "sound", false);
-        slide(k, "Hold a key for", Set.hold(this), 150, 600, 50, i -> i + " ms", i -> Set.put(this, "hold", i));
+        slide(k, "Long-press delay", Set.hold(this), 150, 600, 50, i -> i + " ms", i -> Set.put(this, "hold", i));
 
         k = Look.card(c, 26);
         Look.line(k, R.drawable.i_info, "About", "Version 0.0.1, and where its words are from.", null, () -> show(ABOUT));
@@ -275,16 +275,17 @@ public final class MainActivity extends Activity {
     // -- what it has learned
 
     private View learned() {
-        LinearLayout c = column("What it has learned", true);
+        LinearLayout c = column("Learned words", true);
         // Opened before the file was read, it would say that there is nothing.
         if (Store.busy()) c.postDelayed(() -> {
             if (c.isAttachedToWindow()) show(LEARNED);
         }, 150);
-        Look.add(c, Look.text(this, "All of this is in one sealed file on this phone. Only this phone's key store can work out the key to it.", 16,
+        Look.add(c, Look.text(this, "This is stored in an encrypted file on this phone.", 16,
             R.color.mid), 12);
-        if (!Store.fine()) Look.add(c, Look.text(this, "The file can't be opened, so nothing is learned now. If you delete it, it begins anew.", 16, R.color.red), 10);
-        if (Set.all(this).getInt("falls", 0) > 3) Look.add(c, Look.text(this, "The keyboard stopped several times in a row, so it goes on without this. "
-            + "Delete it to begin anew.", 16, R.color.red), 10);
+        if (!Store.fine()) Look.add(c, Look.text(this, "The file can't be opened, so the keyboard has stopped learning. Delete it to start "
+            + "over.", 16, R.color.red), 10);
+        if (Set.all(this).getInt("falls", 0) > 3) Look.add(c, Look.text(this, "The keyboard crashed several times, so learning is off. "
+            + "Delete the file to start over.", 16, R.color.red), 10);
         String[] all = core.own().split("\n");
         int touches = 0, pairs = 0, used = 0;
         for (String l : all) {
@@ -293,26 +294,26 @@ public final class MainActivity extends Activity {
             if (l.startsWith("used ")) used++;
         }
         LinearLayout k = Look.card(c, 18);
-        Look.line(k, 0, "Where your fingers land", touches == 0 ? "Nothing yet" : "From " + touches + " touches", null, null);
-        Look.line(k, 0, "Words you use", used + " of them, and " + pairs + " pairs of words that follow each other", null, () -> all(all));
+        Look.line(k, 0, "Where you tap", touches == 0 ? "Nothing yet" : "From " + touches + " touches", null, null);
+        Look.line(k, 0, "Words you use", used + " of them, and " + pairs + " word pairs", null, () -> all(all));
         String[] own = core.list();
-        Look.heading(c, own.length == 0 ? "Words of your own" : "Words of your own, press one to forget it", 26);
+        Look.heading(c, own.length == 0 ? "Your words" : "Your words. Tap one to remove it", 26);
         k = Look.card(c, 0);
-        if (own.length == 0) Look.line(k, 0, "None yet", "A name or another word that the keyboard doesn't know is kept once you used it twice.", null, null);
+        if (own.length == 0) Look.line(k, 0, "None yet", "New words are saved after you use them twice.", null, null);
         for (String l : own) {
             String[] t = l.split("\t");
             boolean kept = t[0].startsWith("+");
             int n = Math.round(Float.parseFloat(t[0].substring(kept ? 1 : 0)));
-            Look.line(k, 0, t[1], (n == 1 ? "Once" : n + " times") + (kept ? ", and you wanted it like this" : ""), null, () -> {
+            Look.line(k, 0, t[1], (n == 1 ? "Once" : n + " times") + (kept ? ", kept as typed" : ""), null, () -> {
                 core.forget(t[1]);
                 Store.write(this, core);
                 show(LEARNED);
             });
         }
         TextView[] d = new TextView[1];
-        d[0] = Look.pill(this, Look.SOFT, "Delete all of it", () -> {
+        d[0] = Look.pill(this, Look.SOFT, "Delete all", () -> {
             if (d[0].getText().toString().startsWith("Delete")) {
-                d[0].setText("Press again, it can't be undone");
+                d[0].setText("Tap again to delete. This can't be undone");
                 d[0].setTextColor(getColor(R.color.red));
             } else {
                 Store.delete(this, core);
@@ -336,12 +337,11 @@ public final class MainActivity extends Activity {
     // -- how fast it is on this phone
 
     private View speed() {
-        LinearLayout all = Look.column(this), c = column("From the touch to the frame", true);
+        LinearLayout all = Look.column(this), c = column("Touch to display", true);
         TextView said = Look.add(c, Look.text(this, Latency.said(), 17, R.color.ink), 14);
         EditText e = Look.field(this, "Type here", false);
         Look.add(c, e, 18);
-        Look.add(c, Look.text(this, "This counts from when the screen reported the finger until the frame was handed over. The screen itself needs about one "
-            + "frame more, which no app can see.", 14, R.color.dim), 12);
+        Look.add(c, Look.text(this, "Measured from the touch until the frame is ready. The screen adds about one more frame.", 14, R.color.dim), 12);
         LinearLayout r = Look.row(this);
         Look.add(r, Look.pill(this, Look.SOFT, "Start again", () -> {
             Latency.clear();
@@ -369,14 +369,14 @@ public final class MainActivity extends Activity {
 
     private View about() {
         LinearLayout c = column("About", true);
-        Look.add(c, Look.text(this, "Allodial Keyboard is free software under the AGPL, version 3 or later. It has no permission to use the internet.", 16,
+        Look.add(c, Look.text(this, "Allodial Keyboard is free software under the AGPL, version 3 or later. It has no internet access.", 16,
             R.color.mid), 12);
         LinearLayout k = Look.card(c, 18);
         Look.line(k, 0, "Words and how often they are used", "From the word list of the Android Open Source Project, Apache License 2.0", null, null);
         Look.line(k, 0, "Which words follow each other", "Counted in sentences from Tatoeba (CC BY 2.0 FR), Common Voice (CC0), Taskmaster by Google "
             + "(CC BY 4.0) and MASC by the American National Corpus (free to use). Only the counts are in the app.", null, null);
         Look.line(k, 0, "Emoji and their names", "From Unicode and its CLDR, Unicode License 3", null, null);
-        Look.line(k, 0, "The font", "Inter, SIL Open Font License 1.1", null, null);
+        Look.line(k, 0, "Font", "Inter, SIL Open Font License 1.1", null, null);
         TextView v = Look.add(c, Look.text(this, "Version 0.0.1", 14, R.color.dim), 22);
         v.setGravity(Gravity.CENTER);
         v.setMinHeight(Look.dp(this, 48));
@@ -401,7 +401,7 @@ public final class MainActivity extends Activity {
         try (InputStream in = getAssets().open("licenses/" + f)) {
             Look.add(c, Look.text(this, new String(in.readAllBytes(), StandardCharsets.UTF_8), 13, R.color.mid), 14);
         } catch (IOException e) {
-            Look.add(c, Look.text(this, "It isn't in this build.", 15, R.color.mid), 14);
+            Look.add(c, Look.text(this, "Not included in this build.", 15, R.color.mid), 14);
         }
         root.removeAllViews();
         root.addView(Look.scroll(c));
@@ -422,7 +422,7 @@ public final class MainActivity extends Activity {
         try (OutputStream o = getContentResolver().openOutputStream(to, "wt")) {
             if (o != null) o.write(saves.getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
-            android.widget.Toast.makeText(this, "The file couldn't be written.", android.widget.Toast.LENGTH_LONG).show();
+            android.widget.Toast.makeText(this, "The file couldn't be saved.", android.widget.Toast.LENGTH_LONG).show();
         }
         saves = "";
     }

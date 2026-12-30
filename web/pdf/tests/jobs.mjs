@@ -1,4 +1,4 @@
-// Damaged files again, this time through everything that writes: black boxes, hidden things, making smaller, marks, fields, pages
+// Damaged files again, this time through everything that writes: black boxes, hidden data, making smaller, marks, fields, pages
 // and merging. A plain message is fine, a crash or endless work isn't, and what comes out has to open again.
 import { Pdf, check, done, seed } from './lib.mjs';
 import { files } from './corpus.mjs';

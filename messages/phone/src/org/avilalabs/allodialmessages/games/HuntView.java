@@ -205,7 +205,7 @@ final class HuntView extends WordView {
         }
     }
 
-    @Override String hint() { return "Drag from letter to letter, also slanted."; }
+    @Override String hint() { return "Drag from letter to letter in any direction."; }
 
     @Override void nodes(ArrayList<Node> to) {
         for (int i = 0; i < 16; i++) {

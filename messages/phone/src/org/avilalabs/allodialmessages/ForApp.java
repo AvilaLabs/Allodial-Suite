@@ -30,21 +30,23 @@ final class ForApp extends Page {
     static String title(String app) { return Kin.called(app) + " and this key"; }
 
     static String lock(String app) {
-        return "This phone has no screen lock, so nothing is kept for " + Kin.called(app) + ", whatever you choose. Set one in Android's settings first.";
+        return "This phone has no screen lock, so it can\'t share your key with " + Kin.called(app) + ". Set a screen lock in Android's settings "
+            + "first.";
     }
 
-    static String[] names(String app) { return new String[] {"Keep a part for " + Kin.called(app), "Keep nothing", "Another key for " + Kin.called(app)}; }
+    static String[] names(String app) { return new String[] {"Share this key with " + Kin.called(app), "Don't share", "Use a separate key for " + Kin.called(app)}; }
 
     static String[] says(String app) {
-        return new String[] {"If you install it, it opens with this key, and you don't type it. This is how it is if you choose nothing.",
-            Kin.called(app) + " asks for your key. Messages has nothing on this phone with which somebody could "
-                + (app.equals(Kin.PAY) ? "spend what you have in Pay." : "open your files or share as you."),
-            "Nobody can tell that the two belong to one person, not even with both keys. You have a second paper to look after."};
+        return new String[] {"It will open with this key, so you don't have to enter your words again.",
+            Kin.called(app) + " will ask for your key. Someone with access to Messages won't be able to "
+                + (app.equals(Kin.PAY) ? "spend your money in Pay." : "open your files or share as you."),
+            "The two apps can't be linked to each other. You'll have a second set of words to keep safe."};
     }
 
     /** How it is now, in a few words. */
     static String now(MainActivity on, String app) {
-        return Part.is(on, app) ? "A part is kept for it" : Part.choice(on, app) == Part.ANOTHER ? Kin.called(app) + " gets another key" : "Nothing is kept for it";
+        return Part.is(on, app) ? "Key shared" : Part.choice(on, app) == Part.ANOTHER ? Kin.called(app) + " gets another key" : "Key not "
+            + "shared";
     }
 
     /** What the others need, for when somebody installs them. It can only be made as long as the words are here. */
@@ -71,11 +73,13 @@ final class ForApp extends Page {
         all.addView(Look.scroll(c));
         boolean is = Part.is(on, app);
         int choice = Part.choice(on, app);
-        say(c, !can(on) ? lock(app) : is ? "There is a part for " + name + ". It's sealed, and opens with your fingerprint or your screen lock. With it, "
-            + (app.equals(Kin.PAY) ? "Pay can spend what you have there, and talk to people as you. " : "Drive can open and change your files, and share as you. ")
-            + "It's deleted as soon as " + name + " has it." : choice != Part.KEEP ? "There is no part for " + name + "."
-            : on.kept("kind", "used").equals("given") ? "There is no part for " + name + ". This app got its key from another one and has never seen your words, so it couldn't make any."
-            : "There is no part for " + name + " now. " + name + " has it already, or it couldn't be kept when you typed your key.", 12);
+        say(c, !can(on) ? lock(app) : is ? "Your key is shared with " + name + ". It's encrypted and protected by your fingerprint or screen "
+            + "lock. With it, "
+            + (app.equals(Kin.PAY) ? "Pay can spend your money and contact people as you. " : "Drive can open and change your files, and share as you. ")
+            + "It's deleted once " + name + " has it." : choice != Part.KEEP ? "Your key isn't shared with " + name + "."
+            : on.kept("kind", "used").equals("given") ? "Your key isn't shared with " + name + ". Messages got its key from another app, so it "
+                + "can't share it."
+            : "Your key isn't shared with " + name + " now. " + name + " may already have it.", 12);
         LinearLayout k = Look.card(c, 18);
         for (int i = 0; i < 3; i++) {
             int n = i;
@@ -86,19 +90,20 @@ final class ForApp extends Page {
         if (!Same.shown(on) || !Kin.is(on, app)) return;
         LinearLayout p = Look.card(c, 18);
         Toggle[] t = {null};
-        t[0] = Toggle.line(p, 0, "Both show the same people", "Whoever you add in Messages shows up in " + name + ", and the other way round. Turning it off ends that at once. Whoever is in "
-            + name + " by then stays there.", Same.is(on, app), yes -> {
+        t[0] = Toggle.line(p, 0, "Sync contacts", "People you add in Messages also appear in " + name + ", and vice versa. If "
+            + "you turn this off, people already in "
+            + name + " stay there.", Same.is(on, app), yes -> {
                 if (!yes) Same.stop(on, app);
                 else Ask.people(on, app, why -> {
                     t[0].set(why == Ask.YES);
-                    if (why == Ask.NONE) on.tell(name + " isn't set up yet, or it can't tell whether it has the same key.");
+                    if (why == Ask.NONE) on.tell(name + " isn't set up yet, or uses a different key.");
                     else if (why == Ask.UPDATE) on.tell(update(name));
-                    else if (why == Ask.WRONG) on.tell(name + "'s answer can't be read.");
+                    else if (why == Ask.WRONG) on.tell(name + " didn't respond correctly.");
                 });
             });
     }
 
-    static String update(String name) { return name + " and Messages are from different versions, so update both and try again."; }
+    static String update(String name) { return name + " and Messages are different versions. Update both and try again."; }
 
     private void choose(int what) {
         if (what == Part.KEEP) {
@@ -113,9 +118,9 @@ final class ForApp extends Page {
 
     /** The app doesn't have the words any more, so they are needed once to make the part. */
     private void type() {
-        Sheet s = new Sheet(on, "Type your key once");
-        Look.add(s.in, Look.text(on, "The app has forgotten it, and the part for " + name + " can only be made from it. It forgets it again right after.", 15, R.color.mid), 8);
-        Look.add(s.in, Look.pill(on, Look.FULL, "Type it", () -> {
+        Sheet s = new Sheet(on, "Enter your key");
+        Look.add(s.in, Look.text(on, "Messages doesn\'t store your words, so to share your key with " + name + ", enter them again. They aren’t saved.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.pill(on, Look.FULL, "Enter it", () -> {
             s.close();
             Typing.ready(on, () -> on.push(new Type(on, this)));
         }), 18);
@@ -135,7 +140,7 @@ final class ForApp extends Page {
         @Override boolean secret() { return true; }
 
         @Override View make() {
-            LinearLayout c = plain("Type your key");
+            LinearLayout c = plain("Enter your key");
             say(c, First.asked(on), 8);
             TextView hint = say(c, "", 8);
             hint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -158,7 +163,7 @@ final class ForApp extends Page {
                         Core.run("mine", words);
                         Part.choose(on, from.app, Part.KEEP);
                         return ForApp.keep(on, from.app, words) ? ""
-                            : "The phone's key store doesn't work.";
+                            : "This phone's secure storage isn't working.";
                     } catch (Core.Problem e) {
                         return e.getMessage();
                     }

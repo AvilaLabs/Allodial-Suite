@@ -215,7 +215,7 @@
   const still = (e, name) => { if (e?.className.split(' ')[0] === name) return e; e = document.createElement('div'); e.contentEditable = 'false'; return e; };
   const suggested = (b) => (b.a?.added ? ' came' : b.a?.removed ? ' went' : '');
   function rule(b, e) { e = still(e, 'rule'); e.className = 'rule' + suggested(b); e.setAttribute('role', 'separator'); e.dataset.id = b.id; e.b = b; return e; }
-  function other(b, e) { e = still(e, 'unknown'); e.className = 'unknown'; if (!e.firstChild) e.append('This part was made by a newer version. It stays in the file.'); e.dataset.id = b.id; e.b = b; return e; }
+  function other(b, e) { e = still(e, 'unknown'); e.className = 'unknown'; if (!e.firstChild) e.append('This part was made by a newer version. It’s still in the file.'); e.dataset.id = b.id; e.b = b; return e; }
   /** The headings with their pages. layout.js puts them into `heads`. */
   function toc(b, { r0 = 0, r1 = b.heads?.length || 0 } = {}, c, e) {
     e = still(e, 'toc');
@@ -224,7 +224,7 @@
     e.dataset.id = b.id; e.b = b;
     const list = (b.heads || []).slice(r0, r1), low = Math.min(...(b.heads || []).map((x) => x.level));
     while (e.children.length > Math.max(1, list.length)) e.lastChild.remove();
-    if (!list.length) { if (!e.firstChild?.classList.contains('none')) { const p = document.createElement('p'); p.className = 'none'; p.append('The headings of the document will be listed here.'); e.replaceChildren(p); } return e; }
+    if (!list.length) { if (!e.firstChild?.classList.contains('none')) { const p = document.createElement('p'); p.className = 'none'; p.append('Headings will show up here.'); e.replaceChildren(p); } return e; }
     if (e.firstChild?.classList.contains('none')) e.replaceChildren();
     list.forEach((x, i) => {
       let l = e.children[i];

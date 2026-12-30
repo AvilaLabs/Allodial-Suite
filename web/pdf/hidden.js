@@ -12,7 +12,7 @@ function* hidden(doc) {
   for (const k of info?.keys() || []) if (!(k in PLAIN) && k !== 'Trapped' && typeof info.get(k) === 'string' && words(info.get(k)).trim()) lines.push([k, words(info.get(k))]);
   if (lines.length || meta instanceof Stream) out.push({ kind: 'details', name: 'Details about the file', about: 'Who wrote it, with which program, and when.', lines });
   const files = Pdf.attached(doc);
-  if (files.length) out.push({ kind: 'files', name: 'Attached files', about: 'Whole files that travel inside of this one.', lines: files.map((f) => [f.name, '']) });
+  if (files.length) out.push({ kind: 'files', name: 'Attached files', about: 'Attached files.', lines: files.map((f) => [f.name, '']) });
   const n = Pdf.scripts(doc), opens = doc.root.has('AA') || (doc.root.get('OpenAction') instanceof Dict && doc.root.dict('OpenAction').name('S') !== 'GoTo');
   if (n || opens) out.push({ kind: 'scripts', name: 'Scripts', about: `${n || 1} ${n === 1 || !n ? 'thing' : 'things'} that other programs would run. They don’t run here.`, lines: [] });
   let marks = 0; const by = new Set();
@@ -20,14 +20,14 @@ function* hidden(doc) {
   if (marks) out.push({ kind: 'marks', name: 'Comments and marks', about: `${marks} on the pages, with the names of those who made them.`, lines: [...by].map((b) => [b, '']) });
   const unseen = []; let letters = 0;
   for (let i = 0; i < doc.pages.length; i++) { const s = yield* ghost(doc, doc.pages[i]); if (s.replace(/\s/g, '').length) { unseen.push(i + 1); letters += s.length; } yield null; }
-  if (letters) out.push({ kind: 'unseen', name: 'Text that isn’t seen', about: `On ${unseen.length === 1 ? `page ${unseen[0]}` : `${unseen.length} pages`}. On scanned pages this is what makes them searchable.`, lines: [] });
-  if (doc.starts.length > 1 && earlier(doc)) out.push({ kind: 'earlier', name: 'Earlier states', about: 'The file still has parts from before it was changed.', lines: [] });
+  if (letters) out.push({ kind: 'unseen', name: 'Invisible text', about: `On ${unseen.length === 1 ? `page ${unseen[0]}` : `${unseen.length} pages`}. On scanned pages, this makes them searchable.`, lines: [] });
+  if (doc.starts.length > 1 && earlier(doc)) out.push({ kind: 'earlier', name: 'Earlier versions', about: 'The file still contains parts of earlier versions.', lines: [] });
   let bits = 0; for (const p of doc.pages) if (p.dict.has('PieceInfo') || p.dict.has('Thumb')) bits++;
-  if (bits || doc.root.has('PieceInfo')) out.push({ kind: 'bits', name: 'Notes of other programs', about: 'What a program left for itself, such as small pictures of the pages.', lines: [] });
+  if (bits || doc.root.has('PieceInfo')) out.push({ kind: 'bits', name: 'Data from other programs', about: 'Leftover data, such as page thumbnails.', lines: [] });
   const cut = doc.pages.filter((p) => { const f = doc.frame(p); return f.media.some((v, i) => Math.abs(v - f.box[i]) > 3); }).length;
   if (cut) out.push({ kind: 'cropped', name: 'Cropped edges', about: `${cut} ${cut === 1 ? 'page is' : 'pages are'} larger than what is seen. This isn’t taken out here. To be sure, black out the edge before you crop.`, lines: [], only: true });
   const p = doc.root.dict('OCProperties')?.get('OCGs'); let off = 0; if (Array.isArray(p)) for (const r of p) if (r instanceof Ref && !Pdf.shown(doc, r)) off++;
-  if (off) out.push({ kind: 'layers', name: 'Layers that are switched off', about: `${off} of them. They aren’t taken out here.`, lines: [], only: true });
+  if (off) out.push({ kind: 'layers', name: 'Hidden layers', about: `${off} of them. These can’t be removed here.`, lines: [], only: true });
   return out;
 }
 /** Files made for the web have two tables from the start. */
@@ -96,7 +96,7 @@ function* smaller(t, s, dw, dh, res, quality) {
 // ---- done in the worker, as it takes a while ---------------------------------------------------------------------------------------------
 
 /** The file written anew. If pages would get lost on the way, it says no. */
-function anew(k) { k.fresh(); const n = k.doc.pages.length, b = Pdf.clean(k.doc); if (!n || new Pdf.Doc(b).pages.length !== n) throw new Pdf.Trouble('This file is too damaged to be written anew.'); return b; }
+function anew(k) { k.fresh(); const n = k.doc.pages.length, b = Pdf.clean(k.doc); if (!n || new Pdf.Doc(b).pages.length !== n) throw new Pdf.Trouble('This file is too damaged to save.'); return b; }
 const LEVELS = [[220, 85], [150, 75], [110, 65], [85, 50], [60, 38]];
 const WORK = {
   /** The boxes, and then the new file is searched for the words that were there. */

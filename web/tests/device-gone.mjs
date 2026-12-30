@@ -20,7 +20,7 @@ await live('device-gone', 7467, async (w) => {
 
   const A = await w.browser(), a = await window(A); await own(a); await a.add([['Plan.txt', 'x']]); await a.safe(); await spy(A);
   const key = Buffer.from(JSON.parse(await A.inWorker(`words(call('roots'))`)).slice(-64), 'hex');
-  const B = await w.browser(), b = await window(B); await is(b, 'Your files, and only yours'); await spy(B); const second = await window(B); // so that the worker stays when one window goes
+  const B = await w.browser(), b = await window(B); await is(b, 'Private file storage'); await spy(B); const second = await window(B); // so that the worker stays when one window goes
   // back from the first code
   await begin(b); const s1 = await secrets(B); w.check('the secret is in the memory of the worker while it is needed', (await inMemory(B, s1.slice(0, 1)))[0] > 0);
   await press(b, 'Back'); await is(b, 'Where is your key?'); await sleep(300); w.check('and gone after going back', (await inMemory(B, s1)).join() === '0,0,0', await inMemory(B, s1)); await gone(b, 'it went back');
@@ -35,11 +35,11 @@ await live('device-gone', 7467, async (w) => {
     w.check(`${how}: and nothing is written`, await notes(second) === 0); await press(a, 'Done');
   }
   const heard = await told(A); w.check('nor did the page of the open one', ![key, ...await secrets(A)].some((x) => heard.includes(x.toString('hex'))));
-  await b.load(); await eyes(b); await is(b, 'Your files, and only yours'); await gone(b, 'the window came back');
+  await b.load(); await eyes(b); await is(b, 'Private file storage'); await gone(b, 'the window came back');
   // Two windows. The later one counts.
   await begin(b); const first = await shown(b); await begin(second); w.check('each window has a code of its own', (await shown(second)).join() !== first.join()); await gone(b, 'another window began');
   // The old one closes its box in the middle.
-  for (const [how, close] of [['Escape', () => a.key('Escape')], ['Cancel', () => press(a, 'Cancel')]]) { await add(a); if (how === 'Escape') { await see(a, await shown(second)); await is(a, 'Do both show the same letters?'); } await close(); await w.until(`${how} closes it`, () => a.js(`!$('dialog')`)); w.check('the camera is off', await lit(a) === 0); await gone(a, `closed with ${how}`); }
+  for (const [how, close] of [['Escape', () => a.key('Escape')], ['Cancel', () => press(a, 'Cancel')]]) { await add(a); if (how === 'Escape') { await see(a, await shown(second)); await is(a, 'Do both devices show the same letters?'); } await close(); await w.until(`${how} closes it`, () => a.js(`!$('dialog')`)); w.check('the camera is off', await lit(a) === 0); await gone(a, `closed with ${how}`); }
   // time. Three minutes are two seconds here
   const quick = `{const o=globalThis.setTimeout;globalThis.setTimeout=(f,ms,...r)=>o(f,ms===180000?2000:ms,...r)}1`;
   await a.js(quick); await second.js(quick); await A.inWorker(quick); await B.inWorker(quick);

@@ -20,8 +20,8 @@ const Meeting = (() => {
   const turn = (b, name, label, kind = '') => { const is = `${name}|${label}|${kind}`; if (b.is === is) return; b.is = is; b.className = `round ${kind}`; b.title = label; b.setAttribute('aria-label', label); b.replaceChildren(icon(name), ...b.querySelectorAll('i')); };
   const letter = (name) => [...(name || '?').trim()][0]?.toUpperCase() || '?';
   const WHY = {
-    left: ['You left the meeting', ''], removed: ['You were taken out of the meeting', 'Whoever runs it did that.'], none: ['This meeting isn’t open', 'Whoever invited you has to open it first. Try again in a moment.'],
-    full: ['The meeting is full', 'Ten people fit into it.'], lost: ['The connection was lost', ''], link: ['This link isn’t complete', 'Copy all of it, up to the last letter.'],
+    left: ['You left the meeting', ''], removed: ['You were removed from the meeting', 'The host removed you.'], none: ['This meeting hasn’t started', 'Wait for the host to start it, then try again.'],
+    full: ['The meeting is full', 'Meetings are limited to ten people.'], lost: ['The connection was lost', ''], link: ['This link isn’t complete', 'Copy the whole link and try again.'],
   };
 
   /**
@@ -42,7 +42,7 @@ const Meeting = (() => {
       const film = h('video', { class: 'mirror', autoplay: true, playsinline: true }), face = h('div', { class: 'face' }, letter(name)); film.muted = true;
       const says = h('p', { class: 'small', role: 'status' }), field = h('input', { placeholder: 'Your name', 'aria-label': 'Your name', maxlength: 60, autocomplete: 'name', value: name });
       const go = h('button', { class: 'pill' }, lead ? 'Start' : link[0] ? 'Join' : 'Ask to join'), b1 = round('mic', '', () => { mic = !mic; media.mute(!mic); show(); }), b2 = round('cam', '', async () => { cam = !cam; b2.disabled = true; try { await media.camera(cam); } catch (e) { cam = false; tell(e, 'camera'); } b2.disabled = false; show(); });
-      const tell = (e, what) => { says.textContent = e.name === 'NotAllowedError' ? `The browser doesn’t allow the ${what}. You can allow it beside the address, or join without it.` : e.name === 'NotFoundError' ? `No ${what} was found. You can join without it.` : `The ${what} didn’t start. Another program may be using it.`; };
+      const tell = (e, what) => { says.textContent = e.name === 'NotAllowedError' ? `Your browser blocked the ${what}. Allow it next to the address bar, or join without it.` : e.name === 'NotFoundError' ? `No ${what} was found. You can join without it.` : `The ${what} didn’t start. Another program may be using it.`; };
       const show = () => {
         turn(b1, mic && media.tracks.voice ? 'mic' : 'mute', mic ? 'Turn the microphone off' : 'Turn the microphone on', mic && media.tracks.voice ? '' : 'off'); turn(b2, media.tracks.camera ? 'cam' : 'blind', cam ? 'Turn the camera off' : 'Turn the camera on', media.tracks.camera ? '' : 'off');
         const t = media.tracks.camera; film.hidden = !t; if (t && film.srcObject?.getVideoTracks()[0] !== t) film.srcObject = new MediaStream([t]);
@@ -50,28 +50,28 @@ const Meeting = (() => {
       };
       field.oninput = () => { face.textContent = letter(field.value); show(); };
       const form = h('form', { onsubmit: async (e) => { e.preventDefault(); if (go.disabled || joined) return; joined = true; go.disabled = true; name = field.value.trim(); try { await media.join({ url, link, lead, name, least }); media.mute(!mic || !media.tracks.voice); media.put({ set: { cam: !!media.tracks.camera } }); waiting(); } catch (x) { joined = false; says.textContent = x.message; show(); } } },
-        h('h1', {}, lead ? 'Your meeting' : 'You’re invited to a meeting'), h('p', {}, link[0] || lead ? 'Your voice and picture are encrypted on this device, and only the people in the meeting can open them.' : 'Whoever runs it lets you in. Your voice and picture are encrypted on this device, and only the people in the meeting can open them.'), field, go, says);
+        h('h1', {}, lead ? 'Your meeting' : 'You’re invited to a meeting'), h('p', {}, link[0] || lead ? 'Your audio and video are encrypted, and only people in the meeting can see and hear them.' : 'The host will let you in. Your audio and video are encrypted, and only people in the meeting can see and hear them.'), field, go, says);
       root.replaceChildren(h('div', { class: 'before' }, h('div', {}, h('div', { class: 'who self' }, face, film), h('div', { class: 'bar' }, b1, b2)), form));
       show(); field.focus();
       (async () => { try { if (made) await media.devices(); else { try { await media.devices({ mic: true }); } catch (e) { mic = false; tell(e, 'microphone'); } if (cam) try { await media.devices({ cam: true }); } catch (e) { cam = false; tell(e, 'camera'); } } } catch (e) { tell(e, 'camera'); } show(); })();
     }
-    function waiting() { root.replaceChildren(h('div', { class: 'over', role: 'status' }, h('div', { class: 'wait' }), h('h1', {}, lead || link[0] ? 'Joining…' : 'Whoever runs the meeting will let you in'), !lead && !link[0] && h('p', {}, `They see that “${name}” wants to join.`), h('button', { class: 'pill soft', onclick: () => leave() }, 'Cancel'))); }
+    function waiting() { root.replaceChildren(h('div', { class: 'over', role: 'status' }, h('div', { class: 'wait' }), h('h1', {}, lead || link[0] ? 'Joining…' : 'The host will let you in'), !lead && !link[0] && h('p', {}, `They’ll see that “${name}” wants to join.`), h('button', { class: 'pill soft', onclick: () => leave() }, 'Cancel'))); }
 
     // ---- inside ----
 
     const tiles = new Map(), quiet = new Map(); let large = null, side = null, unread = 0, rung = 0, asks = 0, saying = null, awake = null;
-    const copier = () => { const b = h('button', { class: 'pill soft', type: 'button', onclick: () => navigator.clipboard.writeText(invite).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy the link'; }, 2000); }, () => say('The browser doesn’t allow copying.')) }, 'Copy the link'); return b; };
+    const copier = () => { const b = h('button', { class: 'pill soft', type: 'button', onclick: () => navigator.clipboard.writeText(invite).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy the link'; }, 2000); }, () => say('Your browser blocked copying.')) }, 'Copy the link'); return b; };
     const isPhone = !navigator.mediaDevices?.getDisplayMedia;
     function enter() {
       const stage = h('main', { class: 'stage still' }), says = h('div', { class: 'says', role: 'status', hidden: true }), card = h('div', { class: 'card', role: 'alertdialog', hidden: true });
       const b = {
-        mic: round('mic', '', () => { if (!media.tracks.voice) return media.devices({ mic: true }).then(() => media.mute(false), () => say('The browser doesn’t allow the microphone.')); media.mute(me.s.mic); }),
-        cam: round('cam', '', () => media.camera(!me.s.cam).then(place, () => say('The browser doesn’t allow the camera.'))),
-        screen: round('screen', '', () => media.share(!me.s.screen).catch((e) => e.name !== 'NotAllowedError' && say('The screen can’t be shared here.'))),
+        mic: round('mic', '', () => { if (!media.tracks.voice) return media.devices({ mic: true }).then(() => media.mute(false), () => say('Your browser blocked the microphone.')); media.mute(me.s.mic); }),
+        cam: round('cam', '', () => media.camera(!me.s.cam).then(place, () => say('Your browser blocked the camera.'))),
+        screen: round('screen', '', () => media.share(!me.s.screen).catch((e) => e.name !== 'NotAllowedError' && say('Screen sharing isn’t available here.'))),
         hand: round('hand', '', () => media.put({ set: { hand: !me.s.hand } })), chat: round('chat', '', () => aside('chat')), people: round('people', '', () => aside('people')), leave: round('leave', 'Leave', () => (me.s.leads && me.s.people.length ? ending() : leave()), 'leave'),
       };
       b.screen.hidden = isPhone;
-      const alone = h('div', { class: 'alone', hidden: true }, h('span', {}, 'Nobody else is here yet.'), invite && copier());
+      const alone = h('div', { class: 'alone', hidden: true }, h('span', {}, 'No one else is here yet.'), invite && copier());
       room = { stage, says, card, b, alone, el: h('div', { class: 'room' }, stage, h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Meeting' }, ...Object.values(b))) };
       stage.append(says, card, alone); root.replaceChildren(room.el);
       new ResizeObserver(() => { stage.classList.add('still'); place(); requestAnimationFrame(() => requestAnimationFrame(() => stage.classList.remove('still'))); }).observe(stage);
@@ -80,7 +80,7 @@ const Meeting = (() => {
     document.addEventListener('keydown', (e) => { if (!room || e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return; if (e.key === 'm') room.b.mic.click(); else if (e.key === 'v') room.b.cam.click(); else if (e.key === 'h') room.b.hand.click(); });
     const say = (words) => { room.says.textContent = words; room.says.hidden = false; clearTimeout(saying); saying = setTimeout(() => { saying = null; line(); }, 4000); };
     /** What lasts, such as a lost connection. */
-    const line = () => { if (saying || !room) return; const s = me.s, words = !s.open ? 'The connection is gone. Trying again…' : s.lost ? 'Whoever runs the meeting has lost the connection. Nobody new can come in until they’re back.' : s.thin ? 'This month’s traffic is used up, so there are only voices.' : ''; room.says.textContent = words; room.says.hidden = !words; };
+    const line = () => { if (saying || !room) return; const s = me.s, words = !s.open ? 'Connection lost. Reconnecting…' : s.lost ? 'The host lost connection. No one can join until they’re back.' : s.thin ? 'This month’s video limit was reached. Audio still works.' : ''; room.says.textContent = words; room.says.hidden = !words; };
 
     function state(s) {
       me.s = s;
@@ -98,7 +98,7 @@ const Meeting = (() => {
       if (w.length > asks) ring(); asks = w.length;
       if (room.card.key === key) return; room.card.key = key; room.card.hidden = !w.length; if (!w.length) return;
       const all = (what) => () => { for (const x of w) media.call(what, x.n); };
-      room.card.replaceChildren(h('strong', {}, w.length === 1 ? `${w[0].name} wants to join` : `${w.length} people want to join`), h('p', {}, w.length === 1 ? 'Anybody can type this name.' : w.map((x) => x.name).join(', ')),
+      room.card.replaceChildren(h('strong', {}, w.length === 1 ? `${w[0].name} wants to join` : `${w.length} people want to join`), h('p', {}, w.length === 1 ? 'Anyone can use this name.' : w.map((x) => x.name).join(', ')),
         h('div', {}, h('button', { class: 'pill soft', onclick: all('sendAway') }, 'No'), h('button', { class: 'pill', onclick: all('letIn') }, w.length === 1 ? 'Let in' : 'Let all in')));
     }
     function ring() { const c = media.sound; if (!c || Date.now() - rung < 3000) return; rung = Date.now(); for (const [at, f] of [[0, 660], [0.16, 880]]) { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + at; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.12, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35); o.connect(g).connect(c.destination); o.start(t); o.stop(t + 0.4); } }
@@ -139,7 +139,7 @@ const Meeting = (() => {
         const t = tile(id, p.seat, isShot), [x, y, w, k, small] = at.get(id);
         t.el.style.transform = `translate(${x}px,${y}px)`; t.el.style.width = `${w}px`; t.el.style.height = `${k}px`; t.el.style.zIndex = small && id !== big ? 2 : 1;
         t.el.classList.toggle('small', !!small); t.el.classList.toggle('away', !!p.away);
-        const says = isShot ? `${p.name || 'Somebody'}’s screen` : p.me ? 'You' : p.name || 'Somebody'; if (t.label.textContent !== says) t.label.textContent = says; t.face.textContent = letter(p.name); t.face.hidden = isShot;
+        const says = isShot ? `${p.name || 'Someone'}’s screen` : p.me ? 'You' : p.name || 'Someone'; if (t.label.textContent !== says) t.label.textContent = says; t.face.textContent = letter(p.name); t.face.hidden = isShot;
         const off = !isShot && !p.mic; if (off !== !!t.off) { t.off = off; if (off) t.marks.prepend(icon('mute')); else t.marks.querySelector('svg')?.remove(); }
         const hand = !isShot && p.hand; if (hand !== !!t.hand) { t.hand?.remove(); t.hand = hand ? h('div', { class: 'hand', title: 'Raised a hand' }, icon('hand')) : null; if (hand) { t.hand.style.zIndex = 3; t.el.append(t.hand); if (!p.me) say(`${p.name} raised a hand`); } }
         if (p.me) { const track = media.tracks.camera; if (track && s.cam) { if (!t.film) { t.film = h('video', { class: 'mirror', autoplay: true, playsinline: true }); t.film.muted = true; t.face.after(t.film); } if (t.film.srcObject?.getVideoTracks()[0] !== track) t.film.srcObject = new MediaStream([track]); } else { t.film?.remove(); t.film = null; } t.marks.style.zIndex = 2; continue; }
@@ -164,10 +164,10 @@ const Meeting = (() => {
       if (what) {
         const head = (title) => h('header', {}, title, h('button', { 'aria-label': 'Close', onclick: () => aside(what) }, icon('close')));
         if (what === 'chat') {
-          const list = h('div', { class: 'talk', role: 'log' }), field = h('input', { placeholder: 'Write to everybody', 'aria-label': 'Write to everybody', maxlength: 4000, autocomplete: 'off' });
-          room.aside = h('aside', { class: 'side' }, head('Chat'), list, h('form', { onsubmit: (e) => { e.preventDefault(); const t = field.value.trim(); if (!t) return; field.value = ''; media.call('chat', t); chat(me.s.seat, t); } }, field, h('button', { class: 'round', 'aria-label': 'Send' }, icon('send')))); room.list = list; for (const m of me.talk) wrote(m); if (!me.talk.length) list.append(h('div', { class: 'none' }, 'What you write here goes only to those who are in the meeting now, and it’s gone afterwards.')); setTimeout(() => field.focus());
+          const list = h('div', { class: 'talk', role: 'log' }), field = h('input', { placeholder: 'Email everyone', 'aria-label': 'Email everyone', maxlength: 4000, autocomplete: 'off' });
+          room.aside = h('aside', { class: 'side' }, head('Chat'), list, h('form', { onsubmit: (e) => { e.preventDefault(); const t = field.value.trim(); if (!t) return; field.value = ''; media.call('chat', t); chat(me.s.seat, t); } }, field, h('button', { class: 'round', 'aria-label': 'Send' }, icon('send')))); room.list = list; for (const m of me.talk) wrote(m); if (!me.talk.length) list.append(h('div', { class: 'none' }, 'Only people in the meeting now can see messages. They’re deleted when the meeting ends.')); setTimeout(() => field.focus());
         } else {
-          const s = me.s, row = (p, ...more) => h('li', {}, h('span', {}, p.me ? `${p.name} (you)` : p.name || 'Somebody'), p.hand && icon('hand'), icon(p.mic ? 'mic' : 'mute'), ...more);
+          const s = me.s, row = (p, ...more) => h('li', {}, h('span', {}, p.me ? `${p.name} (you)` : p.name || 'Someone'), p.hand && icon('hand'), icon(p.mic ? 'mic' : 'mute'), ...more);
           room.aside = h('aside', { class: 'side' }, head(`People, ${s.people.length + 1}`), invite && h('div', { class: 'invite' }, copier()), h('ul', {}, row({ ...s, me: true }), s.people.map((p) => row(p, s.leads && h('button', { onclick: (e) => more(e.currentTarget, p) }, 'More')))));
         }
         if (again) room.aside.style.animation = 'none'; room.el.append(room.aside);
@@ -176,10 +176,10 @@ const Meeting = (() => {
     }
     function wrote({ seat, name: who, text }) { const l = room.list; l.querySelector('.none')?.remove(); if (l.last !== seat) l.append(h('div', { class: 'from' }, who)); l.last = seat; l.append(h('div', {}, text)); l.scrollTop = l.scrollHeight; }
     function badge() { const c = room.b.chat; c.querySelector('i')?.remove(); if (unread) c.append(h('i', {}, `${unread}`)); }
-    function chat(seat, text) { const m = { seat, name: seat === me.s.seat ? 'You' : me.s.people.find((p) => p.seat === seat)?.name || 'Somebody', text }; me.talk.push(m); if (side === 'chat') wrote(m); else { unread++; badge(); say(`${m.name}: ${text.slice(0, 80)}`); } }
+    function chat(seat, text) { const m = { seat, name: seat === me.s.seat ? 'You' : me.s.people.find((p) => p.seat === seat)?.name || 'Someone', text }; me.talk.push(m); if (side === 'chat') wrote(m); else { unread++; badge(); say(`${m.name}: ${text.slice(0, 80)}`); } }
     function menu(...kids) { room.menu?.remove(); const m = room.menu = h('div', { class: 'more', role: 'menu' }, kids); room.el.append(m); setTimeout(() => document.addEventListener('click', () => m.remove(), { once: true })); return m; }
-    const more = (b, p) => { const m = menu(h('button', { onclick: () => { media.call('letLead', p.seat); say(`${p.name} can run this meeting too, now and later.`); } }, 'Let them run it too'), h('button', { class: 'bad', onclick: () => media.call('sendAway', p.seat) }, `Take ${p.name} out`)), r = b.getBoundingClientRect(); Object.assign(m.style, { right: `${innerWidth - r.right}px`, top: `${Math.min(r.bottom + 4, innerHeight - 120)}px` }); };
-    const ending = () => { const r = room.b.leave.getBoundingClientRect(), m = menu(h('button', { onclick: () => leave() }, 'Leave, and the others go on'), h('button', { class: 'bad', onclick: () => { for (const p of me.s.people) media.call('sendAway', p.seat); setTimeout(leave, 300); } }, 'End it for everybody')); Object.assign(m.style, { right: `${Math.max(8, innerWidth - r.right - 40)}px`, bottom: `${innerHeight - r.top + 12}px` }); };
+    const more = (b, p) => { const m = menu(h('button', { onclick: () => { media.call('letLead', p.seat); say(`${p.name} is now a host.`); } }, 'Make them a host'), h('button', { class: 'bad', onclick: () => media.call('sendAway', p.seat) }, `Take ${p.name} out`)), r = b.getBoundingClientRect(); Object.assign(m.style, { right: `${innerWidth - r.right}px`, top: `${Math.min(r.bottom + 4, innerHeight - 120)}px` }); };
+    const ending = () => { const r = room.b.leave.getBoundingClientRect(), m = menu(h('button', { onclick: () => leave() }, 'Leave meeting'), h('button', { class: 'bad', onclick: () => { for (const p of me.s.people) media.call('sendAway', p.seat); setTimeout(leave, 300); } }, 'End meeting for everyone')); Object.assign(m.style, { right: `${Math.max(8, innerWidth - r.right - 40)}px`, bottom: `${innerHeight - r.top + 12}px` }); };
 
     let fell = 0;
     function ended(what) { if (what === 'camera') { fell = Date.now(); media.camera(false); } if (what === 'voice') media.mute(true); }
@@ -207,7 +207,7 @@ if (document.getElementById('meet')) {
   const begin = (o) => { window.meeting = Meeting.open({ root, url, ...o, link: Meet.readLink(o.link) }); };
   if (window.name.startsWith('meeting-') || location.host === 'allodial.invalid') {
     (async () => {
-      let o, why = 'Go back to Drive, and open the meeting there again.';
+      let o, why = 'Open the meeting again from Drive.';
       try { o = window.name ? await window.opener?.Meetings?.given(window.name) : await fetch('given').then((r) => r.ok && r.json()); } catch (e) { why = e.message; }
       if (o) begin({ ...o, lead: o.lead && Uint8Array.from(o.lead) }); else Meeting.sorry(root, 'The meeting couldn’t be opened', why);
     })();

@@ -135,7 +135,7 @@ class Show {
   /** A picture as it goes onto the screen. It isn't larger than that, so many of them fit into memory and they move smoothly. */
   async ready(it, blob) {
     const type = KINDS[ending(it.name)];
-    if (it.video) { if (!blob.size) throw new Error('It is empty.'); return { blob: new Blob([blob], { type }), w: it.fact?.w, h: it.fact?.h }; }
+    if (it.video) { if (!blob.size) throw new Error('This is empty.'); return { blob: new Blob([blob], { type }), w: it.fact?.w, h: it.fact?.h }; }
     const r = await P.reader.read(blob).catch(() => ({})), loop = r.moves ? await P.reader.loops(blob) : 0;
     if (loop) return { blob: new Blob([blob], { type }), w: r.w, h: r.h, moves: true, loop };
     const b = await createImageBitmap(blob);
@@ -169,7 +169,7 @@ class Show {
   }
   async next(now = this.now(), late = now - this.due) {
     const s = this.plan.take(now, late);
-    if (!s) { if (this.plan.over || (this.empty && !this.plan.loading.size)) this.close(this.begun ? '' : 'None of these can be shown here'); else if (!this.begun && now - this.from > 9000 && now < this.plan.down && !this.told) { this.told = true; toast('There is no connection. It begins once there is one'); } return; }
+    if (!s) { if (this.plan.over || (this.empty && !this.plan.loading.size)) this.close(this.begun ? '' : 'None of these can be shown here'); else if (!this.begun && now - this.from > 9000 && now < this.plan.down && !this.told) { this.told = true; toast('You’re offline. It will start when you’re back online'); } return; }
     const last = this.layers.at(-1);
     if (last?.key === s.ids.join() && !last.film) { this.due = now + this.plan.lasts(s); return; } // the only one there is
     this.making = true; let l = null;
@@ -187,9 +187,9 @@ class Show {
         if (!it || !x) throw new Error('It is gone.');
         const url = URL.createObjectURL(x.blob); urls.push(url);
         const el = it.video ? h('video', { playsinline: true, preload: 'auto', 'aria-label': this.app.grid.label(it) }) : h('img', { alt: it.note ? it.note.split('\n')[0] : this.app.grid.label(it), draggable: 'false' }); parts.push({ it, el, w: x.w, h: x.h });
-        if (!it.video) { el.src = url; await Promise.race([el.decode(), wait(15000).then(() => { throw new Error('It takes too long.'); })]); continue; }
+        if (!it.video) { el.src = url; await Promise.race([el.decode(), wait(15000).then(() => { throw new Error('It took too long to load.'); })]); continue; }
         el.muted = !this.mine.sound || !!this.hushed; el.volume = 0;
-        await new Promise((ok, no) => { const t = setTimeout(() => no(new Error('It takes too long.')), 12000); el.onerror = () => { clearTimeout(t); no(new Error('This browser can’t play it.')); }; el.oncanplay = () => { clearTimeout(t); ok(); }; el.src = url; });
+        await new Promise((ok, no) => { const t = setTimeout(() => no(new Error('It took too long to load.')), 12000); el.onerror = () => { clearTimeout(t); no(new Error('This browser can’t play it.')); }; el.oncanplay = () => { clearTimeout(t); ok(); }; el.src = url; });
         const p = parts.at(-1); p.w = el.videoWidth; p.h = el.videoHeight; if (!p.w) throw new Error('It has no picture.');
         const known = this.plan.items.get(id); if (known && Number.isFinite(el.duration)) known.long = el.duration;
       } catch { end(); this.plan.failed(id, false, this.now()); this.files.delete(id); return null; }
@@ -329,12 +329,12 @@ class Sample {
 function window_(app, { what = here(app), show = null, done = null } = {}) {
   const own = mine.read(), set = { ...F.SHOW, ...app.book.doc.show }, albums = P.albums.sorted(app).filter((x) => x.n), far = show ? [] : trips(app.lib.list), limit = room(navigator.deviceMemory);
   if (!show && what.kind === 'all' && own.what && inside(app, own.what).length) what = own.what;
-  const sample = show ? null : new Sample(app), sum = h('p', { class: 'alps-sum', role: 'status' }), listed = h('div', { class: 'alps-what', role: 'group', 'aria-label': 'What to show' }); let ok = null, items = [];
+  const sample = show ? null : new Sample(app), sum = h('p', { class: 'alps-sum', role: 'status' }), listed = h('div', { class: 'alps-what', role: 'group', 'aria-label': 'Photos and videos' }); let ok = null, items = [];
   const save = () => app.book.change({ show: { ...app.book.doc.show, ...set } }, { undo: false }), changed = () => { if (show) { save(); show.change(set, own); } fresh(); };
   const fresh = () => {
     const w = show ? show.what : what, f = fit(inside(app, w), set, limit), films = f.good.filter((i) => i.video).length, n = f.good.length - films, secs = entries(app, w, f.good).reduce((s, i) => s + (i.video ? (set.films > 0 ? Math.min(set.films, i.long || 20) : i.long || 20) : set.secs), 0); items = f.good;
     const parts = [n && count(n, 'picture'), films && count(films, 'video')].filter(Boolean).join(' and '), big = f.large.filter((i) => i.video).length;
-    sum.replaceChildren(...[f.good.length ? `${parts}, ${secs < 90 ? 'about a minute' : secs < 5400 ? `about ${Math.round(secs / 60)} minutes` : `about ${Math.round(secs / 3600)} hours`}.` : 'There is nothing to show here.', f.large.length && `${big === f.large.length ? count(big, 'video') : count(f.large.length, 'file')} ${f.large.length === 1 ? 'is' : 'are'} too large for this.`, f.broken.length && `${count(f.broken.length, 'file')} can’t be shown by this browser.`].filter(Boolean).map((s) => h('span', {}, s)));
+    sum.replaceChildren(...[f.good.length ? `${parts}, ${secs < 90 ? 'about a minute' : secs < 5400 ? `about ${Math.round(secs / 60)} minutes` : `about ${Math.round(secs / 3600)} hours`}.` : 'Nothing to show here.', f.large.length && `${big === f.large.length ? count(big, 'video') : count(f.large.length, 'file')} ${f.large.length === 1 ? 'is' : 'are'} too large for this.`, f.broken.length && `${count(f.broken.length, 'file')} can’t be shown by this browser.`].filter(Boolean).map((s) => h('span', {}, s)));
     if (ok) ok.disabled = !f.good.length;
     sample?.set(w, set, set.order === 'old' ? [...f.good].sort((a, b) => a.t - b.t) : f.good);
   };
@@ -347,22 +347,22 @@ function window_(app, { what = here(app), show = null, done = null } = {}) {
     if (albums.length) listed.append(h('p', {}, 'Albums'));
     for (const { a, n } of albums) { const c = h('input', { type: 'checkbox' }); c.checked = what.kind === 'albums' && what.ids.includes(a.id); boxes.push(c); c.addEventListener('change', () => { const ids = albums.filter((x, k) => boxes[k].checked).map((x) => x.a.id); what = ids.length ? { kind: 'albums', ids } : { kind: 'all' }; for (const r of radios) r.checked = false; if (!ids.length) { const k = radios.find((r) => r.nextSibling.textContent === NAMES.all); if (k) k.checked = true; } fresh(); }); listed.append(h('label', {}, c, h('span', { class: 'alp-grow' }, a.name || 'Album'), h('small', {}, n.toLocaleString('en')))); }
   }
-  const at = STEPS.reduce((b, s, i) => (Math.abs(s - set.secs) < Math.abs(STEPS[b] - set.secs) ? i : b), 0), out = h('output', {}, lasting(set.secs)), range = h('input', { type: 'range', min: '0', max: String(STEPS.length - 1), value: String(at), 'aria-label': 'How long each picture stays', 'aria-valuetext': lasting(set.secs) }); range.value = String(at);
+  const at = STEPS.reduce((b, s, i) => (Math.abs(s - set.secs) < Math.abs(STEPS[b] - set.secs) ? i : b), 0), out = h('output', {}, lasting(set.secs)), range = h('input', { type: 'range', min: '0', max: String(STEPS.length - 1), value: String(at), 'aria-label': 'Time per photo', 'aria-valuetext': lasting(set.secs) }); range.value = String(at);
   range.addEventListener('input', () => { set.secs = STEPS[range.value]; out.textContent = lasting(set.secs); range.setAttribute('aria-valuetext', out.textContent); }); range.addEventListener('change', changed);
-  const clock = h('input', { type: 'time', class: 'alp-in', 'aria-label': 'When it ends', hidden: !until(own.stop) }); clock.value = until(own.stop) ? own.stop.padStart(5, '0') : '23:00'; clock.addEventListener('change', () => { if (until(clock.value)) mineTo('stop')(clock.value); });
-  const ends = select('When it ends', [['', set.again ? 'When you end it' : 'After the last one'], ['1', 'After an hour'], ['2', 'After 2 hours'], ['4', 'After 4 hours'], ['8', 'After 8 hours'], ['at', 'At a time']], until(own.stop) ? 'at' : own.stop, (v) => { clock.hidden = v !== 'at'; mineTo('stop')(v === 'at' ? clock.value : v); });
+  const clock = h('input', { type: 'time', class: 'alp-in', 'aria-label': 'End time', hidden: !until(own.stop) }); clock.value = until(own.stop) ? own.stop.padStart(5, '0') : '23:00'; clock.addEventListener('change', () => { if (until(clock.value)) mineTo('stop')(clock.value); });
+  const ends = select('Stop', [['', set.again ? 'Until you stop it' : 'After the last one'], ['1', 'After an hour'], ['2', 'After 2 hours'], ['4', 'After 4 hours'], ['8', 'After 8 hours'], ['at', 'At a time']], until(own.stop) ? 'at' : own.stop, (v) => { clock.hidden = v !== 'at'; mineTo('stop')(v === 'at' ? clock.value : v); });
   if (!ends.value) ends.value = '';
-  const filmsOf = [[0, 'Play all of each'], [10, 'Up to 10 seconds'], [30, 'Up to 30 seconds'], [60, 'Up to a minute'], [-1, 'Leave them out']]; if (!filmsOf.some(([v]) => v === set.films)) filmsOf.splice(1, 0, [set.films, `Up to ${lasting(set.films)}`]);
+  const filmsOf = [[0, 'Play all of each'], [10, 'Up to 10 seconds'], [30, 'Up to 30 seconds'], [60, 'Up to a minute'], [-1, 'Skip videos']]; if (!filmsOf.some(([v]) => v === set.films)) filmsOf.splice(1, 0, [set.films, `Up to ${lasting(set.films)}`]);
   const how = h('div', { class: 'alps-how' },
     row('Each for', range, out),
     row('Order', pick('Order', [['mixed', 'Shuffled'], ['old', 'In order'], ['new', 'Newest']], set.order, put('order'))),
     row('Change', pick('Change', [['fade', 'Fade'], ['zoom', 'Slow zoom'], ['cut', 'Cut']], set.turn, put('turn'))),
-    row('Size', pick('Size', [[0, 'Whole picture'], [1, 'Fill the screen']], set.fill, put('fill'))),
+    row('Size', pick('Size', [[0, 'Fit'], [1, 'Fill']], set.fill, put('fill'))),
     row('Videos', select('Videos', filmsOf, set.films, put('films'))),
     row('Sound', pick('Sound of videos', SOUNDS.map((s, i) => [i, s]), own.sound, mineTo('sound'))),
     row('Text', select('Text', [['none', 'None'], ['place', 'Date and place'], ['note', 'Caption'], ['album', 'Album']], set.says, put('says'))),
     row('Ends', ends, clock),
-    h('div', { class: 'alps-ticks' }, tick('Upright pictures in pairs', set.pairs, put('pairs')), tick('Go round again', set.again, (v) => { ends.options[0].textContent = v ? 'When you end it' : 'After the last one'; put('again')(v); }), tick('Clock', set.clock, put('clock'))));
+    h('div', { class: 'alps-ticks' }, tick('Show portrait photos in pairs', set.pairs, put('pairs')), tick('Loop', set.again, (v) => { ends.options[0].textContent = v ? 'Until you stop it' : 'After the last one'; put('again')(v); }), tick('Clock', set.clock, put('clock'))));
   const start = () => { save(); mine.write({ what: what.kind === 'ids' || what.kind === 'find' ? own.what : what }); box.close(); app.play({ what, set: { ...set } }); };
   const box = dialog('Slide show', h('div', { class: `alps-set ${show ? 'only' : ''}` }, show ? '' : h('div', { class: 'alps-side' }, sample.el, sum, listed), how), show ? [button('Done', () => box.close(), 'solid')] : [button('Cancel', () => box.close()), (ok = button('Start', start, 'solid'))], { wide: !show });
   box.classList.add('alps-box'); box.addEventListener('close', () => { clearInterval(sample?.on); done?.(); });

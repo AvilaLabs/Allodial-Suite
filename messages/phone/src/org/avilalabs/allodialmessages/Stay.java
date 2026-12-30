@@ -104,7 +104,7 @@ public final class Stay extends Service {
             quiet = new NotificationChannel(QUIET, "Receiving", NotificationManager.IMPORTANCE_MIN);
         news.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         quiet.setShowBadge(false);
-        quiet.setDescription("Android shows this as long as the app receives in the background. You can hide it here.");
+        quiet.setDescription("Android shows this while Messages is connected in the background. You can hide it here.");
         m.createNotificationChannel(news);
         m.createNotificationChannel(quiet);
         PowerManager p = getSystemService(PowerManager.class);
@@ -125,7 +125,8 @@ public final class Stay extends Service {
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
         // By itself Android folds it together with a missed call, and then the buttons of that are gone.
-        Notification n = new Notification.Builder(this, QUIET).setSmallIcon(R.drawable.i_chat).setContentTitle("Calls and messages can reach you")
+        Notification n = new Notification.Builder(this, QUIET).setSmallIcon(R.drawable.i_chat).setContentTitle("Connected for calls and "
+            + "messages")
             .setContentIntent(open(0)).setGroup("stay").setOngoing(true).setShowWhen(false).build();
         if (Build.VERSION.SDK_INT >= 34) startForeground(HERE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(HERE, n);
@@ -388,18 +389,19 @@ public final class Stay extends Service {
     private static String name(int mode, boolean quiet) {
         return switch (mode) {
             case NORMAL -> quiet ? "Now and then" : "Right away";
-            case ALWAYS -> "Now and then, and this phone stays awake";
+            case ALWAYS -> "Now and then, keeps the phone awake";
             default -> "Only while it is open";
         };
     }
 
     static void choose(MainActivity on) {
         Sheet s = new Sheet(on, "Receive messages");
-        Look.add(s.in, Look.text(on, "This is about the time when a phone lies there asleep. A call rings at once with the first three.", 15, R.color.mid), 8);
-        way(on, s, NORMAL, false, "The server sees when you write to somebody, but not to whom or what.");
-        way(on, s, NORMAL, true, "The server doesn't see when you write. Messages wait up to a quarter of an hour while a phone sleeps.");
-        way(on, s, ALWAYS, true, "The server doesn't see when you write. Messages reach this phone at once, and it takes much more of the battery.");
-        way(on, s, OFF, false, "Nothing reaches you while the app is closed, and nobody can call you. The server sees when you write to somebody.");
+        Look.add(s.in, Look.text(on, "How messages are received while your phone sleeps. Calls ring right away with the first three "
+            + "options.", 15, R.color.mid), 8);
+        way(on, s, NORMAL, false, "The server can see when you send a message, but not to whom or what it says.");
+        way(on, s, NORMAL, true, "The server can't see when you send messages. They may arrive up to 15 minutes late while a phone sleeps.");
+        way(on, s, ALWAYS, true, "The server can't see when you send messages. They arrive right away, but this uses much more battery.");
+        way(on, s, OFF, false, "You won't get messages or calls while the app is closed. The server can see when you send a message.");
     }
 
     /** `quiet` goes for both directions: this phone rings nobody for a message, and asks the others not to ring it. */
@@ -420,17 +422,17 @@ public final class Stay extends Service {
     }
 
     static String says(Context c) {
-        return kept(c).getBoolean("lock", false) ? "Only that something came, because of the app lock" : switch (kept(c).getInt("says", WHO)) {
-            case THAT -> "Only that something came";
-            case ALL -> "Who wrote, and what";
+        return kept(c).getBoolean("lock", false) ? "No details (app lock is on)" : switch (kept(c).getInt("says", WHO)) {
+            case THAT -> "No details";
+            case ALL -> "Name and message";
             default -> "Who wrote";
         };
     }
 
     static void show(MainActivity on) {
         Sheet s = new Sheet(on, "Notifications show");
-        Look.add(s.in, Look.text(on, "Android keeps what a notification says for a while, and other apps can be allowed to read it.", 15, R.color.mid), 8);
-        String[] all = {"Only that something came", "Who wrote", "Who wrote, and what"};
+        Look.add(s.in, Look.text(on, "Android stores notification text for a while, and other apps with permission can read it.", 15, R.color.mid), 8);
+        String[] all = {"No details", "Who wrote", "Name and message"};
         int now = kept(on).getInt("says", WHO);
         for (int k = 0; k < 3; k++) {
             int to = k;

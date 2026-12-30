@@ -84,7 +84,7 @@ fn person(folder: &str, host: &str, n: &str, name: &str, pace: &str) -> Result<(
     let run = |a: &[&str]| app.call(&a.iter().map(|s| s.as_bytes().to_vec()).collect::<Vec<_>>());
     if !String::from_utf8_lossy(&run(&["state"])?).contains("\"ready\":true") {
         let n: usize = n.parse().ok().filter(|n| (1..=4).contains(n)).ok_or("The number is from 1 to 4.")?;
-        println!("This is for trying out. Everybody knows these words: {}", PEOPLE[n - 1]);
+        println!("This is for trying out. Everyone knows these words: {}", PEOPLE[n - 1]);
         run(&["setup", &(n - 1).to_string(), host, pace, name])?;
         while !String::from_utf8_lossy(&run(&["approve"])?).contains("\"ready\":true") {}
     }

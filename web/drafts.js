@@ -59,5 +59,5 @@ async function bringDrafts() {
   if (!back.length) return;
   render();
   const name = withoutEnding(cur(back[0]).name);
-  toast(back.length === 1 ? `What you last wrote in ${name} is back` : `What you last wrote in ${back.length} files is back`, 'Open', () => view(back[0]));
+  toast(back.length === 1 ? `Restored your last changes in ${name}` : `Restored your last changes in ${back.length} files`, 'Open', () => view(back[0]));
 }

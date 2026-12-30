@@ -40,7 +40,7 @@ const files = (app) => [`${app}/${app}.css`, ...PARTS[app].parts.split(' ').map(
 const arrived = (e, where) => new Promise((ok, no) => {
   const end = (f) => () => { e.onload = e.onerror = null; f(); };
   e.onload = end(ok);
-  e.onerror = end(() => no(new Error('This program can’t be loaded. Load the page again once there is a connection.')));
+  e.onerror = end(() => no(new Error('This program couldn’t load. Reload the page when you’re online.')));
   where(e);
 });
 /** Loads the parts of an app, once. Its styles go in front of those for phones, which change some of them. */
@@ -141,7 +141,7 @@ async function openAsOurs(f, v) {
 /** What the file had that the copy doesn't, or shows in another way. */
 function tellLeft(name, left) {
   const box = dialog();
-  box.append(h('h2', {}, 'Not everything came along'), h('p', {}, `In this copy these are missing or look different. ${name} is still in Drive as it was.`),
+  box.append(h('h2', {}, 'Some things didn’t import'), h('p', {}, `These are missing or look different in this copy. The original ${name} is unchanged.`),
     h('ul', { class: 'left' }, left.map((s) => h('li', {}, s[0].toUpperCase() + s.slice(1)))), h('div', { class: 'actions end' }, h('button', { class: 'solid', onclick: () => box.shut() }, 'OK')));
   box.showModal();
 }

@@ -10,7 +10,7 @@ await live('list', 7851, async (w) => {
 
   await p.keys('jose'.slice(0, 1)); await p.type('onas'); await sleep(80); w.same('typing searches', [await p.js(`page.app.search.value`), await b.names()], ['jonas', ['Jonas Berg', 'Kaia Berg']]);
   await p.key('ArrowDown'); await p.key('ArrowDown'); w.same('and arrows go through what is found', await b.text('.alc-who h1'), 'Kaia Berg'); w.same('with the reason', await b.text('.alc-row.cur small'), 'Jonas Berg');
-  await p.key('Escape'); w.same('Escape shows everybody again', [(await b.names()).length, await p.js('page.app.search.value')], [31, '']);
+  await p.key('Escape'); w.same('Escape shows everyone again', [(await b.names()).length, await p.js('page.app.search.value')], [31, '']);
   for (const [q, want] of [['0171 234', ['Clara Hoffmann']], ['wisniewska', ['Łucja Wiśniewska']], ['accordions', ['Ivo Marić']], ['kiel bakery', ['Clara Hoffmann', 'The Corner Bakery']], ['zzz', []]]) { await p.key('/'); await p.type(q); await sleep(60); w.same(`search for ${q}`, (await b.names()).sort(), want); await p.key('Escape'); await p.key('Escape'); }
   await p.key('/'); await p.type('Xaver Unknown'); await sleep(50); await p.click('.alc-none button'); await sleep(80); w.same('who isn’t there can be added', await p.js(`[...page.app.form.names.values()].map((i)=>i.value)`), ['Xaver', 'Unknown']); await b.button('Cancel'); w.check('and taken back', !(await b.person('Xaver Unknown')));
   await p.js(`page.app.find('')`);
@@ -20,18 +20,18 @@ await live('list', 7851, async (w) => {
   await b.button('Labels'); await b.menu('Neighbours'); w.same('all of them get a label', await p.js(`[...page.app.picked].every((id)=>page.app.book.get(id).labels.includes('neighbours'))`), true);
   await p.key('z', 2); await sleep(50); w.same('undone in one step', await p.js(`[...page.app.picked].filter((id)=>page.app.book.get(id).labels.includes('neighbours')).length`), 2);
   await b.button('Favorite'); w.same('favourites', await p.js(`[...page.app.picked].every((id)=>page.app.book.get(id).star)`), true); await p.key('z', 2);
-  await p.key('Escape'); w.same('Escape chooses nobody', await b.text('.alc-title'), 'Everybody\n31');
+  await p.key('Escape'); w.same('Escape chooses no one', await b.text('.alc-title'), 'Everybody\n31');
   await b.go('Bo Lindqvist'); await p.key(' '); await p.key('ArrowDown', 8); await p.key('ArrowDown', 8); w.same('with keys', await b.text('.alc-title'), '3 chosen'); await p.key('a', 2); w.same('everybody', await b.text('.alc-title'), '31 chosen'); await p.key('Escape');
 
   await b.go('Ivo Marić'); await p.key('Delete'); await sleep(60); w.same('deleted, and the next one is open', [await b.text('.alc-who h1'), (await b.toast()).split('\n')[0], (await b.names()).length], ['Jonas Berg', 'Ivo Marić was deleted', 30]);
   await b.button('Deleted'); await sleep(60); w.same('kept for a while', [await b.names(), await b.text('.alc-row small')], [['Ivo Marić'], 'Kept for 30 more days']);
-  await b.button('Restore'); await sleep(60); await b.button('Everybody'); w.check('and restored', (await b.names()).includes('Ivo Marić'));
+  await b.button('Restore'); await sleep(60); await b.button('Everyone'); w.check('and restored', (await b.names()).includes('Ivo Marić'));
   await b.go('Ivo Marić'); await p.key('Delete'); await b.button('Undo'); w.check('or undone', (await b.names()).includes('Ivo Marić') && (await b.text('.alc-who h1')) === 'Ivo Marić');
-  await p.key('Delete'); await b.button('Deleted'); await b.button('Delete for good'); await sleep(60); await b.button('Delete'); await sleep(60); w.check('or gone for good', !(await b.person('Ivo Marić')));
+  await p.key('Delete'); await b.button('Deleted'); await b.button('Delete permanently'); await sleep(60); await b.button('Delete'); await sleep(60); w.check('or gone for good', !(await b.person('Ivo Marić')));
 
-  await b.button('New label'); await p.type('Readers'); await p.key('Enter'); await sleep(60); w.same('a new label', [await b.text('.alc-title'), await b.text('.alc-none')], ['Readers', 'Nobody has this label yet.']);
+  await b.button('New label'); await p.type('Readers'); await p.key('Enter'); await sleep(60); w.same('a new label', [await b.text('.alc-title'), await b.text('.alc-none')], ['Readers', 'No contacts with this label.']);
   await b.button('Change the label Readers'); await b.menu('Rename'); await p.type('Book club'); await p.key('Enter'); await sleep(60); w.same('renamed', await b.text('.alc-title'), 'Book club');
-  await b.button('Change the label Book club'); await b.menu('Delete the label'); await sleep(60); w.same('and gone', await b.text('.alc-title'), 'Everybody\n30');
+  await b.button('Change the label Book club'); await b.menu('Delete label'); await sleep(60); w.same('and gone', await b.text('.alc-title'), 'Everybody\n30');
   await b.button('More'); await b.menu('Last name'); await sleep(60); w.same('in order of last names', (await b.names()).slice(0, 4), ['Zoe Abel', 'Zoe M. Abel', 'William Archer', 'Farid Haddad'].slice(0, 3).concat('Fatima Benali'));
   await b.button('Duplicates'); await sleep(80); w.same('duplicates', await b.text('.alc-row'), await b.text('.alc-row')); await b.button('Birthdays'); await sleep(60); w.check('birthdays in order', (await p.js(`page.app.list.rows.filter((r)=>r.id).length`)) >= 7);
 

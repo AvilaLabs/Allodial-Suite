@@ -22,10 +22,10 @@ Photos.stand = (start = [], { slow = 0, keeps = 30, readonly = false } = {}) => 
     save: (id, blob, name) => { const f = file(id); return put(f, blob, 'edited', name || f.name); },
     remove: async (ids) => { for (const id of ids) file(id).gone = true; tell(); }, bringBack: async (ids) => { for (const id of ids) file(id).gone = false; tell(); }, forget: (id) => { files.delete(id); tell(); },
     versions: (id) => file(id).v.map(({ t, is, size, act, name }) => ({ t, is, size, act, name })),
-    back: (id, is) => { const f = file(id), v = f.v.findLast((x) => x.is === is); if (!v) throw new Error('The version from before isn’t there any more.'); return put(f, v.blob, 'put back', v.name); },
+    back: (id, is) => { const f = file(id), v = f.v.findLast((x) => x.is === is); if (!v) throw new Error('The previous version is no longer available.'); return put(f, v.blob, 'put back', v.name); },
     own: {
       list: (end) => [...files.values()].filter((f) => !f.gone && f.v.length && f.name.endsWith(`.${end}`)).map((f) => ({ id: f.id, name: f.name, size: cur(f).size, n: cur(f).n })),
-      read: async (id) => { if (slow) await wait(); const { blob, n } = cur(file(id)); return { blob, n }; }, write: async (id, bytes) => { await mine(id, new Blob([bytes])); return cur(file(id)).n; }, make: async (name, bytes) => { const x = make(['Previews of Photos'], name, new Blob([bytes])); await x.done; return { id: x.id, n: cur(file(x.id)).n }; }, remove: async (ids) => { for (const id of ids) file(id).gone = true; tell(); },
+      read: async (id) => { if (slow) await wait(); const { blob, n } = cur(file(id)); return { blob, n }; }, write: async (id, bytes) => { await mine(id, new Blob([bytes])); return cur(file(id)).n; }, make: async (name, bytes) => { const x = make(['Photo previews'], name, new Blob([bytes])); await x.done; return { id: x.id, n: cur(file(x.id)).n }; }, remove: async (ids) => { for (const id of ids) file(id).gone = true; tell(); },
     },
   };
   return drive;

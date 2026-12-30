@@ -364,7 +364,7 @@ impl Packets {
 }
 
 fn sense<T>(t: Option<T>) -> Result<T> {
-    t.ok_or_else(|| Fail::Host("gave an answer that makes no sense".into()))
+    t.ok_or_else(|| Fail::Host("gave an invalid response".into()))
 }
 
 /// Hands a sealed block to everybody who waits.

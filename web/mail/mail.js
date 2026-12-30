@@ -30,7 +30,7 @@ Mail.App = class {
     this.cal = h('div', { class: 'almail-cal', hidden: true });
     this.shell = h('div', { class: 'almail-shell' }, this.side, this.mid, this.pane, this.cal);
     this.shade = h('div', { class: 'almail-shade', onclick: () => this.root.classList.remove('side') });
-    root.prepend(this.shell, this.shade, h('button', { type: 'button', class: 'almail-float', 'aria-label': 'Write a mail', onclick: () => this.write() }, pic('write')));
+    root.prepend(this.shell, this.shade, h('button', { type: 'button', class: 'almail-float', 'aria-label': 'New email', onclick: () => this.write() }, pic('write')));
     this.list.addEventListener('click', (e) => this.clicked(e)); this.fingers();
     this.list.addEventListener('focus', () => { if (this.list.matches(':focus-visible') && this.at < 0 && this.items.length) { this.at = 0; this.drawRows(true); } });
     this.offs.push(this.box.on((w) => this.soon(w)));
@@ -89,7 +89,7 @@ Mail.App = class {
     if (document.hidden) setTimeout(go, 200); else requestAnimationFrame(go);
   }
   mine(a) { return this.box.accounts.some((x) => x.mail.toLowerCase() === String(a).toLowerCase()); }
-  nameFor(p) { return !p ? 'Nobody' : this.mine(p[0]) ? 'You' : Mail.ui.nameOf(p); }
+  nameFor(p) { return !p ? 'No one' : this.mine(p[0]) ? 'You' : Mail.ui.nameOf(p); }
   /** Everybody who is in the mails, with how often one wrote to them. */
   get people() {
     const n = this.box.mails.size;
@@ -151,22 +151,22 @@ Mail.App = class {
   }
   stateOf(id) {
     const a = this.sync?.accounts.get(id);
-    if (!a) return { say: this.sync ? 'Not connected' : 'Another window of Mail keeps it in step' };
-    if (a.state === 'login') return { say: a.why || 'The password isn’t right any more.', bad: true, login: true };
-    if (a.state === 'wait') return { say: navigator.onLine === false ? 'Without a connection. What you do is carried out later.' : `${a.why || 'No connection.'} Mail tries again by itself.`, bad: true };
+    if (!a) return { say: this.sync ? 'Not connected' : 'Synced by another Mail window' };
+    if (a.state === 'login') return { say: a.why || 'Your password no longer works.', bad: true, login: true };
+    if (a.state === 'wait') return { say: navigator.onLine === false ? 'Offline. Your changes will sync later.' : `${a.why || 'No connection.'} Mail will try again.`, bad: true };
     if (a.state !== 'on') return { say: 'Connecting' };
     if (a.todo > a.done) return { say: `Getting older mail, ${(a.todo - a.done).toLocaleString('en')} to go`, busy: a.done / a.todo };
-    return { say: a.checked ? `In step since ${Mail.ui.time(a.checked)}` : 'Looking for new mail' };
+    return { say: a.checked ? `In step since ${Mail.ui.time(a.checked)}` : 'Checking for new mail' };
   }
   drawState() {
     if (!this.state) return;
     const l = this.box.accounts.map((a) => [a, this.stateOf(a.id)]), bad = l.find(([, s]) => s.bad), busy = l.find(([, s]) => s.busy !== undefined);
-    const say = this.box.problem ? 'Drive can’t store this at the moment' : bad ? (bad[1].login ? `${bad[0].mail} needs its password` : bad[1].say) : busy ? busy[1].say : l[0]?.[1].say ?? '';
+    const say = this.box.problem ? 'Can’t save to Drive right now' : bad ? (bad[1].login ? `${bad[0].mail} needs its password` : bad[1].say) : busy ? busy[1].say : l[0]?.[1].say ?? '';
     this.state.textContent = say; this.state.classList.toggle('bad', !!(bad || this.box.problem)); this.state.hidden = !say;
   }
   stateMenu() {
     const l = this.box.accounts.flatMap((a) => { const s = this.stateOf(a.id); return [[a.mail, () => (s.login ? Mail.Setup.connect(this, a) : this.sync?.now()), { note: s.say }]]; });
-    this.layer.menu(this.state, [...l, null, ['Look for new mail now', () => this.sync?.now(), { off: !this.sync }], ...(this.box.problem ? [[`Try to store it again`, () => this.box.save(true).catch((e) => this.layer.toast(e.message)), { note: this.box.problem.message }]] : [])], { above: true });
+    this.layer.menu(this.state, [...l, null, ['Check for new mail', () => this.sync?.now(), { off: !this.sync }], ...(this.box.problem ? [[`Try saving again`, () => this.box.save(true).catch((e) => this.layer.toast(e.message)), { note: this.box.problem.message }]] : [])], { above: true });
   }
 
   // ---- the list ---------------------------------------------------------------------------------------------------------------------------------
@@ -185,7 +185,7 @@ Mail.App = class {
     if (had && this.items[this.at]?.id !== had) { const i = this.items.findIndex((x) => x.id === had); this.at = i >= 0 ? i : Math.min(this.at, this.items.length - 1); }
     if (this.picked.size) { const now = new Set(this.items.map((x) => x.id)); for (const id of this.picked) if (!now.has(id)) this.picked.delete(id); }
     this.rows.style.height = `${this.items.length * Mail.App.ROW}px`;
-    const none = !this.items.length, say = !box.ready ? 'Opening your mail' : this.query ? 'Nothing was found.' : this.sync && [...this.sync.accounts.values()].some((a) => a.state === 'connecting' || a.first) ? 'Looking for your mail' : { inbox: 'Nothing new. You have read everything.', trash: 'The bin is empty.', junk: 'No junk.', drafts: 'No drafts.' }[this.view] || 'Nothing is here.';
+    const none = !this.items.length, say = !box.ready ? 'Opening your mail' : this.query ? 'No results.' : this.sync && [...this.sync.accounts.values()].some((a) => a.state === 'connecting' || a.first) ? 'Loading your mail' : { inbox: 'No new mail.', trash: 'Trash is empty.', junk: 'No junk.', drafts: 'No drafts.' }[this.view] || 'Nothing here.';
     this.note.hidden = !none; this.list.hidden = none; this.note.textContent = none && this.box.accounts.length ? say : '';
   }
   /** How high a row is, which mail.css has too. */
@@ -215,14 +215,14 @@ Mail.App = class {
     const make = (cls, from, date, subject, snip, extra = [], face = '') => h('div', { class: `almail-item ${cls}${picked ? ' picked' : ''}${i === this.at ? ' at' : ''}${this.open === x.id ? ' shown' : ''}`, role: 'option', id, 'aria-selected': String(picked || this.open === x.id), 'data-id': x.id },
       h('span', { class: 'almail-tick', 'data-do': 'pick', title: 'Pick' }, picked ? pic('check') : Mail.ui.touch() ? h('b', {}, face) : null), h('span', { class: 'almail-names' }, from), h('time', {}, date), h('span', { class: 'almail-words' }, h('span', { class: 'almail-subject' }, subject), snip ? h('span', { class: 'almail-snip' }, snip) : null), h('span', { class: 'almail-marks' }, extra));
     if (x.d) {
-      const d = x.d, to = [...d.to || [], ...d.cc || [], ...d.bcc || []].map(nameOf).join(', ') || 'To nobody yet', body = String(d.text || d.html || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').slice(0, 160);
-      const say = x.out ? { waiting: d.why ? `${d.why} Mail tries again.` : d.by !== this.box.me ? `It waits for the ${Mail.ui.touch() ? 'device' : 'computer'} where it was written` : `Goes out ${d.when > Date.now() + 60e3 ? `on ${Mail.ui.long(d.when)}` : 'in a moment'}`, going: 'On its way', unsure: d.why, refused: d.why }[d.state] : body;
+      const d = x.d, to = [...d.to || [], ...d.cc || [], ...d.bcc || []].map(nameOf).join(', ') || 'To no one yet', body = String(d.text || d.html || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').slice(0, 160);
+      const say = x.out ? { waiting: d.why ? `${d.why} Mail will try again.` : d.by !== this.box.me ? `It waits for the ${Mail.ui.touch() ? 'device' : 'computer'} where you wrote it` : `Goes out ${d.when > Date.now() + 60e3 ? `on ${Mail.ui.long(d.when)}` : 'in a moment'}`, going: 'Sending', unsure: d.why, refused: d.why }[d.state] : body;
       return make(x.out && ['unsure', 'refused'].includes(d.state) ? 'bad' : 'draft', x.out ? to : [h('em', {}, 'Draft '), to], short(d.t), d.subject || 'No subject', say, [], pic(x.out ? 'clock' : 'drafts'));
     }
     const l = this.mailsOf(x), last = l.at(-1), inbox = l.filter((m) => !this.mine(m.about.f[0]?.[0])), unread = l.some((m) => !m.seen), names = [...new Set((this.view === 'sent' && !this.query ? l.flatMap((m) => m.about.t || []) : (inbox.length ? l : l).map((m) => m.about.f[0])).filter(Boolean).map((p) => this.nameFor(p)))];
     if (!last) return make('', '', '', '', '');
     const newest = inbox.at(-1) || last, star = l.some((m) => m.star), files = l.some((m) => m.about.a), date = l.some((m) => m.about.k), acct = this.box.accounts.length > 1 && !this.acct ? this.box.accounts.find((a) => a.id === last.acct)?.mail : '', tags = [...new Set(l.flatMap((m) => m.boxes))].filter((b) => b.startsWith('l:') && b !== this.view).map((b) => Mail.boxName(b)).slice(0, 2), first = names.length > 3 ? [names[0], '…', ...names.slice(-2)] : names;
-    return make(unread ? 'unread' : '', [first.map((n) => (names.length > 1 ? n.split(/[ @]/)[0] : n)).join(', ') || 'Nobody', l.length > 1 ? h('small', {}, String(l.length)) : null], short(x.last), [this.query ? h('i', {}, `${this.placeName(last)} `) : null, ...tags.map((t) => h('i', {}, t)), l[0].about.s || 'No subject'], newest.about.p, [acct ? h('small', { title: acct }, acct.split('@')[1]) : null, last.answered ? pic('reply') : null, date ? pic('calendar') : null, files ? pic('clip') : null, h('span', { class: `almail-star${star ? ' on' : ''}`, 'data-do': 'star', title: star ? 'Take the star away' : 'Star' }, pic(star ? 'starred' : 'star'))], (/[\p{L}\p{N}]/u.exec(names.find((n) => n !== 'You') || names[0] || '')?.[0] || '?').toUpperCase());
+    return make(unread ? 'unread' : '', [first.map((n) => (names.length > 1 ? n.split(/[ @]/)[0] : n)).join(', ') || 'No one', l.length > 1 ? h('small', {}, String(l.length)) : null], short(x.last), [this.query ? h('i', {}, `${this.placeName(last)} `) : null, ...tags.map((t) => h('i', {}, t)), l[0].about.s || 'No subject'], newest.about.p, [acct ? h('small', { title: acct }, acct.split('@')[1]) : null, last.answered ? pic('reply') : null, date ? pic('calendar') : null, files ? pic('clip') : null, h('span', { class: `almail-star${star ? ' on' : ''}`, 'data-do': 'star', title: star ? 'Remove star' : 'Star' }, pic(star ? 'starred' : 'star'))], (/[\p{L}\p{N}]/u.exec(names.find((n) => n !== 'You') || names[0] || '')?.[0] || '?').toUpperCase());
   }
   placeName(m) { const b = m.boxes.find((x) => x !== 'archive' && !x.startsWith('l:')) ?? m.boxes[0]; return b ? this.title(b, '') : ''; }
   clicked(e) {
@@ -264,8 +264,8 @@ Mail.App = class {
     if (this.done.length > 100) this.done.shift();
     if (said) this.layer.toast(said, 'Undo', () => this.undo(entry));
   }
-  undo(entry = this.done.at(-1)) { if (!entry || !this.done.includes(entry)) return this.layer.toast('There is nothing to undo'); this.done = this.done.filter((x) => x !== entry); entry.back(); this.undone.push(entry); this.layer.toast('Undone'); }
-  redo() { const e = this.undone.pop(); if (!e) return; e.back = e.run(); this.done.push(e); this.layer.toast('Done again'); }
+  undo(entry = this.done.at(-1)) { if (!entry || !this.done.includes(entry)) return this.layer.toast('Nothing to undo'); this.done = this.done.filter((x) => x !== entry); entry.back(); this.undone.push(entry); this.layer.toast('Undone'); }
+  redo() { const e = this.undone.pop(); if (!e) return; e.back = e.run(); this.done.push(e); this.layer.toast('Redone'); }
   do(what, said, list = this.chosen()) {
     if (!list.length) return;
     // In the bin and in junk only what is there is meant, and otherwise the whole conversation.
@@ -275,21 +275,21 @@ Mail.App = class {
     if (open && leaves) { if (next && !this.single) this.show(next.id); else this.shut(); }
     this.redraw();
   }
-  archive(l) { if (['trash', 'junk', 'archive'].includes(this.view) && !this.query) this.do({ to: 'inbox' }, 'moved to the inbox', l); else this.do({ to: 'archive' }, 'archived', l); }
+  archive(l) { if (['trash', 'junk', 'archive'].includes(this.view) && !this.query) this.do({ to: 'inbox' }, 'moved to inbox', l); else this.do({ to: 'archive' }, 'archived', l); }
   remove(l) {
     const some = l ?? this.chosen(), drafts = this.items.filter((x) => x.d && !x.out && (this.picked.size ? this.picked.has(x.id) : x === this.items[this.at] && !this.open));
-    if (drafts.length) { for (const { d } of drafts) this.box.keep('drafts', `d:${d.id}`, null); this.picked.clear(); this.layer.toast(drafts.length === 1 ? 'The draft is gone' : `${drafts.length} drafts are gone`, 'Undo', () => { for (const { d: { id, t, ...d } } of drafts) this.box.keep('drafts', `d:${id}`, d); }); }
+    if (drafts.length) { for (const { d } of drafts) this.box.keep('drafts', `d:${d.id}`, null); this.picked.clear(); this.layer.toast(drafts.length === 1 ? 'Draft discarded' : `${drafts.length} drafts discarded`, 'Undo', () => { for (const { d: { id, t, ...d } } of drafts) this.box.keep('drafts', `d:${id}`, d); }); }
     if (!some.length) return;
-    if (this.view === 'trash' && !this.query) this.layer.ask('Delete for good?', `${some.length === 1 ? 'This conversation is' : `${some.length} conversations are`} deleted at your provider too, and nobody can bring ${some.length === 1 ? 'it' : 'them'} back.`, 'Delete', () => { const m = some.flatMap((x) => this.mailsOf(x)); this.shut(); this.picked.clear(); this.box.act(m, { to: 'gone' }); this.done = []; this.redraw(); });
-    else this.do({ to: 'trash' }, 'moved to the bin', some);
+    if (this.view === 'trash' && !this.query) this.layer.ask('Delete permanently?', `${some.length === 1 ? 'This conversation is' : `${some.length} conversations are`} deleted at your provider too, and no one can bring ${some.length === 1 ? 'it' : 'them'} back.`, 'Delete', () => { const m = some.flatMap((x) => this.mailsOf(x)); this.shut(); this.picked.clear(); this.box.act(m, { to: 'gone' }); this.done = []; this.redraw(); });
+    else this.do({ to: 'trash' }, 'moved to trash', some);
   }
-  junk(l) { if (this.view === 'junk' && !this.query) this.do({ to: 'inbox' }, 'moved to the inbox. It isn’t junk', l); else this.do({ to: 'junk' }, 'moved to junk', l); }
+  junk(l) { if (this.view === 'junk' && !this.query) this.do({ to: 'inbox' }, 'moved to inbox and marked as not junk', l); else this.do({ to: 'junk' }, 'moved to junk', l); }
   unread(l = this.chosen()) { const m = l.flatMap((x) => this.mailsOf(x)), all = m.every((x) => x.seen); this.act(all ? l.map((x) => this.mailsOf(x).at(-1)) : m.filter((x) => !x.seen), { see: +!all }); if (all) this.kept = this.open; this.redraw(); }
   unreadFrom(m) { const l = this.shownMails(), i = l.indexOf(m); this.kept = this.open; this.act(l.slice(i), { see: 0 }, 'Marked as unread'); if (this.single) this.shut(); }
   moveMenu(near) {
     const some = this.chosen(), accts = new Set(some.flatMap((x) => this.mailsOf(x).map((m) => m.acct)));
     if (!some.length) return;
-    if (accts.size > 1) return this.layer.toast('These are in different accounts, so they can’t go into one folder');
+    if (accts.size > 1) return this.layer.toast('You can’t move emails from different accounts to one folder');
     const a = [...accts][0], gmail = this.box.isGmail(a), to = [['inbox', 'Inbox'], ['archive', 'Archive'], ['junk', 'Junk'], ['trash', 'Bin']].filter(([b]) => b !== this.view).map(([b, n]) => [n, () => this.do({ to: b }, `moved to ${n.toLowerCase()}`, some)]);
     const all = [...to, ...this.folders(a).map(({ id, name }) => [name, () => (gmail ? this.do({ add: [Mail.boxName(id)], to: 'archive' }, `moved to ${name}`, some) : this.do({ to: id }, `moved to ${name}`, some))])];
     this.layer.pick(near, 'Move to', (q) => all.filter(([n]) => n.toLowerCase().includes(q.toLowerCase())));
@@ -300,7 +300,7 @@ Mail.App = class {
     const mails = some.flatMap((x) => this.mailsOf(x)), a = mails[0].acct, l = this.folders(a).filter((f) => f.f.label);
     this.layer.pick(near, 'Label', (q) => { const all = l.filter((f) => f.name.toLowerCase().includes(q.toLowerCase())).map(({ id, name }) => { const on = mails.every((m) => m.boxes.includes(id)); return [name, () => this.act(mails.filter((m) => m.acct === a), on ? { del: [name] } : { add: [name] }, on ? `${name} taken away` : `Labelled ${name}`), { on }]; }); return q && !l.some((f) => f.name.toLowerCase() === q.toLowerCase()) ? [...all, [`Make “${q}”`, async () => { await this.changeFolder(a, 'make', q); this.act(mails.filter((m) => m.acct === a), { add: [q] }); }]] : all; });
   }
-  async changeFolder(a, how, name, to) { const s = this.sync?.accounts.get(a); try { if (!s?.up) throw Mail.trouble('There is no connection to your provider at the moment.'); await s.change(how, name, to); } catch (e) { this.layer.toast(e.message); } }
+  async changeFolder(a, how, name, to) { const s = this.sync?.accounts.get(a); try { if (!s?.up) throw Mail.trouble('Can’t connect to your provider right now.'); await s.change(how, name, to); } catch (e) { this.layer.toast(e.message); } }
   newFolder(f = null) {
     const { button } = Mail.ui, list = this.box.accounts, input = h('input', { type: 'text', 'aria-label': 'Name', maxlength: 100 }), who = list.length > 1 && !f ? h('select', { 'aria-label': 'Account' }, list.map((a) => h('option', { value: a.id, selected: a.id === this.acct }, a.mail))) : null;
     input.value = f?.name || '';
@@ -311,7 +311,7 @@ Mail.App = class {
       const under = [...this.box.folders.values()].find((x) => x.a === a && /^INBOX.+/i.test(x.name));
       this.changeFolder(a, f ? 'rename' : 'make', f ? f.f.name : under && !/^INBOX/i.test(n) ? `INBOX${under.between}${n}` : n, f ? n : undefined);
     };
-    const box = this.layer.dialog(f ? 'Rename it' : 'New folder', [h('label', { class: 'almail-ask' }, h('span', {}, 'Name'), input), who ? h('label', { class: 'almail-ask' }, h('span', {}, 'Account'), who) : ''], [button('Cancel', () => box.close()), button(f ? 'Rename' : 'Make it', go, 'solid')]);
+    const box = this.layer.dialog(f ? 'Rename' : 'New folder', [h('label', { class: 'almail-ask' }, h('span', {}, 'Name'), input), who ? h('label', { class: 'almail-ask' }, h('span', {}, 'Account'), who) : ''], [button('Cancel', () => box.close()), button(f ? 'Rename' : 'Make it', go, 'solid')]);
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
     input.focus();
   }
@@ -321,27 +321,27 @@ Mail.App = class {
     const sign = JSON.stringify([n, v, this.query, this.items.length, this.title(), this.elsewhere, this.slim]);
     if (sign === this.barSign) return;
     this.barSign = sign;
-    if (n) this.bar.replaceChildren(round('close', 'Pick none', () => { this.picked.clear(); this.redraw(); }, 'Esc'), h('strong', {}, `${n.toLocaleString('en')} picked`), h('span', { class: 'actions' }, ...(n < this.items.length && !this.slim ? [button('All', () => { for (const x of this.items) this.picked.add(x.id); this.redraw(); })] : []), ...(['drafts', 'outbox'].includes(v) ? [round('trash', 'Throw away', () => this.remove())] : this.tools())));
-    else this.bar.replaceChildren(h('h1', {}, this.title()), h('small', {}, this.items.length ? this.query ? many(this.items.length, this.box.apart ? 'mail' : 'conversation') : this.items.length.toLocaleString('en') : ''), h('span', { class: 'actions' }, this.query && this.elsewhere ? button(`${this.elsewhere.toLocaleString('en')} more in the bin or junk`, () => { this.search.value = `${this.query} in:anywhere`; this.searched(); }) : null, own ? round('more', 'This folder', (e) => this.layer.menu(e.currentTarget, [['Rename', () => this.newFolder(own)], ['Delete', () => this.layer.ask(`Delete ${own.name}?`, own.f.label ? 'The label goes away. The mails that have it stay.' : 'Your provider deletes the folder with all mails in it.', 'Delete', () => { this.changeFolder(own.f.a, 'delete', own.f.name); this.go('inbox'); })]])) : null, v === 'trash' && this.items.length ? button('Empty', () => { this.picked = new Set(this.items.map((x) => x.id)); this.remove(this.items.filter((x) => x.th)); this.picked.clear(); }) : null));
+    if (n) this.bar.replaceChildren(round('close', 'Select none', () => { this.picked.clear(); this.redraw(); }, 'Esc'), h('strong', {}, `${n.toLocaleString('en')} picked`), h('span', { class: 'actions' }, ...(n < this.items.length && !this.slim ? [button('All', () => { for (const x of this.items) this.picked.add(x.id); this.redraw(); })] : []), ...(['drafts', 'outbox'].includes(v) ? [round('trash', 'Discard', () => this.remove())] : this.tools())));
+    else this.bar.replaceChildren(h('h1', {}, this.title()), h('small', {}, this.items.length ? this.query ? many(this.items.length, this.box.apart ? 'mail' : 'conversation') : this.items.length.toLocaleString('en') : ''), h('span', { class: 'actions' }, this.query && this.elsewhere ? button(`${this.elsewhere.toLocaleString('en')} more in trash or junk`, () => { this.search.value = `${this.query} in:anywhere`; this.searched(); }) : null, own ? round('more', 'This folder', (e) => this.layer.menu(e.currentTarget, [['Rename', () => this.newFolder(own)], ['Delete', () => this.layer.ask(`Delete ${own.name}?`, own.f.label ? 'The label will be deleted. The emails stay.' : 'This deletes the folder and every email in it.', 'Delete', () => { this.changeFolder(own.f.a, 'delete', own.f.name); this.go('inbox'); })]])) : null, v === 'trash' && this.items.length ? button('Empty', () => { this.picked = new Set(this.items.map((x) => x.id)); this.remove(this.items.filter((x) => x.th)); this.picked.clear(); }) : null));
     if (focus) this.bar.querySelector(`[aria-label="${CSS.escape(focus)}"]`)?.focus();
   }
   /** On a phone there is room for the few that are used most, and the others are in a menu. */
   get slim() { return Mail.ui.touch() && this.root.matches('.narrow'); }
   rest(near) {
     const v = this.query ? '' : this.view, open = !this.picked.size && this.open, i = open ? this.items.findIndex((x) => x.id === open) : -1;
-    this.layer.menu(near, [this.picked.size > 0 && this.picked.size < this.items.length && ['Pick all', () => { for (const x of this.items) this.picked.add(x.id); this.redraw(); }], v !== 'trash' && [v === 'junk' ? 'This isn’t junk' : 'Junk', () => this.junk()], ['Move', () => this.moveMenu(near)], this.box.accounts.some((a) => this.box.isGmail(a.id)) && ['Labels', () => this.labelMenu(near)], ['Print', () => this.print()],
+    this.layer.menu(near, [this.picked.size > 0 && this.picked.size < this.items.length && ['Select all', () => { for (const x of this.items) this.picked.add(x.id); this.redraw(); }], v !== 'trash' && [v === 'junk' ? 'Not junk' : 'Junk', () => this.junk()], ['Move', () => this.moveMenu(near)], this.box.accounts.some((a) => this.box.isGmail(a.id)) && ['Labels', () => this.labelMenu(near)], ['Print', () => this.print()],
       ...(open ? [null, ['Newer', () => this.step(-1), { off: !this.items[i - 1]?.th }], ['Older', () => this.step(1), { off: !this.items[i + 1]?.th }]] : [])], { focus: false });
   }
   tools() {
     const { round } = Mail.ui, v = this.query ? '' : this.view, back = ['trash', 'junk', 'archive'].includes(v);
-    if (this.slim) return [round(back ? 'inbox' : 'archive', back ? 'Move to the inbox' : 'Archive', () => this.archive()), round('trash', v === 'trash' ? 'Delete for good' : 'Move to the bin', () => this.remove()), round('unread', 'Read or unread', () => { const open = this.open; this.unread(); if (open && !this.picked.size && this.kept) this.shut(); }), round('more', 'More', (e) => this.rest(e.currentTarget))];
-    return [round(back ? 'inbox' : 'archive', back ? 'Move to the inbox' : 'Archive', () => this.archive(), 'e'), round('trash', v === 'trash' ? 'Delete for good' : 'Move to the bin', () => this.remove(), '#'), v === 'trash' ? null : round('junk', v === 'junk' ? 'This isn’t junk' : 'Junk', () => this.junk(), '!'), round('unread', 'Read or unread', () => this.unread(), 'Shift+U'), round('move', 'Move', (e) => this.moveMenu(e.currentTarget), 'v'), this.box.accounts.some((a) => this.box.isGmail(a.id)) ? round('label', 'Labels', (e) => this.labelMenu(e.currentTarget), 'l') : null].filter(Boolean);
+    if (this.slim) return [round(back ? 'inbox' : 'archive', back ? 'Move to inbox' : 'Archive', () => this.archive()), round('trash', v === 'trash' ? 'Delete permanently' : 'Move to trash', () => this.remove()), round('unread', 'Read or unread', () => { const open = this.open; this.unread(); if (open && !this.picked.size && this.kept) this.shut(); }), round('more', 'More', (e) => this.rest(e.currentTarget))];
+    return [round(back ? 'inbox' : 'archive', back ? 'Move to inbox' : 'Archive', () => this.archive(), 'e'), round('trash', v === 'trash' ? 'Delete permanently' : 'Move to trash', () => this.remove(), '#'), v === 'trash' ? null : round('junk', v === 'junk' ? 'Not junk' : 'Junk', () => this.junk(), '!'), round('unread', 'Read or unread', () => this.unread(), 'Shift+U'), round('move', 'Move', (e) => this.moveMenu(e.currentTarget), 'v'), this.box.accounts.some((a) => this.box.isGmail(a.id)) ? round('label', 'Labels', (e) => this.labelMenu(e.currentTarget), 'l') : null].filter(Boolean);
   }
 
   // ---- a conversation ------------------------------------------------------------------------------------------------------------------------------------
 
   shownMails() { const x = this.box.threads.get(this.open) ?? [...this.box.threads.values()].find((t) => t.ids.includes?.(this.open)); return x ? this.box.of(x, this.where) : []; }
-  nothing() { this.pane.replaceChildren(h('div', { class: 'almail-idle' }, this.box.accounts.length ? 'Choose a conversation to read it here.' : '')); }
+  nothing() { this.pane.replaceChildren(h('div', { class: 'almail-idle' }, this.box.accounts.length ? 'Select a conversation to read it.' : '')); }
   shut() { for (const l of this.letters) l.gone(); this.letters = []; this.open = null; this.kept = null; this.root.classList.remove('reading'); clearTimeout(this.seeing); this.nothing(); this.drawRows(); }
   show(id, again = false) {
     if (this.open === id && !again) return;
@@ -382,8 +382,8 @@ Mail.App = class {
   }
   /** Prints what is picked, or what is open, or one mail. It goes into a page of its own, in which nothing can run or load either. */
   async print(mails = this.chosen().flatMap((x) => this.mailsOf(x))) {
-    if (!mails.length) return this.layer.toast('Choose what to print first');
-    if (mails.length > 200) return this.layer.toast('That is more than 200 mails. Pick fewer of them.');
+    if (!mails.length) return this.layer.toast('Select what to print first');
+    if (mails.length > 200) return this.layer.toast('You can print up to 200 emails at a time.');
     try { await Mail.print(this, mails); } catch (e) { this.layer.toast(e.message); }
   }
   step(by) { const i = this.items.findIndex((x) => x.id === this.open), x = this.items[i + by]; if (x?.th) { this.at = i + by; this.show(x.id); this.move(0); } }
@@ -415,7 +415,7 @@ Mail.App = class {
     let c = null;
     try { c = await Mail.contents(this, m); } catch (e) { this.layer.toast(e.message); }
     const files = [], pictures = new Map();
-    // The mail that goes along is the cleaned one. For passing it on its pictures and files come with it.
+    // Quoted email is the cleaned one. For passing it on its pictures and files come with it.
     let html = '';
     for (const s of c?.shown || []) html += s.html.replace(/<details class="q">(<summary[^>]*>•••<\/summary>)?/g, '<div>').replace(/<\/details>/g, '</div>').replace(/<img([^>]*?) data-picture="(\d+)"/g, (_, more, n) => { const id = s.pictures[+n], f = how === 'forward' && c.of(id); if (!f) return `<img${more}`; pictures.set(id, f); return `<img${more} src="cid:${id.replace(/[^\w.@-]/g, '_')}"`; });
     const text = (c?.shown || []).map((s) => s.text.trim()).join('\n\n').slice(0, 200e3);
@@ -445,15 +445,15 @@ Mail.App = class {
     box.keep('drafts', `o:${id}`, { to: [], cc: [], bcc: [], files: [], html: '', ...rest, acct: a.id, by: box.me, state: 'waiting', when: due, made: now, mid: `${Mail.ui.token(16)}@${a.mail.split('@')[1]}` });
     // Another window may be the one that is connected, and it learns of this from the file.
     box.save().catch(() => {});
-    const back = () => { const o = box.all('drafts', 'o:').find((x) => x.id === id); if (!o || o.state !== 'waiting') return this.layer.toast('It has gone out already'); this.takeBack(o, draft); };
+    const back = () => { const o = box.all('drafts', 'o:').find((x) => x.id === id); if (!o || o.state !== 'waiting') return this.layer.toast('It was already sent'); this.takeBack(o, draft); };
     this.layer.toast(when ? `It goes out on ${Mail.ui.long(when)}` : said || 'Sending', 'Undo', back, when ? 7000 : wait * 1000 - 300);
   }
   takeBack(o, id = null) { this.box.keep('drafts', `o:${o.id}`, null); if (!o.draft) return; const n = id ?? Mail.ui.token(8); this.box.keep('drafts', `d:${n}`, o.draft); this.write(n, o.draft); }
   waiting(o) {
     const { button } = Mail.ui, away = o.by !== this.box.me && o.state === 'waiting', bad = ['unsure', 'refused'].includes(o.state);
     const again = () => { box.close(); const { id, t, tries, not, why, ...d } = o; this.box.keep('drafts', `o:${id}`, { ...d, by: this.box.me, state: 'waiting', when: Date.now() }); };
-    const box = this.layer.dialog(o.subject || 'No subject', [h('p', {}, `To ${Mail.everybody(o).join(', ')}`), h('p', {}, o.state === 'unsure' ? `${o.why} Look into Sent at your provider before you send it again.` : o.why || (away ? `It waits for the ${Mail.ui.touch() ? 'device' : 'computer'} where it was written. Mail has to be open there.` : `It goes out on ${Mail.ui.long(o.when)}, if Mail is open on ${Mail.ui.here()} then.`))],
-      [o.draft ? button('Back to the drafts', () => { box.close(); this.takeBack(o); }) : button('Throw it away', () => { box.close(); this.box.keep('drafts', `o:${o.id}`, null); }), button(bad || away ? 'Send from here' : 'Send now', again, 'solid', { disabled: o.state === 'going' })]);
+    const box = this.layer.dialog(o.subject || 'No subject', [h('p', {}, `To ${Mail.everyone(o).join(', ')}`), h('p', {}, o.state === 'unsure' ? `${o.why} Check your provider’s Sent folder before sending it again.` : o.why || (away ? `It waits for the ${Mail.ui.touch() ? 'device' : 'computer'} where you wrote it. Mail has to be open there.` : `Scheduled for ${Mail.ui.long(o.when)}, if Mail is open on ${Mail.ui.here()}.`))],
+      [o.draft ? button('Back to the drafts', () => { box.close(); this.takeBack(o); }) : button('Discard', () => { box.close(); this.box.keep('drafts', `o:${o.id}`, null); }), button(bad || away ? 'Send from here' : 'Send now', again, 'solid', { disabled: o.state === 'going' })]);
   }
 
   disconnect(id) {

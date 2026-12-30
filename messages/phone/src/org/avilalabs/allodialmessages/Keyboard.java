@@ -53,9 +53,10 @@ final class Keyboard extends Page {
         int spread = Offer.spread(on);
         shown = now();
         LinearLayout k = Look.card(c, 18);
-        choice(k, "Allodial", spread == 2 ? "In Messages and in your other apps." : "Only in Messages. Your phone's keyboard then doesn't see what you write here.",
+        choice(k, "Allodial", spread == 2 ? "Used in Messages and your other apps" : "Used only in Messages, so your phone's keyboard "
+            + "doesn't see your messages",
             ours, Board.OURS);
-        choice(k, "The phone's own", "The one you have in other apps. It sees what you write here.", !ours, Board.PHONES);
+        choice(k, "The phone's own", "It can see what you type here", !ours, Board.PHONES);
         String why = on.board.chosen() == Board.AUTO ? on.board.why() : null;
         if (why != null) say(c, why, 12);
         if (!ours) {
@@ -65,39 +66,41 @@ final class Keyboard extends Page {
             phone(c, spread);
             return;
         }
-        TextView t = say(c, "Voice typing and GIFs are only in your phone's own. Hold the comma and slide to the small keyboard to have it once.", 14);
+        TextView t = say(c, "For voice typing or GIFs, hold the comma and slide to the small keyboard. That switches to your phone's "
+            + "keyboard once.", 14);
         t.setTextSize(14);
         t.setTextColor(on.getColor(R.color.dim));
         t.setPadding(Look.dp(on, 4), 0, 0, 0);
 
         Look.heading(c, "What it learns", 26);
         k = Look.card(c, 0);
-        flip(k, "Learn from what you write", "Never where messages disappear, never numbers, and never words that could be a key.", "learn", true);
+        flip(k, "Learn from what you type", "Never saves numbers, words that could be a key, or anything from a chat with disappearing "
+            + "messages", "learn", true);
         learned(k);
 
         Look.heading(c, "Writing", 26);
         k = Look.card(c, 0);
-        turn(k, "Correct words", "correct", 2, new int[] {0, 1, 2}, i -> new String[] {"Never", "Only when it is nearly sure", "Yes"}[i]);
-        flip(k, "Glide over the letters", "Draw a line through the letters of a word.", "glide", true);
-        flip(k, "Offer words", "Three of them over the keys. A space takes the one in the middle.", "strip", true);
-        flip(k, "Capital letters by themselves", null, "caps", true);
-        flip(k, "Two spaces make a period", null, "period", true);
+        turn(k, "Correct words", "correct", 2, new int[] {0, 1, 2}, i -> new String[] {"Never", "Only when it’s confident", "Yes"}[i]);
+        flip(k, "Swipe typing", "Slide your finger across the letters of a word", "glide", true);
+        flip(k, "Offer words", "Space picks the one in the middle", "strip", true);
+        flip(k, "Auto-capitalize", null, "caps", true);
+        flip(k, "Double space for a period", null, "period", true);
 
         Look.heading(c, "Keys", 26);
         k = Look.card(c, 0);
         String[] grounds = Inside.grounds();
         int[] each = new int[grounds.length];
         for (int i = 0; i < each.length; i++) each[i] = i;
-        turn(k, "Color of the ground", "tint", 0, each, i -> grounds[Math.min(i, grounds.length - 1)]);
+        turn(k, "Background color", "tint", 0, each, i -> grounds[Math.min(i, grounds.length - 1)]);
         turn(k, "Height", "height", 100, new int[] {80, 90, 100, 110, 120, 130}, i -> i + " %");
-        turn(k, "Width", "hand", 0, new int[] {0, 1, 2}, i -> new String[] {"Full", "For the left hand", "For the right hand"}[i]);
-        flip(k, "Row of digits", "Over the letters, all the time.", "digits", false);
+        turn(k, "Width", "hand", 0, new int[] {0, 1, 2}, i -> new String[] {"Full", "Left-handed", "Right-handed"}[i]);
+        flip(k, "Number row", "Always show numbers above the letters", "digits", false);
         money(k);
-        flip(k, "Show the key over the finger", null, "preview", true);
-        flip(k, "Small signs on the letters", "What you get when you hold one.", "hints", false);
-        turn(k, "Buzz", "buzz", -1, new int[] {-1, 0, 20, 40, 60, 80, 100}, i -> i < 0 ? "As the phone does" : i == 0 ? "None" : i + " %");
+        flip(k, "Pop-up on key press", null, "preview", true);
+        flip(k, "Show long-press symbols", "In the corner of each key", "hints", false);
+        turn(k, "Buzz", "buzz", -1, new int[] {-1, 0, 20, 40, 60, 80, 100}, i -> i < 0 ? "Same as phone" : i == 0 ? "None" : i + " %");
         flip(k, "Sound", null, "sound", false);
-        turn(k, "Hold a key for", "hold", 300, new int[] {200, 250, 300, 400, 500}, i -> i + " ms");
+        turn(k, "Long-press delay", "hold", 300, new int[] {200, 250, 300, 400, 500}, i -> i + " ms");
 
         phone(c, spread);
     }
@@ -107,13 +110,13 @@ final class Keyboard extends Page {
     private void phone(LinearLayout c, int spread) {
         Look.heading(c, "On this phone", 26);
         LinearLayout k = Look.card(c, 0);
-        View r = Look.line(k, 0, "Your phone types with", Offer.name(on),
+        View r = Look.line(k, 0, "Phone keyboard", Offer.name(on),
             spread == 2 ? Look.small(on, R.drawable.i_check, R.color.accent) : Look.small(on, R.drawable.i_next, R.color.dim),
             spread == 2 ? null : () -> on.push(new Offer(on, Offer.STEPS)));
         r.setSelected(spread == 2);
-        if (spread == 2) Look.line(k, 0, "Use another keyboard", "Android shows the ones you have, such as the one your phone came with. This one stays on the list.",
+        if (spread == 2) Look.line(k, 0, "Use another keyboard", "Choose from the keyboards on your phone",
             Look.small(on, R.drawable.i_next, R.color.dim), () -> on.board.pick());
-        if (spread > 0) Look.line(k, 0, "Switch it off for other apps", "Inside Messages it stays.", Look.small(on, R.drawable.i_next, R.color.dim), () -> {
+        if (spread > 0) Look.line(k, 0, "Turn off for other apps", "You'll still have it in Messages", Look.small(on, R.drawable.i_next, R.color.dim), () -> {
             off = true;
             Offer.androids(on);
         });
@@ -124,11 +127,11 @@ final class Keyboard extends Page {
         String[] all = Inside.money();
         int[] each = new int[all.length];
         for (int i = 0; i < each.length; i++) each[i] = i;
-        turn(k, "Money sign", "money", 0, each, i -> i == 0 ? all[0] + ". Two dollar signs in a row become it too." : all[i]);
+        turn(k, "Currency symbol", "money", 0, each, i -> i == 0 ? all[0] + ". Typing $$ also gives you ₿." : all[i]);
     }
 
     private void learned(LinearLayout k) {
-        Look.line(k, 0, "What it has learned", "It stays on this phone, sealed. Look at it, or delete it.", Look.small(on, R.drawable.i_next, R.color.dim),
+        Look.line(k, 0, "Learned words", "Stored encrypted on this phone", Look.small(on, R.drawable.i_next, R.color.dim),
             () -> on.push(new Learned(on)));
     }
 
@@ -173,11 +176,11 @@ final class Keyboard extends Page {
             // Opened before the file was read, it would say that there is nothing.
             if (b.busy()) all.postDelayed(() -> { if (all.isAttachedToWindow()) fill(); }, 150);
             all.removeAllViews();
-            LinearLayout c = plain("What it has learned");
+            LinearLayout c = plain("Learned words");
             all.addView(Look.scroll(c));
-            say(c, "All of this is in one sealed file in the storage of Messages. Only this phone's key store can work out the key to it.", 12);
+            say(c, "This is stored in an encrypted file on this phone.", 12);
             if (!b.fine()) {
-                TextView t = say(c, "The file can't be used, so nothing is learned now. If you delete it, it begins anew.", 10);
+                TextView t = say(c, "The file can't be opened, so the keyboard has stopped learning. Delete it to start over.", 10);
                 t.setTextColor(on.getColor(R.color.red));
             }
             int touches = 0, pairs = 0, used = 0;
@@ -187,24 +190,24 @@ final class Keyboard extends Page {
                 if (l.startsWith("used ")) used++;
             }
             LinearLayout k = Look.card(c, 18);
-            Look.line(k, 0, "Where your fingers land", touches == 0 ? "Nothing yet" : "From " + touches + " touches", null, null);
-            Look.line(k, 0, "Words you use", used + " of them, and " + pairs + " pairs of words that follow each other", null, null);
+            Look.line(k, 0, "Where you tap", touches == 0 ? "Nothing yet" : "From " + touches + " touches", null, null);
+            Look.line(k, 0, "Words you use", used + " of them, and " + pairs + " word pairs", null, null);
             String[] own = b.words();
-            Look.heading(c, own.length == 0 ? "Words of your own" : "Words of your own, press one to forget it", 26);
+            Look.heading(c, own.length == 0 ? "Your words" : "Your words. Tap one to remove it", 26);
             k = Look.card(c, 0);
-            if (own.length == 0) Look.line(k, 0, "None yet", "A name or another word that the keyboard doesn't know is kept once you used it twice.", null, null);
+            if (own.length == 0) Look.line(k, 0, "None yet", "New words are saved after you use them twice.", null, null);
             for (String l : own) {
                 String[] t = l.split("\t");
                 boolean kept = t[0].startsWith("+");
                 int n = Math.round(Float.parseFloat(t[0].substring(kept ? 1 : 0)));
-                Look.line(k, 0, t[1], (n == 1 ? "Once" : n + " times") + (kept ? ", and you wanted it like this" : ""), null, () -> {
+                Look.line(k, 0, t[1], (n == 1 ? "Once" : n + " times") + (kept ? ", kept as typed" : ""), null, () -> {
                     b.forget(t[1]);
                     fill();
                 });
             }
-            Look.add(c, Look.pill(on, Look.SOFT, "Delete all of it", () -> {
-                Sheet s = new Sheet(on, "Delete what it has learned?");
-                Look.add(s.in, Look.text(on, "The keyboard begins anew, as on the first day. This can't be undone.", 15, R.color.mid), 8);
+            Look.add(c, Look.pill(on, Look.SOFT, "Delete all", () -> {
+                Sheet s = new Sheet(on, "Delete learned words?");
+                Look.add(s.in, Look.text(on, "The keyboard starts over from scratch. This can't be undone.", 15, R.color.mid), 8);
                 Look.add(s.in, Look.pill(on, Look.FULL, "Delete", () -> {
                     s.close();
                     b.delete();

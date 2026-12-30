@@ -27,7 +27,7 @@ class Editor {
     this.work = new OffscreenCanvas(Math.max(1, Math.round(b.width * k)), Math.max(1, Math.round(b.height * k))); const x = this.work.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(b, 0, 0, this.work.width, this.work.height); b.close();
     this.pixels = x.getImageData(0, 0, this.work.width, this.work.height); this.toned = new OffscreenCanvas(this.work.width, this.work.height); this.tonedFor = null;
     if (viewer.editor !== this) return;
-    this.canvas = h('canvas', { class: 'alp-paint', 'aria-label': 'The picture with your changes', role: 'img' }); this.frame = this.makeFrame(); this.board = h('div', { class: 'alp-board' }, this.canvas, this.frame);
+    this.canvas = h('canvas', { class: 'alp-paint', 'aria-label': 'Edited photo', role: 'img' }); this.frame = this.makeFrame(); this.board = h('div', { class: 'alp-board' }, this.canvas, this.frame);
     viewer.stage.replaceChildren(this.board); viewer.el.classList.add('editing');
     this.undoing = round('undo', 'Undo (Ctrl+Z)', () => this.step(this.past, this.next)); this.redoing = round('redo', 'Redo (Ctrl+Shift+Z)', () => this.step(this.next, this.past));
     this.saving = button('Save', () => this.save(), 'solid'); this.bar = h('div', { class: 'alp-viewbar alp-editbar' }, round('close', 'Leave without saving', () => this.leave()), h('div', { class: 'alp-title' }, h('strong', {}, 'Edit')), h('div', { class: 'actions' }, this.compare(), this.undoing, this.redoing, this.saving, round('more', 'More ways to save', (e) => menu(e.currentTarget, [['Save as a copy', () => this.save(true), { off: E.isPlain(this.e) }]], { right: true }))));
@@ -82,7 +82,7 @@ class Editor {
 
   makeFrame() {
     const NAMES = { nw: 'Top left corner', ne: 'Top right corner', sw: 'Bottom left corner', se: 'Bottom right corner', n: 'Top edge', s: 'Bottom edge', w: 'Left edge', e: 'Right edge' };
-    const box = h('div', { class: 'alp-frame', tabindex: '0', role: 'group', 'aria-label': 'What stays of the picture. The arrow keys move it' }, h('i'), h('i'), h('i'), h('i'), Object.entries(NAMES).map(([k, n]) => h('button', { type: 'button', class: `alp-grip ${k}`, 'data-grip': k, 'aria-label': n })));
+    const box = h('div', { class: 'alp-frame', tabindex: '0', role: 'group', 'aria-label': 'Crop area. Move it with the arrow keys' }, h('i'), h('i'), h('i'), h('i'), Object.entries(NAMES).map(([k, n]) => h('button', { type: 'button', class: `alp-grip ${k}`, 'data-grip': k, 'aria-label': n })));
     let from = null;
     box.addEventListener('pointerdown', (e) => { if (e.button) return; e.preventDefault(); this.keep(); from = { x: e.clientX, y: e.clientY, grip: e.target.dataset.grip || 'move', f: E.frame(this.e, this.work.width, this.work.height) }; box.setPointerCapture(e.pointerId); (e.target.dataset.grip ? e.target : box).focus({ preventScroll: true }); box.classList.add('held'); });
     box.addEventListener('pointermove', (e) => { if (from) this.pull(from.f, from.grip, (e.clientX - from.x) / this.k, (e.clientY - from.y) / this.k); });
@@ -128,17 +128,17 @@ class Editor {
     return h('label', { class: 'alp-slide' }, h('span', {}, name), h('output', {}), i);
   }
   build() {
-    const tabs = [['crop', 'Cut', 'crop'], ['light', 'Light', 'light'], ['looks', 'Looks', 'looks']], go = (t) => { this.tab = t; this.build(); this.draw(); this.tools.querySelector('[aria-selected=true]').focus({ preventScroll: true }); };
+    const tabs = [['crop', 'Cut', 'crop'], ['light', 'Light', 'light'], ['looks', 'Filters', 'looks']], go = (t) => { this.tab = t; this.build(); this.draw(); this.tools.querySelector('[aria-selected=true]').focus({ preventScroll: true }); };
     const head = h('div', { class: 'alp-tabs', role: 'tablist' }, tabs.map(([id, name, i]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(id === this.tab), tabindex: id === this.tab ? '0' : '-1', onclick: () => go(id) }, mark(i), name)));
     head.addEventListener('keydown', (e) => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); go(tabs[(tabs.findIndex((t) => t[0] === this.tab) + d + 3) % 3][0]); } });
     const body = h('div', { class: 'alp-tool', role: 'tabpanel' });
     if (this.tab === 'crop') {
       const r = h('select', { class: 'alp-in', 'aria-label': 'Shape' }, E.RATIOS.map(([v, n]) => h('option', { value: v, selected: v === this.ratio }, n))); r.addEventListener('change', () => { this.shape(r.value); this.build(); });
-      body.append(h('div', { class: 'alp-row' }, button('Turn left', () => this.set(E.turnRight(E.turnRight(E.turnRight(this.e)))), 'quiet edge'), button('Turn right', () => this.set(E.turnRight(this.e)), 'quiet edge'), button('Mirror', () => this.set(E.mirror(this.e)), 'quiet edge')), this.slider('angle', 'Straighten', 45, 0.1), h('div', { class: 'alp-row' }, h('span', { class: 'alp-grow' }, 'Shape'), r, this.ratio.includes(':') && button(this.tall ? 'Wide' : 'Tall', () => { this.tall = !this.tall; this.shape(this.ratio); this.build(); }, 'quiet edge')), h('div', { class: 'alp-row alp-dim' }, h('span', { class: 'alp-grow' }, 'Size'), h('span', { class: 'alp-size' })));
+      body.append(h('div', { class: 'alp-row' }, button('Rotate left', () => this.set(E.turnRight(E.turnRight(E.turnRight(this.e)))), 'quiet edge'), button('Rotate right', () => this.set(E.turnRight(this.e)), 'quiet edge'), button('Mirror', () => this.set(E.mirror(this.e)), 'quiet edge')), this.slider('angle', 'Straighten', 45, 0.1), h('div', { class: 'alp-row' }, h('span', { class: 'alp-grow' }, 'Shape'), r, this.ratio.includes(':') && button(this.tall ? 'Wide' : 'Tall', () => { this.tall = !this.tall; this.shape(this.ratio); this.build(); }, 'quiet edge')), h('div', { class: 'alp-row alp-dim' }, h('span', { class: 'alp-grow' }, 'Size'), h('span', { class: 'alp-size' })));
     } else if (this.tab === 'light') body.append(...E.SLIDERS.map(([k, n]) => this.slider(k, n, 100)));
-    else body.append(h('div', { class: 'alp-looks' }, E.LOOKS.map(([id, name]) => { const c = h('canvas', { width: '132', height: '96' }), x = c.getContext('2d', { willReadFrequently: true }), k = Math.max(132 / this.work.width, 96 / this.work.height); x.drawImage(this.work, (132 - this.work.width * k) / 2, (96 - this.work.height * k) / 2, this.work.width * k, this.work.height * k); const d = x.getImageData(0, 0, 132, 96); E.tint(d.data, E.look(E.PLAIN, id)); x.putImageData(d, 0, 0); return h('button', { type: 'button', 'data-look': id, onclick: () => this.set(E.look(this.e, id)) }, c, h('span', {}, name)); })), h('p', { class: 'alp-dim' }, 'A look moves the sliders under Light, and you can move them further there.'));
+    else body.append(h('div', { class: 'alp-looks' }, E.LOOKS.map(([id, name]) => { const c = h('canvas', { width: '132', height: '96' }), x = c.getContext('2d', { willReadFrequently: true }), k = Math.max(132 / this.work.width, 96 / this.work.height); x.drawImage(this.work, (132 - this.work.width * k) / 2, (96 - this.work.height * k) / 2, this.work.width * k, this.work.height * k); const d = x.getImageData(0, 0, 132, 96); E.tint(d.data, E.look(E.PLAIN, id)); x.putImageData(d, 0, 0); return h('button', { type: 'button', 'data-look': id, onclick: () => this.set(E.look(this.e, id)) }, c, h('span', {}, name)); })), h('p', { class: 'alp-dim' }, 'Filters change the sliders under Light. You can fine-tune them there.'));
     const low = h('div', { class: 'alp-lower' });
-    if (this.it.fact?.lat !== null && this.it.fact?.lat !== undefined) { const c = h('input', { type: 'checkbox' }); c.checked = !this.place; c.addEventListener('change', () => { this.place = !c.checked; this.sync(); }); low.append(h('label', { class: 'alp-tickbox' }, c, 'Leave out the place')); }
+    if (this.it.fact?.lat !== null && this.it.fact?.lat !== undefined) { const c = h('input', { type: 'checkbox' }); c.checked = !this.place; c.addEventListener('change', () => { this.place = !c.checked; this.sync(); }); low.append(h('label', { class: 'alp-tickbox' }, c, 'Remove location')); }
     low.append(h('p', { class: 'alp-dim' }, `The original stays in Drive as an older version. ${this.app.staysFor()}`), button('Start over', () => { this.ratio = ''; this.set({ ...E.PLAIN }); this.build(); }, 'quiet'));
     this.tools.replaceChildren(head, body, low); this.sync();
   }
@@ -159,7 +159,7 @@ class Editor {
   /** Asks first if something would be lost. */
   leave(then = () => {}) {
     if (this.busy) return; if (!this.dirty) { this.stop(); then(); return; }
-    const box = dialog('Leave without saving?', h('p', {}, 'What you changed on this picture isn’t saved.'), [button('Stay', () => box.close()), button('Leave', () => { box.close(); this.stop(); then(); }, 'solid')]);
+    const box = dialog('Leave without saving?', h('p', {}, 'Your edits aren’t saved.'), [button('Stay', () => box.close()), button('Leave', () => { box.close(); this.stop(); then(); }, 'solid')]);
   }
   stop() {
     if (this.over) return; this.over = true; const v = this.viewer; v.editor = null; this.sees?.disconnect(); cancelAnimationFrame(this.waits);

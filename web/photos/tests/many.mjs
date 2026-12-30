@@ -7,7 +7,7 @@ live('many', 8065, async (w) => {
     const list=Photos.madeUp(${MANY},3),small=[],blob=await (await list[0].blob()),bytes=[];let size=0;list.forEach((x)=>{x.blob=blob});
     for(let i=0;i<60;i++){const img=new Image();img.src=photo(i*7);await img.decode();const c=new OffscreenCanvas(144,96);c.getContext('2d').drawImage(img,0,0,144,96);small.push(new Uint8Array(await (await c.convertToBlob({type:'image/webp',quality:.7})).arrayBuffer()))}
     const doc=Photos.facts.make(),packs=[];list.forEach((x,i)=>{const key='key'+String(Math.floor(i/600)).padStart(9,'0');if(i%600===0){packs.push({key,pics:new Map()});doc.packs.set(key,'pack'+key)}packs.at(-1).pics.set(x.id,{is:x.is,data:small[i%60]});const tall=(i%60*7)%5===3;doc.facts.set(x.id,Photos.fact({id:x.id,is:x.is,t:x.time/1000,how:1,w:tall?1000:1500,h:tall?1500:1000,camera:'Pixel 8',lat:38.7+i%9,lon:-9.1+i%50,pack:key}))});
-    const own=(id,name,b)=>{size+=b.length;list.push({id,path:['Previews of Photos'],name,blob:new Blob([b])})};own('index','Pictures.alfacts',Photos.facts.write(doc));for(const k of packs)own('pack'+k.key,'Pictures '+k.key+'.alpreview',Photos.small.write(k));
+    const own=(id,name,b)=>{size+=b.length;list.push({id,path:['Photo previews'],name,blob:new Blob([b])})};own('index','Pictures.alfacts',Photos.facts.write(doc));for(const k of packs)own('pack'+k.key,'Pictures '+k.key+'.alpreview',Photos.small.write(k));
     globalThis.mk={list,slow:0};return [packs.length,size]})()`);
   w.say(`${had[0]} files with small pictures and the index, ${(had[1] / 1e6).toFixed(1)} MB in all`);
   await p.js('(()=>{const s=Photos.stand(mk.list,{slow:20});mk.drive=s})()'); await sleep(500);

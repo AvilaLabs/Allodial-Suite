@@ -22,13 +22,13 @@ for (const version of [3, 4]) { const y = await one(V.card(x.person, x.labels, {
 // Google 3.0 and Apple's groups, which are cards of their own
 let r = await V.read(bytes(L('BEGIN:VCARD', 'VERSION:3.0', 'FN:Bo Lind', 'N:Lind;Bo;;;', 'TEL;TYPE=CELL:070 123', 'item1.TEL:9', 'item1.X-ABLabel:Garage', 'BDAY:--0230', 'PHOTO:https://lh3.example.com/x', 'CATEGORIES:myContacts,starred,Band', 'UID:aa-1', 'END:VCARD', 'BEGIN:VCARD', 'VERSION:3.0', 'N:Choir;;;;', 'FN:Choir', 'X-ADDRESSBOOKSERVER-KIND:group', 'X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:AA-1', 'UID:g', 'END:VCARD')));
 t.same('Google', [r.people.length, short(r.people[0].person), r.people[0].labels], [1, { name: { first: 'Bo', last: 'Lind' }, tel: [['mobile', '070 123'], ['Garage', '9']], date: [['birthday', '--0230']], star: 1 }, ['Band', 'Choir']]);
-t.check('a picture on the net is kept as a link and told', r.people[0].person.vcard.includes('PHOTO:https://lh3.example.com/x') && /only a link/.test(r.problems.join()), r);
+t.check('a picture on the net is kept as a link and told', r.people[0].person.vcard.includes('PHOTO:https://lh3.example.com/x') && /only a web link/.test(r.problems.join()), r);
 
 // Outlook 2.1 with another way to write letters, and a 3.0 card that doesn't say which
 const latin = Buffer.from(L('BEGIN:VCARD', 'VERSION:2.1', 'N;LANGUAGE=de;CHARSET=Windows-1252:Größe;Zoë', 'FN;CHARSET=Windows-1252:Zoë Größe', 'ORG:Käse AG', 'TITLE:Chefin', 'TEL;WORK;VOICE:0761 1', 'ADR;WORK;PREF:;;Weg 1;Ort;;79100;Deutschland', 'LABEL;WORK;PREF;ENCODING=QUOTED-PRINTABLE:Weg 1=0D=0A=', '79100 Ort=0D=0A=', 'Deutschland', 'X-MS-OL-DEFAULT-POSTAL-ADDRESS:2', 'EMAIL;PREF;INTERNET:zoe@example.org', 'REV:20240101T000000Z', 'END:VCARD', 'BEGIN:VCARD', 'VERSION:3.0', 'FN:José', 'END:VCARD'), 'latin1');
 r = await V.read(new Uint8Array(latin));
 t.same('Outlook 2.1', [short(r.people[0].person), r.people[0].person.vcard], [{ name: { first: 'Zoë', last: 'Größe' }, tel: [['work', '0761 1']], mail: ['zoe@example.org'], addr: [['work', { street: 'Weg 1', city: 'Ort', code: '79100', country: 'Deutschland' }]], work: [{ company: 'Käse AG', title: 'Chefin' }] }, ['X-MS-OL-DEFAULT-POSTAL-ADDRESS:2']]);
-t.same('letters that nobody explained', r.people[1].person.name, { first: 'José' });
+t.same('letters that no one explained', r.people[1].person.name, { first: 'José' });
 t.same('Japanese in Shift_JIS', (await one(new Uint8Array([...bytes('BEGIN:VCARD\nVERSION:2.1\nN;CHARSET=SHIFT_JIS:'), 0x8e, 0x52, 0x93, 0x63, 0x3b, 0x91, 0xbe, 0x98, 0x59, ...bytes('\nEND:VCARD\n')]))).person.name, { first: '太郎', last: '山田' });
 t.same('two bytes for each letter', (await one(new Uint8Array([0xff, 0xfe, ...Buffer.from(L('BEGIN:VCARD', 'VERSION:3.0', 'N:Žák;Jiří;;;', 'FN:Jiří Žák', 'END:VCARD'), 'utf16le')]))).person.name, { first: 'Jiří', last: 'Žák' });
 

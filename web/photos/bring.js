@@ -21,7 +21,7 @@ async function dropped(data) {
 const chosen = (files) => [...files].map((file) => ({ path: file.webkitRelativePath || file.name, file }));
 
 class Bring {
-  constructor(app) { Object.assign(this, { app, lib: app.lib, drive: app.drive, total: 0, done: 0, stopped: false, said: 'Looking at the files', out: { came: [], had: 0, bin: 0, others: 0, bad: [], undated: 0, alone: 0, albums: new Map(), zips: 0 } }); }
+  constructor(app) { Object.assign(this, { app, lib: app.lib, drive: app.drive, total: 0, done: 0, stopped: false, said: 'Checking files', out: { came: [], had: 0, bin: 0, others: 0, bad: [], undated: 0, alone: 0, albums: new Map(), zips: 0 } }); }
   tell(s) { if (s !== undefined) this.said = s; this.app.status(); }
   stop() { this.stopped = true; this.tell('Stopping'); }
 
@@ -58,7 +58,7 @@ class Bring {
     const { out } = this;
     if (about?.gone) { out.bin++; return; }
     const blob = await p.get();
-    if (!blob.size) throw new Error('It is empty.');
+    if (!blob.size) throw new Error('This is empty.');
     const is = (await P.unzip.hash(blob))?.slice(0, 16) || '';
     // The same picture can come twice at the same moment, so who is first says so before anything is waited for.
     const id0 = is ? await this.have.get(is) : null;
@@ -98,13 +98,13 @@ class Bring {
 /** What came in and what didn't, in plain words. */
 function report(app, b) {
   const { out } = b, n = out.came.length, says = [], left = b.total - b.done;
-  says.push(h('p', { class: 'alp-lead' }, n ? `${count(n, 'picture or video', 'pictures and videos')} came in.` : 'Nothing new came in.'));
+  says.push(h('p', { class: 'alp-lead' }, n ? `${count(n, 'picture or video', 'pictures and videos')} came in.` : 'Nothing new to import.'));
   const line = (s) => says.push(h('li', {}, s)), many = (k, one, more) => k && line(`${k.toLocaleString('en')} ${k === 1 ? one : more}`);
-  many(out.had, 'was in Drive already, so it didn’t come again.', 'were in Drive already, so they didn’t come again.');
-  many(out.undated, 'has no date of its own. It stands where the date of its file is.', 'have no date of their own. They stand where the date of their file is.');
-  many(out.bin, 'was in the bin at Google and was left out.', 'were in the bin at Google and were left out.');
-  many(out.others, 'other file isn’t a picture or a video and was left out.', 'other files aren’t pictures or videos and were left out.');
-  many(out.alone, 'description from Google has no picture here. It may be in another part, so bring in all parts together.', 'descriptions from Google have no picture here. They may be in another part, so bring in all parts together.');
+  many(out.had, 'was already in Drive and was skipped.', 'were already in Drive and were skipped.');
+  many(out.undated, 'has no date, so the file’s date is used.', 'have no date, so the files’ dates are used.');
+  many(out.bin, 'was in Google’s trash and was skipped.', 'were in Google’s trash and were skipped.');
+  many(out.others, 'other file isn’t a photo or video and was skipped.', 'other files aren’t photos or videos and were skipped.');
+  many(out.alone, 'description from Google has no matching photo. Import all parts of the export together.', 'descriptions from Google have no matching photos. Import all parts of the export together.');
   if (out.albums.size) line(`Albums: ${[...out.albums].slice(0, 12).map(([a, k]) => `${a || 'Album'} (${k})`).join(', ')}${out.albums.size > 12 ? ` and ${out.albums.size - 12} more` : ''}`);
   if (left > 0) line(`${count(left, 'file')} didn’t come, as you stopped it.`);
   const bad = out.bad.length > 0 && h('details', { open: out.bad.length < 6 }, h('summary', {}, `${count(out.bad.length, 'file')} couldn’t be brought in`), h('ul', { class: 'alp-bad' }, out.bad.slice(0, 200).map(([name, why]) => h('li', {}, h('strong', {}, name), ` ${why}`)), out.bad.length > 200 && h('li', {}, `and ${out.bad.length - 200} more`)));

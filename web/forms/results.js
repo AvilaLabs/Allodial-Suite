@@ -41,15 +41,15 @@ class Results {
   draw(fresh) {
     const { doc, app } = this, answers = sums.inTime(doc), n = answers.length, k = document.activeElement?.dataset?.k, had = this.el.contains(document.activeElement), closed = !!doc.form.closed;
     const head = h('header', {}, h('h2', {}, n ? plural(n, 'answer') : 'No answers yet'), h('div', { class: 'actions' },
-      !app.readonly && toggle('Taking answers', !closed, (v) => { app.apply(E.setForm(this.doc, { closed: !v }), {}); app.say(v ? 'The form takes answers' : 'The form doesn’t take answers any more'); }, { 'data-k': 'taking' }),
-      !app.readonly && n > 0 && button('Take in files', () => app.askAnswers(), 'quiet edge', { 'data-k': 'take' }), n > 0 && tool('out', 'Save the answers as a table', (e) => menu(e.currentTarget, [globalThis.Sheets?.readCsv && ['For Sheets', () => app.giveTable('alsheet'), { keys: '.alsheet', icon: 'table' }], ['For any spreadsheet', () => app.giveTable('csv'), { keys: '.csv', icon: 'page' }]], { right: true }), { 'aria-haspopup': 'menu', 'data-k': 'give' }),
+      !app.readonly && toggle('Accepting answers', !closed, (v) => { app.apply(E.setForm(this.doc, { closed: !v }), {}); app.say(v ? 'The form is open' : 'The form is closed'); }, { 'data-k': 'taking' }),
+      !app.readonly && n > 0 && button('Import files', () => app.askAnswers(), 'quiet edge', { 'data-k': 'take' }), n > 0 && tool('out', 'Save the answers as a table', (e) => menu(e.currentTarget, [globalThis.Sheets?.readCsv && ['For Sheets', () => app.giveTable('alsheet'), { keys: '.alsheet', icon: 'table' }], ['For any spreadsheet', () => app.giveTable('csv'), { keys: '.csv', icon: 'page' }]], { right: true }), { 'aria-haspopup': 'menu', 'data-k': 'give' }),
       !app.readonly && n > 0 && tool('more', 'More', (e) => menu(e.currentTarget, [['Delete all answers', () => this.removeAll(), { icon: 'drop' }]], { right: true }), { 'aria-haspopup': 'menu', 'data-k': 'more' })));
     const parts = [head];
-    if (closed) parts.push(h('p', { class: 'alf-hint' }, 'Nobody can fill it in on this computer now. Pages that you have sent out don’t know about this. When a file with answers comes back from one, you are asked first.'));
+    if (closed) parts.push(h('p', { class: 'alf-hint' }, 'It can’t be filled in on this computer. Pages you’ve already sent still work, and you’ll be asked before their answers are added.'));
     if (!n) parts.push(this.none()); else {
       const odd = answers.filter(([, a]) => a.left);
       parts.push(chips('How the answers are shown', [['sum', 'Together'], ['one', 'One by one'], ['table', 'Table']], this.view, (v) => this.go(v)));
-      if (odd.length && this.view === 'sum') parts.push(h('p', { class: 'alf-hint' }, `In ${plural(odd.length, 'answer')} there is something that has no place in the form as it is now. `, button('Look at the first', () => this.go('one', odd[0][0]), 'alf-link')));
+      if (odd.length && this.view === 'sum') parts.push(h('p', { class: 'alf-hint' }, `In ${plural(odd.length, 'answer')} some parts don’t match the current form. `, button('View the first', () => this.go('one', odd[0][0]), 'alf-link')));
       parts.push(this[`on_${this.view}`](answers));
     }
     this.el.replaceChildren(...parts);
@@ -59,7 +59,7 @@ class Results {
   none() {
     const { app } = this;
     if (app.readonly) return h('p', { class: 'alf-hint' }, 'This version of the form had none.');
-    return h('div', { class: 'alf-ways' }, [['screen', `Fill it in on this ${touch() ? 'device' : 'computer'}`, 'One person after another, on the whole screen.', () => app.fillHere()], ['page', 'Save it as a page to send', 'Somebody opens it in a browser on a computer, and it gives them a small file with their answers.', () => app.givePage()], ['take', 'Take in files that came back', touch() ? 'The files that people sent back to you.' : 'You can also drop them anywhere on this form.', () => app.askAnswers()]].map(([i, t, s, act]) => h('button', { type: 'button', onclick: act }, mark(i), h('span', {}, h('strong', {}, t), h('span', {}, s)))));
+    return h('div', { class: 'alf-ways' }, [['screen', `Fill it in on this ${touch() ? 'device' : 'computer'}`, 'Full screen, one person after another.', () => app.fillHere()], ['page', 'Save as a page to send', 'People open it in a browser on a computer and get a small file with their answers.', () => app.givePage()], ['take', 'Import answers', touch() ? 'Files that people sent back to you.' : 'You can also drop them anywhere on this form.', () => app.askAnswers()]].map(([i, t, s, act]) => h('button', { type: 'button', onclick: act }, mark(i), h('span', {}, h('strong', {}, t), h('span', {}, s)))));
   }
 
   // ---- together ---------------------------------------------------------------------------------------------------------------------------
@@ -68,10 +68,10 @@ class Results {
     const { doc } = this, box = h('div', { class: 'alf-sums' }), all = sums.questions(doc), pts = sums.points(doc, answers); let out = false;
     if (pts) box.append(h('section', {}, h('h3', {}, 'Points'), h('p', { class: 'alf-hint' }, pts.same ? `Out of ${pts.of}` : `Out of ${pts.of} at most, depending on the way through the form`), this.numbers(pts), this.columns(pts.bars, 'points', answers.length)));
     for (const [id, o] of all) {
-      if (o.gone && !out) { out = true; box.append(h('h3', { class: 'alf-out' }, 'Taken out of the form')); }
+      if (o.gone && !out) { out = true; box.append(h('h3', { class: 'alf-out' }, 'Deleted from the form')); }
       const s = sums.sum(doc, id, answers);
-      box.append(h('section', { 'data-id': id }, h('h3', {}, s.title), h('p', { class: 'alf-hint' }, s.n === s.of ? `Everybody answered` : `${s.n} of ${s.of} answered`, s.family === 'choice' && s.several ? '. People could choose several' : '', s.right !== undefined && s.n ? `. ${s.right} right, ${share(s.right, s.n)}` : '', s.odd ? `. ${plural(s.odd, 'older answer')} ${s.odd === 1 ? 'doesn’t' : 'don’t'} fit this kind of question` : ''),
-        s.n > 0 && this.shape(s), o.gone && !this.app.readonly && button('Put it back into the form', () => { this.app.apply(E.bringBack(this.doc, id), {}); toast('It is a part of the form again', 'Undo', () => this.app.undo()); }, 'quiet edge alf-back', { 'data-k': `${id}:back` })));
+      box.append(h('section', { 'data-id': id }, h('h3', {}, s.title), h('p', { class: 'alf-hint' }, s.n === s.of ? `Everyone answered` : `${s.n} of ${s.of} answered`, s.family === 'choice' && s.several ? '. People could choose several' : '', s.right !== undefined && s.n ? `. ${s.right} right, ${share(s.right, s.n)}` : '', s.odd ? `. ${plural(s.odd, 'older answer')} ${s.odd === 1 ? 'doesn’t' : 'don’t'} fit this kind of question` : ''),
+        s.n > 0 && this.shape(s), o.gone && !this.app.readonly && button('Restore to the form', () => { this.app.apply(E.bringBack(this.doc, id), {}); toast('Restored', 'Undo', () => this.app.undo()); }, 'quiet edge alf-back', { 'data-k': `${id}:back` })));
     }
     return box;
   }
@@ -86,7 +86,7 @@ class Results {
   numbers(x) { return h('dl', { class: 'alf-numbers' }, [['Average', x.average], ['Median', x.middle], ['Lowest', x.least], ['Highest', x.most]].map(([a, b]) => h('div', {}, h('dt', {}, a), h('dd', {}, b)))); }
   /** The whole width stands for everybody who answered, so a bar shows a share and isn't longer than it should be. */
   bars(l, of, tight) {
-    return h('ul', { class: `alf-bars${tight ? ' alf-tight' : ''}` }, l.map((b) => { const i = h('i'); i.style.width = `${of ? b.n / of * 100 : 0}%`; return h('li', { class: b.gone ? 'alf-was' : null }, h('span', {}, b.name, b.right && h('b', { class: 'alf-ok', title: 'This one is right' }, mark('check'), h('span', { class: 'alf-live' }, 'Right')), b.gone && h('small', {}, 'not offered any more')), h('div', { 'aria-hidden': 'true' }, i), h('em', {}, String(b.n), h('small', {}, share(b.n, of)))); }));
+    return h('ul', { class: `alf-bars${tight ? ' alf-tight' : ''}` }, l.map((b) => { const i = h('i'); i.style.width = `${of ? b.n / of * 100 : 0}%`; return h('li', { class: b.gone ? 'alf-was' : null }, h('span', {}, b.name, b.right && h('b', { class: 'alf-ok', title: 'Correct answer' }, mark('check'), h('span', { class: 'alf-live' }, 'Right')), b.gone && h('small', {}, 'no longer an option')), h('div', { 'aria-hidden': 'true' }, i), h('em', {}, String(b.n), h('small', {}, share(b.n, of)))); }));
   }
   /** Columns that stand on zero, one for each number. */
   columns(l, what, of) {
@@ -113,12 +113,12 @@ class Results {
     pick.addEventListener('keydown', (e) => { if (e.key === 'Enter') pick.blur(); });
     return h('div', { class: 'alf-single', onpointerdown: (e) => this.aside(e) }, h('div', { class: 'alf-row alf-nav' }, tool('back', 'The one before', () => this.step(-1), { disabled: i === 0, 'data-k': 'before' }), pick, h('span', {}, `of ${answers.length}`), tool('next', 'The next one', () => this.step(1), { disabled: i === answers.length - 1, 'data-k': 'after' }), h('span', { class: 'alf-gap' }), !app.readonly && tool('drop', 'Delete this answer', () => this.remove(id), { 'data-k': 'remove' })),
       h('p', { class: 'alf-hint' }, when(a.at), a.how === 'file' ? ', from a file' : `, on this ${touch() ? 'device' : 'computer'}`, got ? `. ${got.got} of ${plural(got.of, 'point')}` : ''),
-      h('dl', { class: 'alf-given' }, all.filter(([q, o]) => !o.gone || a.in[q] !== undefined).map(([q, o]) => { const v = a.in[q], ok = got && Forms.isScored(o) && v !== undefined ? Forms.isRight(o, v) : null; return h('div', {}, h('dt', {}, titleOf(o), o.gone && h('small', {}, 'taken out of the form')), h('dd', { class: v === undefined ? 'alf-faint' : null }, v === undefined ? 'No answer' : o.kind === 'rating' && typeof v === 'number' ? `${v} of ${plural(Forms.scaleOf(o)[1], 'star')}` : inWords(o, v), ok !== null && h('b', { class: ok ? 'alf-ok' : 'alf-no' }, ok ? 'Right' : 'Not right'))); })),
-      a.left && h('div', { class: 'alf-left' }, h('h4', {}, 'What has no place in the form as it is now'), h('dl', { class: 'alf-given' }, Object.values(a.left).map(([q, t]) => h('div', {}, h('dt', {}, q), h('dd', {}, t))))));
+      h('dl', { class: 'alf-given' }, all.filter(([q, o]) => !o.gone || a.in[q] !== undefined).map(([q, o]) => { const v = a.in[q], ok = got && Forms.isScored(o) && v !== undefined ? Forms.isRight(o, v) : null; return h('div', {}, h('dt', {}, titleOf(o), o.gone && h('small', {}, 'deleted from the form')), h('dd', { class: v === undefined ? 'alf-faint' : null }, v === undefined ? 'No answer' : o.kind === 'rating' && typeof v === 'number' ? `${v} of ${plural(Forms.scaleOf(o)[1], 'star')}` : inWords(o, v), ok !== null && h('b', { class: ok ? 'alf-ok' : 'alf-no' }, ok ? 'Right' : 'Not right'))); })),
+      a.left && h('div', { class: 'alf-left' }, h('h4', {}, 'Answers that don’t match the current form'), h('dl', { class: 'alf-given' }, Object.values(a.left).map(([q, t]) => h('div', {}, h('dt', {}, q), h('dd', {}, t))))));
   }
   remove(id) { this.app.apply(E.removeAnswers(this.doc, [id]), {}); toast('The answer is deleted', 'Undo', () => this.app.undo()); }
   removeAll() {
-    const ids = Object.keys(this.doc.answers), box = dialog('Delete all answers?', h('p', {}, `${plural(ids.length, 'answer')} will be gone from this form. You can undo it for as long as the form is open, and older versions of the file still have them.`), [button('Keep them', () => box.close(), 'quiet', { autofocus: true }), button('Delete them', () => { box.close(); this.app.apply(E.removeAnswers(this.doc, ids), {}); toast('All answers are deleted', 'Undo', () => this.app.undo()); }, 'solid danger')]);
+    const ids = Object.keys(this.doc.answers), box = dialog('Delete all answers?', h('p', {}, `${plural(ids.length, 'answer')} will be gone from this form. You can undo it for as long as the form is open, and older versions of the file still have them.`), [button('Keep them', () => box.close(), 'quiet', { autofocus: true }), button('Delete them', () => { box.close(); this.app.apply(E.removeAnswers(this.doc, ids), {}); toast('All answers deleted', 'Undo', () => this.app.undo()); }, 'solid danger')]);
   }
 
   // ---- a table ---------------------------------------------------------------------------------------------------------------------------------

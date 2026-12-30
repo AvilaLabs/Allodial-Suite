@@ -146,7 +146,7 @@ final class Lock {
             again(then);
             return;
         } catch (GeneralSecurityException | IOException e) {
-            then.accept("The phone's key store doesn't work.");
+            then.accept("This phone's secure storage isn't working.");
             return;
         }
         byte[] b = written();
@@ -164,7 +164,7 @@ final class Lock {
                 key = k;
                 then.accept(null);
             } catch (RuntimeException e) {
-                then.accept("The phone's key store doesn't work.");
+                then.accept("This phone's secure storage isn't working.");
             }
         });
     }
@@ -174,7 +174,7 @@ final class Lock {
             fresh();
             then.accept(null);
         } catch (GeneralSecurityException | IOException e) {
-            then.accept("The phone's key store doesn't work.");
+            then.accept("This phone's secure storage isn't working.");
         }
     }
 
@@ -182,7 +182,7 @@ final class Lock {
     void change(android.app.Activity a, boolean asks, Consumer<String> then) {
         byte[] k = key;
         if (k == null) {
-            then.accept("The phone's key store doesn't work.");
+            then.accept("This phone's secure storage isn't working.");
             return;
         }
         if (asks == asks()) {
@@ -193,7 +193,7 @@ final class Lock {
             if (asks) drop(ASKS);
             Mac m = Mac.getInstance("HmacSHA256");
             m.init(inStore(ASKS, true));
-            prompt(a, asks ? "Ask each time from now on" : "Stop asking", m, why -> {
+            prompt(a, asks ? "Always ask" : "Stop asking", m, why -> {
                 if (why != null) {
                     then.accept(why);
                     return;
@@ -203,11 +203,11 @@ final class Lock {
                     drop(asks ? OPEN : ASKS);
                     then.accept(null);
                 } catch (GeneralSecurityException | IOException e) {
-                    then.accept("The phone's key store doesn't work.");
+                    then.accept("This phone's secure storage isn't working.");
                 }
             });
         } catch (GeneralSecurityException | IOException e) {
-            then.accept(can() ? "The phone's key store doesn't work." : "Set a screen lock on this phone first.");
+            then.accept(can() ? "This phone's secure storage isn't working." : "Set a screen lock on this phone first.");
         }
     }
 

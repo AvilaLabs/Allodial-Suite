@@ -22,7 +22,7 @@ import org.json.JSONObject;
 
 /** Who should be in a new group, or who is to be added to one. */
 final class GroupNew extends Page {
-    static final String SERVER = "A group can have 50 people. All of them have to use the same server as you.";
+    static final String SERVER = "Up to 50 people. Everyone has to be on the same server.";
 
     /** The group they are added to, or 0 for a new one. */
     private final int to;
@@ -48,7 +48,7 @@ final class GroupNew extends Page {
     @Override String tag() { return to == 0 ? "new-group" : null; }
 
     @Override View make() {
-        LinearLayout c = plain(to == 0 ? "Who should be in it?" : "Add people");
+        LinearLayout c = plain(to == 0 ? "Add people" : "Add people");
         next = Look.pill(on, Look.PLAIN, to == 0 ? "Next" : "Invite", this::next);
         next.setTextColor(on.getColor(R.color.accent));
         // At the right of the way back.
@@ -100,12 +100,12 @@ final class GroupNew extends Page {
         list.removeAllViews();
         rows.clear();
         for (JSONObject p : can) row(p);
-        none.setText("Add someone to your contacts first. Then you can put them in a group.");
+        none.setText("Add contacts first to create a group.");
         filter();
     }
 
     static String checked(JSONObject p) {
-        return p.optBoolean("met") ? "Checked in person" : p.optBoolean("compared") ? "Checked by phone" : "Not checked yet";
+        return p.optBoolean("met") ? "Verified in person" : p.optBoolean("compared") ? "Verified by phone" : "Not verified";
     }
 
     private void row(JSONObject p) {
@@ -146,7 +146,7 @@ final class GroupNew extends Page {
             if (is) seen++;
         }
         list.setVisibility(seen == 0 ? View.GONE : View.VISIBLE);
-        if (!rows.isEmpty()) none.setText("Nobody by that name");
+        if (!rows.isEmpty()) none.setText("No results");
         none.setVisibility(seen == 0 ? View.VISIBLE : View.GONE);
     }
 
@@ -280,12 +280,12 @@ final class GroupNew extends Page {
         }
 
         @Override View make() {
-            LinearLayout c = plain("Name the group");
+            LinearLayout c = plain("Group name");
             face = new Face(on);
             face.set(several("?", who));
             big(on, c, face);
             ((LinearLayout.LayoutParams) face.getLayoutParams()).topMargin = Look.dp(on, 22);
-            TextView choose = Look.pill(on, Look.PLAIN, "Choose a picture", () -> Pictures.choose(on, u -> Pictures.small(on, u, (b, bytes) -> {
+            TextView choose = Look.pill(on, Look.PLAIN, "Choose an image", () -> Pictures.choose(on, u -> Pictures.small(on, u, (b, bytes) -> {
                 picture = bytes;
                 face.show(b);
                 Look.pop(face, .8f);
@@ -298,14 +298,15 @@ final class GroupNew extends Page {
             field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
             field.setFilters(new android.text.InputFilter[] {new android.text.InputFilter.LengthFilter(40)});
             Look.add(c, field, 8);
-            Look.heading(c, "What happens now", 22);
+            Look.heading(c, "Next steps", 22);
             LinearLayout k = Look.card(c, 0);
-            Look.line(k, 0, "Each of them is asked first", "They see the name and who is in it.", null, null);
-            Look.line(k, 0, "You run it at first", "You can make others admins, and they can add and remove people too.", null, null);
+            Look.line(k, 0, "They'll get an invitation", "They can see the group’s name and members.", null, null);
+            Look.line(k, 0, "You’re the admin", "You can add more admins later.", null, null);
             for (JSONObject p : who) {
                 if (p.optBoolean("met") || p.optBoolean("compared")) continue;
                 String name = People.name(p);
-                Look.line(k, R.drawable.i_shield, "You haven't checked " + name + " yet", "Compare four words with " + name + ", so you know who you let in.",
+                Look.line(k, R.drawable.i_shield, name + " isn't verified", "Compare four words with " + name + " to make "
+                    + "sure it’s them.",
                     Look.small(on, R.drawable.i_next, R.color.dim), () -> on.push(new Person(on, p.optInt("n"))));
             }
             invite = Look.pill(on, Look.FULL, who.size() == 1 ? "Invite 1 person" : "Invite " + who.size() + " people", this::found);
@@ -354,14 +355,14 @@ final class GroupNew extends Page {
 
         @Override View make() {
             LinearLayout c = plain("Join with a link");
-            say(c, "Paste the letters that somebody gave you. An admin of the group has to let you in.", 10);
-            EditText letters = Look.add(c, Look.field(on, "Letters of the link", true), 18);
+            say(c, "Paste the link you were given. An admin has to let you in.", 10);
+            EditText letters = Look.add(c, Look.field(on, "Group link", true), 18);
             letters.setMaxLines(5);
             letters.setSingleLine(false);
             letters.setHorizontallyScrolling(false);
             // The letters are shown one by one. Otherwise an x between two digits looks like a times sign.
             letters.setFontFeatureSettings("calt 0");
-            Look.heading(c, "The name you go by", 22);
+            Look.heading(c, "Your name in this group", 22);
             EditText name = Look.add(c, Look.field(on, "Your name", false), 0);
             name.setSingleLine();
             name.setText(on.state().optString("name"));
@@ -413,15 +414,16 @@ final class GroupNew extends Page {
             t.setGravity(Gravity.CENTER);
             Look.add(c, t, 14);
             say(c, who + " invites you to this group.", 6).setGravity(Gravity.CENTER);
-            Look.heading(c, "Who is in it", 24);
+            Look.heading(c, "Members", 24);
             LinearLayout k = Look.card(c, 0);
             for (JSONObject x : all) {
                 String name = x.optString("name");
                 boolean theirs = name.equals(who) && p != null, checked = theirs && (p.optBoolean("met") || p.optBoolean("compared"));
-                person(k, theirs ? p : x, name, theirs ? "Invites you. Your contact" : null, checked ? Look.text(on, "Checked", 13.5f, R.color.accent) : null, null);
+                person(k, theirs ? p : x, name, theirs ? "Invited you. Your contact" : null, checked ? Look.text(on, "Checked", 13.5f, R.color.accent) : null, null);
             }
             String me = on.state().optString("name");
-            TextView note = say(c, "They will see the name you go by" + (me.isEmpty() ? "" : ", " + me + ",") + " and what you write there. You won't see what was written before you joined.", 18);
+            TextView note = say(c, "They'll see your name" + (me.isEmpty() ? "" : ", " + me + ",") + " and what you write. You "
+                + "won't see earlier messages.", 18);
             note.setTextSize(14.5f);
             TextView join = Look.pill(on, Look.FULL, "Join", () -> {
                 if (done) return;

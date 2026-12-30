@@ -21,10 +21,10 @@ await live('stolen', 7411, async (w) => {
   await a.click(a.text('Continue', 'dialog')); await a.shot('stolen-lock');
   // the first time the host stops answering when the key is changed already
   await a.js(`{ const next = real.nextKey; real.nextKey = async (to, only) => { real.nextKey = next; await next(null); return -1; }; }`);
-  await a.click(a.text('Lock it out', 'dialog'));
-  await w.until('it offers to put the files back once more', () => a.js(`!!${a.text('Put them back', 'dialog')}`)); await a.shot('stolen-half');
+  await a.click(a.text('Lock out', 'dialog'));
+  await w.until('it offers to put the files back once more', () => a.js(`!!${a.text('Restore', 'dialog')}`)); await a.shot('stolen-half');
   w.check('they are as the thief left them', await textOf(a, 'Plan.txt') === 'spoiled');
-  await a.click(a.text('Put them back', 'dialog'));
+  await a.click(a.text('Restore', 'dialog'));
   await w.until('it says that it is done', () => a.js(`$('dialog h2')?.textContent.endsWith('is locked out')&&!!${a.text('Done', 'dialog')}`)); await a.shot('stolen-done');
   await a.click(a.text('Done', 'dialog')); await a.js(`go('files')`);
   await w.until('everything is back', async () => (await a.names()).join() === 'From the desk.txt,Photo.txt,Plan.txt' && await textOf(a, 'Plan.txt') === 'mine');

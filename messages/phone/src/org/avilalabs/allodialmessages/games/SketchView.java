@@ -591,7 +591,7 @@ final class SketchView extends GameView {
 
     @Override void tools(Consumer<View> to) {
         if (draws()) {
-            if (!draft.lines.isEmpty() || !ours.ink.isEmpty()) to.accept(Look.pill(on, Look.FULL, "Send the drawing", this::done));
+            if (!draft.lines.isEmpty() || !ours.ink.isEmpty()) to.accept(Look.pill(on, Look.FULL, "Send drawing", this::done));
             else to.accept(Look.pill(on, Look.SOFT, "Another word", () -> {
                 if (!draws()) return;
                 draft.thing = -1;
@@ -600,7 +600,7 @@ final class SketchView extends GameView {
             }));
         } else if (guesses()) {
             to.accept(Look.pill(on, Look.SOFT, "Watch again", this::watch));
-            to.accept(Look.pill(on, Look.SOFT, "Show the word", () -> {
+            to.accept(Look.pill(on, Look.SOFT, "Show word", () -> {
                 if (!guesses()) return;
                 row.clear();
                 aim();
@@ -684,7 +684,7 @@ final class SketchView extends GameView {
     static String more(JSONObject e, JSONObject v, String name) {
         boolean draw = v.optString("phase").equals("draw"), our = v.optString("drawer").equals("1"), turn = e.optBoolean("turn");
         if (!draw) {
-            if (our) return name + " has to guess it.";
+            if (our) return name + " will guess it.";
             String g = v.optString("their_guesses");
             int left = 5 - (g.isEmpty() ? 0 : g.split(" ").length);
             return left == 1 ? "What is it? This is your last guess." : "What is it? You have " + left + " guesses.";
@@ -692,7 +692,7 @@ final class SketchView extends GameView {
         String before = "";
         if (v.has("their_found")) before = v.optString("their_found").equals("1") ? "You found it. " : "It was: " + v.optString("their_word") + ". ";
         if (v.has("my_found")) before = v.optString("my_found").equals("1") ? name + " found your " + v.optString("my_word") + ". " : name + " didn't find your " + v.optString("my_word") + ". ";
-        return before + (turn ? before.isEmpty() ? "Draw something for " + name + "." : "Now you draw." : name + " draws something for you.");
+        return before + (turn ? before.isEmpty() ? "Draw something for " + name + "." : "Now you draw." : name + " is drawing.");
     }
 
     static String over(JSONObject v, String name) {
@@ -714,7 +714,7 @@ final class SketchView extends GameView {
             }
             return;
         }
-        to.add(new Node(new RectF(0, 0, s, s), guessing() ? who.isEmpty() ? "Their drawing" : "The drawing of " + who : "The paper", null));
+        to.add(new Node(new RectF(0, 0, s, s), guessing() ? who.isEmpty() ? "Their drawing" : "The drawing of " + who : "Your paper", null));
         if (draws()) {
             for (int i = 0; i < Strokes.COLORS.length; i++) {
                 int k = i;

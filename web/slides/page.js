@@ -25,7 +25,7 @@
   /** Asks before something that isn't saved goes away. */
   function leave(then) {
     if (kept) return then();
-    const box = h('dialog', { class: 'box' }, h('h2', {}, 'It isn’t saved'), h('p', {}, 'What you changed is only in this window.'), h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.close() }, 'Cancel'), h('button', { class: 'quiet', onclick: () => { box.close(); then(); } }, 'Go on without it'), h('button', { class: 'solid', onclick: async () => { box.close(); await save(); if (kept) then(); } }, 'Save')));
+    const box = h('dialog', { class: 'box' }, h('h2', {}, 'Not saved'), h('p', {}, 'Your changes are only in this window.'), h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.close() }, 'Cancel'), h('button', { class: 'quiet', onclick: () => { box.close(); then(); } }, 'Continue without saving'), h('button', { class: 'solid', onclick: async () => { box.close(); await save(); if (kept) then(); } }, 'Save')));
     box.addEventListener('close', () => box.remove());
     document.body.append(box);
     box.showModal();

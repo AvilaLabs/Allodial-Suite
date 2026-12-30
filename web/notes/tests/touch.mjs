@@ -29,7 +29,7 @@ await live('touch', 7478, async (w) => {
   await pull(a, 130, 6, { end: false }); await t.shot('touch-aside'); await touch('touchEnd', []); await sleep(400); same('pulled further it is in the archive', [await n(), await t.is(`!!a.board.notes.find((x)=>x.title==='Text').away`)], [was - 1, true]);
   await tap(B('Undo', '.nt-says')); same('and Undo brings it back', await n(), was);
   await tap(C('Third'), 480); same('holding picks', await t.is('a.picked.size'), 1); same('the bar for that is large enough', await small('.nt-picks'), []); await tap(C('Fourth')); same('and then a tap picks more', await t.is('a.picked.size'), 2);
-  await tap(B('More', '.nt-picks')); await tap(B('Move to the trash', '.nt-pop')); same('to the trash', await n(), was - 2);
+  await tap(B('More', '.nt-picks')); await tap(B('Move to trash', '.nt-pop')); same('to the trash', await n(), was - 2);
   await tap(B('Places', '.nt-bar')); w.check('the places', await t.js(`document.querySelector('.nt').classList.contains('places')`)); await tap(B('Trash', '.nt-side')); same('two are there', await n(), 2); same('back goes to the notes', [await back(), await t.is('a.look.view')], [true, 'notes']);
   await tap('.nt-find input'); await t.type('hello'); await sleep(100); same('finding', await n(), 1); same('back ends it, and then there is nothing left', [await back(), await n(), await back()], [true, was - 2, false]);
 

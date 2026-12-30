@@ -75,7 +75,7 @@
     async close() {
       this.writer?.settle();
       this.writer?.pen?.close();
-      while (this.saving || (this.dirty && !this.readonly)) { await this.save(); if (this.failed) throw new Error('It couldn’t be saved. It is tried again in a moment.'); }
+      while (this.saving || (this.dirty && !this.readonly)) { await this.save(); if (this.failed) throw new Error('Couldn’t save. Trying again in a moment.'); }
       this.shut = true;
       this.writer?.end.abort();
       this.end.abort(); this.sizes?.disconnect(); this.view?.end();
@@ -131,7 +131,7 @@
       bytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
       if (this.last && !M.order(this.last, bytes)) return;
       let other;
-      try { other = this.alike(F.read(bytes)); } catch (e) { this.say(`What another computer saved can’t be read. ${e.message}`); return; }
+      try { other = this.alike(F.read(bytes)); } catch (e) { this.say(`The version from another computer can’t be read. ${e.message}`); return; }
       this.number();
       const mine = this.board, board = this.readonly ? other : M.meet(this.had, mine, other), was = this.writer?.note;
       if (board === mine) { if (M.order(F.write(mine), bytes)) this.unsaved(); return; }
@@ -180,7 +180,7 @@
       const { writer: w } = this;
       w?.settle();
       const e = from[from.length - 1];
-      if (!e || (w && e.session !== w.session)) return this.speak('There is nothing to undo');
+      if (!e || (w && e.session !== w.session)) return this.speak('Nothing to undo');
       from.pop();
       const now = this.board, was = w?.note, plain = same(now, e.after);
       const board = plain ? { ...e.before, seen: now.seen, pics: new Map([...e.before.pics, ...now.pics]) } : this.alike(M.boards(e.after, now, e.before));
@@ -203,7 +203,7 @@
       const { writer: w } = this;
       if (w && ids.includes(w.id)) { this.closeGroup(); w.set(typeof o === 'function' ? o(w.note) : o); this.closeGroup(); w.show(); } else this.apply(E.patch(this.board, ids, o), { moves: true, ...how });
     }
-    tick(id, line) { const n = E.find(this.board, id); this.apply(E.patch(this.board, [id], { body: E.tick(n.body, line) }, this.now()), { moves: true }); this.speak(E.get(E.find(this.board, id).body, line).a.done ? 'Ticked' : 'Not ticked'); }
+    tick(id, line) { const n = E.find(this.board, id); this.apply(E.patch(this.board, [id], { body: E.tick(n.body, line) }, this.now()), { moves: true }); this.speak(E.get(E.find(this.board, id).body, line).a.done ? 'Ticked' : 'Unchecked'); }
     pin(ids) { const on = !ids.every((id) => this.noteOf(id).pin); this.change(ids, { pin: on ? 1 : undefined, ...(on ? { away: undefined } : {}) }); this.speak(on ? 'Pinned' : 'Not pinned'); this.unpick(); }
     /** To the archive or out of it, or to the trash. An open note closes first. */
     away(ids, how) {
@@ -212,18 +212,18 @@
       const all = ids.map((id) => E.find(this.board, id)).filter(Boolean), out = how === 'away' && all.every((n) => n.away), n = all.length;
       if (!n) return;
       this.unpick(true);
-      this.apply(E.patch(this.board, ids, how === 'away' ? { away: out ? undefined : 1, ...(out ? {} : { pin: undefined }) } : { gone: this.now(), pin: undefined }), { moves: true, say: how === 'gone' ? (n === 1 ? 'The note is in the trash' : `${n} notes are in the trash`) : out ? 'Taken out of the archive' : n === 1 ? 'The note is in the archive' : `${n} notes are in the archive` });
+      this.apply(E.patch(this.board, ids, how === 'away' ? { away: out ? undefined : 1, ...(out ? {} : { pin: undefined }) } : { gone: this.now(), pin: undefined }), { moves: true, say: how === 'gone' ? (n === 1 ? 'Note moved to trash' : `${n} notes moved to trash`) : out ? 'Note unarchived' : n === 1 ? 'Note archived' : `${n} notes archived` });
       this.quietly();
     }
-    back(ids) { this.unpick(true); this.apply(E.patch(this.board, ids, { gone: undefined }), { moves: true, say: ids.length === 1 ? 'The note is back' : `${ids.length} notes are back` }); this.quietly(); }
-    forGood(ids) { if (this.writer) this.writer.close(); this.unpick(true); this.apply(E.drop(this.board, ids), { moves: true, say: ids.length === 1 ? 'The note is deleted' : `${many(ids.length, 'note')} are deleted` }); this.quietly(); }
+    back(ids) { this.unpick(true); this.apply(E.patch(this.board, ids, { gone: undefined }), { moves: true, say: ids.length === 1 ? 'Note restored' : `${ids.length} notes restored` }); this.quietly(); }
+    forGood(ids) { if (this.writer) this.writer.close(); this.unpick(true); this.apply(E.drop(this.board, ids), { moves: true, say: ids.length === 1 ? 'Note deleted' : `${many(ids.length, 'note')} are deleted` }); this.quietly(); }
     /** An open note with nothing in it isn't kept. */
     drop(w) {
       this.apply(E.drop(this.board, [w.id]), { session: w.session, quiet: true });
-      if (!w.isNew) { const mine = this.undos[this.undos.length - 1]; this.say('The empty note is gone', ['Undo', () => { if (this.undos[this.undos.length - 1] === mine) this.undo(); }]); }
+      if (!w.isNew) { const mine = this.undos[this.undos.length - 1]; this.say('Empty note deleted', ['Undo', () => { if (this.undos[this.undos.length - 1] === mine) this.undo(); }]); }
     }
-    twin(id) { this.writer?.close(); const r = E.twin(this.board, id, this.now()); this.apply(r.board, { moves: true, say: 'There is a copy beside it' }); this.view.go(r.id); }
-    remindDone(ids) { const now = new Date(this.now()); this.change(ids, (n) => ({ remind: S.done(n.remind, now) }), { say: ids.length === 1 ? 'The reminder is done' : undefined }); }
+    twin(id) { this.writer?.close(); const r = E.twin(this.board, id, this.now()); this.apply(r.board, { moves: true, say: 'Note copied' }); this.view.go(r.id); }
+    remindDone(ids) { const now = new Date(this.now()); this.change(ids, (n) => ({ remind: S.done(n.remind, now) }), { say: ids.length === 1 ? 'Reminder done' : undefined }); }
     /** When a note is closed, everything that was done in it becomes one step to undo. */
     closed() {
       const { undos } = this, { session } = undos[undos.length - 1] || {};
@@ -273,7 +273,7 @@
       this.few = h('div', { class: 'nt-few', role: 'group', 'aria-label': 'Only show', hidden: true });
       this.listen(this.few, 'pointerdown', (e) => { if (e.target.closest('button') && document.activeElement === this.search) e.preventDefault(); });
       this.bar = h('div', { class: 'nt-bar', role: 'toolbar', 'aria-label': 'Board' }, b('menu', 'Places', () => { this.root.classList.toggle('places'); this.side.querySelector('button').focus(); }), this.field, h('span', { class: 'gap' }), this.readonly ? null : b('undo', 'Undo', () => this.undo(), 'Ctrl+Z'), this.readonly ? null : b('redo', 'Redo', () => this.redo(), 'Ctrl+Y'), b('list', 'As a list', () => { this.prefer('list', !this.prefs.list); this.around(); this.view.show({ moves: true }); }), b('more', 'More', (e) => this.boardMenu(e.currentTarget), '', menu));
-      this.picks = h('div', { class: 'nt-picks', role: 'toolbar', 'aria-label': 'Picked notes', hidden: true });
+      this.picks = h('div', { class: 'nt-picks', role: 'toolbar', 'aria-label': 'Selected notes', hidden: true });
       this.view = new N.Board(this);
       this.dues = h('div', { class: 'nt-dues' });
       this.write = this.readonly ? null : h('div', { class: 'nt-write' }, h('button', { type: 'button', class: 'nt-new', onclick: () => this.write_() }, 'Write a note'), b('check', 'New checklist', () => this.write_({ is: 'check' })), b('picture', 'New note with a picture', () => this.choosePics((f) => this.write_()?.addPics(f))), b('draw', 'New drawing', () => this.write_()?.draw()));
@@ -304,7 +304,7 @@
       this.dues.replaceChildren(...some.map((n) => h('div', { class: 'nt-due' }, pic('remind'), h('button', { type: 'button', class: 'name', onclick: () => this.openNote(n.id) }, F.nameOfNote(n, 90) || 'Empty note'), h('span', {}, D.timeSays(S.fromClock(n.remind.at), new Date(now))), h('button', { type: 'button', class: 'quiet', onclick: (e) => this.remindMenu([n.id], e.currentTarget) }, 'Later'), h('button', { type: 'button', class: 'quiet edge', onclick: () => this.remindDone([n.id]) }, 'Done'))), ...(due.length > 3 && some.length ? [h('button', { type: 'button', class: 'quiet', onclick: go({ view: 'remind' }) }, `${many(due.length - 3, 'more note')} due`)] : []));
       const n = S.groups(board, look, now).length, q = look.q.trim();
       this.empty.hidden = !!n && look.view !== 'gone';
-      this.empty.textContent = narrowed ? (n ? '' : q ? `There is no note with “${q.slice(0, 60)}”.` : 'There is no such note.') : { notes: this.readonly ? 'This board is empty.' : D.touch() ? 'Tap “Write a note” to begin. Everything is kept as you write it.' : 'Start typing to write a note. Press Escape and it is kept.', remind: 'A note with a reminder is listed here.', away: 'What you archive is kept here, out of the way.', gone: n ? `Notes in the trash are deleted after ${E.DAYS} days.` : 'The trash is empty.', label: 'No note has this label yet.' }[look.view];
+      this.empty.textContent = narrowed ? (n ? '' : q ? `There is no note with “${q.slice(0, 60)}”.` : 'That note doesn’t exist.') : { notes: this.readonly ? 'This board is empty.' : D.touch() ? 'Tap “Write a note” to start.' : 'Start typing to write a note. Press Esc to save it.', remind: 'Notes with reminders will show up here.', away: 'Archived notes will show up here.', gone: n ? `Notes in the trash are deleted after ${E.DAYS} days.` : 'Trash is empty.', label: 'No notes with this label.' }[look.view];
       this.empty.classList.toggle('few', !!n);
       this.filters();
     }
@@ -344,7 +344,7 @@
       if (this.readonly) return;
       for (const id of ids) if (!add && this.picked.has(id)) this.picked.delete(id); else this.picked.add(id);
       this.quietly();
-      this.speak(this.picked.size ? `${this.picked.size} picked` : 'Nothing picked');
+      this.speak(this.picked.size ? `${this.picked.size} picked` : 'Nothing selected');
     }
     unpick(soon) { if (!this.picked.size) return; this.picked.clear(); this.picks.hidden = true; this.bar.hidden = false; if (!soon) this.quietly(); }
     /** The marks of what is picked, and the bar for it, without moving anything. */
@@ -355,8 +355,8 @@
       if (!this.readonly) { this.bar.querySelector('[data-do=undo]').disabled = !this.undos.length; this.bar.querySelector('[data-do=redo]').disabled = !this.redos.length; }
       if (!n) return;
       const ids = () => [...this.picked], menu = { 'aria-haspopup': 'true' }, gone = this.look.view === 'gone', b = (name, label, act, more) => knob(name, label, act, { more: { 'data-do': name, ...more } });
-      this.picks.replaceChildren(b('close', 'Pick nothing', () => this.unpick()), h('strong', { 'aria-label': `${n} picked` }, D.touch() && this.root.clientWidth < 400 ? String(n) : `${n} picked`), h('span', { class: 'gap' }), ...(gone ? [h('button', { type: 'button', class: 'quiet edge', onclick: () => this.back(ids()) }, 'Put back'), h('button', { type: 'button', class: 'quiet', onclick: () => this.forGood(ids()) }, 'Delete for good')] : [
-        b('pin', 'Pin', () => this.pin(ids())), b('remind', 'Remind me', (e) => this.remindMenu(ids(), e.currentTarget), menu), b('colour', 'Color', (e) => this.colourMenu(ids(), e.currentTarget), menu), b('label', 'Labels', (e) => this.labelMenu(ids(), e.currentTarget), menu), ...(D.touch() ? [b('more', 'More', (e) => { const all = ids(); this.menu(e.currentTarget, [all.length === 1 && ['Make a copy', () => this.twin(all[0]), 'copy'], ['Pick all', () => this.pick(this.view.order, true), 'check'], null, [this.look.view === 'away' ? 'Take out of the archive' : 'Archive', () => this.away(all, 'away'), 'away'], ['Move to the trash', () => this.away(all, 'gone'), 'gone']]); }, menu)] : [b('away', this.look.view === 'away' ? 'Take out of the archive' : 'Archive', () => this.away(ids(), 'away')), b('gone', 'Move to the trash', () => this.away(ids(), 'gone'))])]));
+      this.picks.replaceChildren(b('close', 'Clear selection', () => this.unpick()), h('strong', { 'aria-label': `${n} picked` }, D.touch() && this.root.clientWidth < 400 ? String(n) : `${n} picked`), h('span', { class: 'gap' }), ...(gone ? [h('button', { type: 'button', class: 'quiet edge', onclick: () => this.back(ids()) }, 'Restore'), h('button', { type: 'button', class: 'quiet', onclick: () => this.forGood(ids()) }, 'Delete permanently')] : [
+        b('pin', 'Pin', () => this.pin(ids())), b('remind', 'Remind me', (e) => this.remindMenu(ids(), e.currentTarget), menu), b('colour', 'Color', (e) => this.colourMenu(ids(), e.currentTarget), menu), b('label', 'Labels', (e) => this.labelMenu(ids(), e.currentTarget), menu), ...(D.touch() ? [b('more', 'More', (e) => { const all = ids(); this.menu(e.currentTarget, [all.length === 1 && ['Make a copy', () => this.twin(all[0]), 'copy'], ['Select all', () => this.pick(this.view.order, true), 'check'], null, [this.look.view === 'away' ? 'Unarchive' : 'Archive', () => this.away(all, 'away'), 'away'], ['Move to trash', () => this.away(all, 'gone'), 'gone']]); }, menu)] : [b('away', this.look.view === 'away' ? 'Unarchive' : 'Archive', () => this.away(ids(), 'away')), b('gone', 'Move to trash', () => this.away(ids(), 'gone'))])]));
       if (was && !this.still()) this.picks.animate([{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }], { duration: 140, easing: EASE });
     }
 
@@ -417,34 +417,34 @@
       if (!w && this.picked.size && !this.picked.has(ids[0])) this.unpick();
       if (!w && this.picked.has(ids[0])) ids = [...this.picked];
       const all = ids.map((id) => this.noteOf(id)), one = all.length === 1 ? all[0] : null, more = (f) => () => f(at.nodeType && at.isConnected ? at : w ? w.foot : this.view.cards.get(ids[0])?.el || at);
-      if (all.every((n) => n.gone)) return this.menu(at, [['Put back', () => this.back(ids), 'back'], ['Delete for good', () => this.forGood(ids), 'gone']]);
+      if (all.every((n) => n.gone)) return this.menu(at, [['Restore', () => this.back(ids), 'back'], ['Delete permanently', () => this.forGood(ids), 'gone']]);
       const f = one && F.factsOf(one), here = one && !F.bare(one);
       this.menu(at, [
         [all.every((n) => n.pin) ? 'Unpin' : 'Pin', () => this.pin(ids), 'pin'],
         ...(w ? [] : [['Remind me', more((e) => this.remindMenu(ids, e)), 'remind'], ['Color', more((e) => this.colourMenu(ids, e)), 'colour'], ['Labels', more((e) => this.labelMenu(ids, e)), 'label']]), null,
-        !!w && ['Find in this note', () => w.find(), 'search'],
-        !!f?.done && ['Untick all', () => this.change(ids, (n) => ({ body: n.body.map((l) => (l.a.done ? F.row(l.id, F.shape({ ...l.a, done: undefined }), l.runs) : l)) })), 'check'],
-        !!f?.done && ['Delete ticked items', () => this.change(ids, (n) => ({ body: n.body.filter((l) => !l.a.done) })), 'close'],
+        !!w && ['Find in note', () => w.find(), 'search'],
+        !!f?.done && ['Uncheck all', () => this.change(ids, (n) => ({ body: n.body.map((l) => (l.a.done ? F.row(l.id, F.shape({ ...l.a, done: undefined }), l.runs) : l)) })), 'check'],
+        !!f?.done && ['Delete checked items', () => this.change(ids, (n) => ({ body: n.body.filter((l) => !l.a.done) })), 'close'],
         !!here && ['Make a copy', () => this.twin(one.id), 'copy'],
-        !!here && !!globalThis.Docs?.read?.markdown && ['Copy into a new document', () => this.toDoc(this.noteOf(one.id)), 'doc'], null,
-        [all.every((n) => n.away) ? 'Take out of the archive' : 'Archive', () => this.away(ids, 'away'), 'away'], ['Move to the trash', () => this.away(ids, 'gone'), 'gone']]);
+        !!here && !!globalThis.Docs?.read?.markdown && ['Copy to a new document', () => this.toDoc(this.noteOf(one.id)), 'doc'], null,
+        [all.every((n) => n.away) ? 'Unarchive' : 'Archive', () => this.away(ids, 'away'), 'away'], ['Move to trash', () => this.away(ids, 'gone'), 'gone']]);
     }
     boardMenu(at) {
       const has = this.board.notes.some((n) => !n.gone);
       const small = D.touch() && this.root.matches('.narrow'), do_ = (l) => small && !this.readonly && l.length > 0;
-      this.menu(at, [do_(this.undos) && ['Undo', () => this.undo(), 'undo'], do_(this.redos) && ['Redo', () => this.redo(), 'redo'], small && null, !this.readonly && ['Bring notes in', () => this.askFiles(), 'below'], has && ['Save as Markdown', () => this.give('md'), 'doc'], has && ['Save as a zip with pictures', () => this.give('zip'), 'files'], !this.readonly && null, !this.readonly && this.look.view === 'gone' && this.board.notes.some((n) => n.gone) && ['Empty the trash', () => this.forGood(this.board.notes.filter((n) => n.gone).map((n) => n.id)), 'gone'], !this.readonly && ['Edit labels', () => this.editLabels(), 'label'], typeof Servers !== 'undefined' && Servers.entry('Have it on my other computers', 'others') || false, !D.touch() && ['Keys', () => this.keys(), 'text']]);
+      this.menu(at, [do_(this.undos) && ['Undo', () => this.undo(), 'undo'], do_(this.redos) && ['Redo', () => this.redo(), 'redo'], small && null, !this.readonly && ['Import notes', () => this.askFiles(), 'below'], has && ['Save as Markdown', () => this.give('md'), 'doc'], has && ['Save as a zip with pictures', () => this.give('zip'), 'files'], !this.readonly && null, !this.readonly && this.look.view === 'gone' && this.board.notes.some((n) => n.gone) && ['Empty trash', () => this.forGood(this.board.notes.filter((n) => n.gone).map((n) => n.id)), 'gone'], !this.readonly && ['Edit labels', () => this.editLabels(), 'label'], typeof Servers !== 'undefined' && Servers.entry('Sync to my other computers', 'others') || false, !D.touch() && ['Keys', () => this.keys(), 'text']]);
     }
     colourMenu(ids, at) {
       const now = new Set(ids.map((id) => this.noteOf(id).color)), one = now.size === 1 ? [...now][0] : null, dot = (c) => h('button', { type: 'button', class: 'nt-dot', 'data-color': c || 'none', 'aria-label': NAMES[c] || 'No color', title: NAMES[c] || 'No color', role: 'menuitemradio', 'aria-checked': String(one === c), autofocus: one === c, onclick: () => { const { back } = this.popped; this.closeMenus(); back(); this.change(ids, { color: c }); } });
       this.pop(at, h('div', { class: 'nt-colours', role: 'menu', 'aria-label': 'Color' }, [undefined, ...F.COLOURS].map(dot)));
     }
     labelMenu(ids, at) {
-      const list = h('div', { class: 'nt-ticks' }), input = h('input', { type: 'text', placeholder: 'Label', 'aria-label': 'Find or make a label', maxlength: 100 });
+      const list = h('div', { class: 'nt-ticks' }), input = h('input', { type: 'text', placeholder: 'Label', 'aria-label': 'Find or create a label', maxlength: 100 });
       const toggle = (id, on) => { this.change(ids, (n) => ({ labels: F.some(on ? [...n.labels, id] : n.labels.filter((l) => l !== id)) })); };
       const make = () => { const r = E.label(this.board, input.value); if (!r) return; const has = r.board !== this.board; if (has) this.apply(r.board, { quiet: true, session: this.writer?.session }); toggle(r.id, true); if (has) this.around(); input.value = ''; fill(); if (!D.touch()) input.focus(); };
       const fill = () => {
         const q = F.fold(input.value.trim()), all = E.labels(this.board).filter(([, n]) => F.fold(n).includes(q)), exact = all.some(([, n]) => F.fold(n) === q), notes = ids.map((id) => this.noteOf(id));
-        list.replaceChildren(...all.map(([id, name]) => { const n = notes.filter((x) => x.labels.includes(id)).length, on = n === notes.length; return h('button', { type: 'button', role: 'menuitemcheckbox', 'aria-checked': on ? 'true' : n ? 'mixed' : 'false', 'data-id': id, onclick: () => { toggle(id, !on); fill(); list.querySelector(`[data-id="${CSS.escape(id)}"]`)?.focus(); } }, h('span', { class: 'nt-box' }), h('span', {}, name)); }), q && !exact ? h('button', { type: 'button', onclick: make }, pic('add'), h('span', {}, `Make “${input.value.trim()}”`)) : '', !all.length && !q ? h('p', { class: 'nt-hint' }, 'Type a name to make your first label.') : '');
+        list.replaceChildren(...all.map(([id, name]) => { const n = notes.filter((x) => x.labels.includes(id)).length, on = n === notes.length; return h('button', { type: 'button', role: 'menuitemcheckbox', 'aria-checked': on ? 'true' : n ? 'mixed' : 'false', 'data-id': id, onclick: () => { toggle(id, !on); fill(); list.querySelector(`[data-id="${CSS.escape(id)}"]`)?.focus(); } }, h('span', { class: 'nt-box' }), h('span', {}, name)); }), q && !exact ? h('button', { type: 'button', onclick: make }, pic('add'), h('span', {}, `Make “${input.value.trim()}”`)) : '', !all.length && !q ? h('p', { class: 'nt-hint' }, 'Enter a name to create your first label.') : '');
       };
       input.addEventListener('input', fill);
       input.addEventListener('keydown', (e) => { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); const q = F.fold(input.value.trim()); if (!q) { const { back } = this.popped; this.closeMenus(); back(); } else make(); });
@@ -458,8 +458,8 @@
       const every = h('select', { 'aria-label': 'Again' }, [['', 'Once'], ['day', 'Every day'], ['week', 'Every week'], ['month', 'Every month'], ['year', 'Every year']].map(([v, n]) => h('option', { value: v, selected: (had?.every || '') === v }, n)));
       this.pop(at, h('div', { class: 'nt-remind' }, S.usual(now).map(([name, d], i) => h('button', { type: 'button', class: 'nt-line', autofocus: i === 0, onclick: () => set(d) }, h('span', {}, name), h('i', {}, `${d.toLocaleDateString([], { weekday: 'short' })} ${D.hour(d)}`))),
         h('form', { onsubmit: (e) => { e.preventDefault(); if (F.clock(`${day.value}T${time.value.slice(0, 5)}`)) set(S.fromClock(`${day.value}T${time.value.slice(0, 5)}`), every.value); } }, h('div', { class: 'row' }, day, time), h('div', { class: 'row' }, every, h('button', { class: 'quiet edge' }, 'Set'))),
-        had ? h('button', { type: 'button', class: 'nt-line', onclick: () => { shut(); this.change(ids, { remind: undefined }); } }, h('span', {}, 'Remove the reminder')) : null,
-        h('p', { class: 'nt-hint' }, 'You only see it while this board is open. When it is closed, nothing can remind you.')));
+        had ? h('button', { type: 'button', class: 'nt-line', onclick: () => { shut(); this.change(ids, { remind: undefined }); } }, h('span', {}, 'Remove reminder')) : null,
+        h('p', { class: 'nt-hint' }, 'Reminders only show while this board is open.')));
     }
 
     // ---- questions ---------------------------------------------------------------------------------------------------------------------------------------
@@ -484,7 +484,7 @@
         const set = () => { const t = F.labelName(f.value); if (!t) f.value = name; else if (t !== name) { this.apply(E.renameLabel(this.board, id, t)); fill(); } };
         f.addEventListener('change', set);
         f.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); set(); input.focus(); } });
-        return h('div', { class: 'row' }, pic('label'), f, h('span', { class: 'nt-hint' }, n ? many(n, 'note') : ''), knob('gone', `Delete ${name}`, () => { if (this.look.label === id) this.look = S.start(); this.apply(E.dropLabel(this.board, id), { say: 'The label is deleted. The notes stay' }); fill(); if (!D.touch()) input.focus(); }));
+        return h('div', { class: 'row' }, pic('label'), f, h('span', { class: 'nt-hint' }, n ? many(n, 'note') : ''), knob('gone', `Delete ${name}`, () => { if (this.look.label === id) this.look = S.start(); this.apply(E.dropLabel(this.board, id), { say: 'Label deleted. Your notes are still here' }); fill(); if (!D.touch()) input.focus(); }));
       }));
       const add = () => { const r = E.label(this.board, input.value); if (r && r.board !== this.board) this.apply(r.board); input.value = ''; fill(); };
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); add(); } });
@@ -495,12 +495,12 @@
     }
     keys() {
       const row = (k, what) => h('div', {}, h('kbd', {}, key(k)), h('span', {}, what)), part = (name, ...l) => h('section', {}, h('h3', {}, name), l.map(([k, w]) => row(k, w)));
-      const box = this.dialog('Keys', h('h2', {}, 'Keys'), h('div', { class: 'nt-keys' }, part('On the board', ['Any letter', 'Begin a new note'], ['Arrows', 'Go from note to note'], ['Enter', 'Open the note'], ['Space', 'Pick the note'], ['Alt+Shift+Arrows', 'Move the note'], ['Delete', 'Move it to the trash'], ['Shift+F10', 'Menu of the note'], ['/', 'Find a note'], ['Ctrl+A', 'Pick all'], ['Ctrl+Z', 'Undo']),
-        part('In a note', ['Escape', 'Keep it and close'], ['Ctrl+Enter', 'Tick the item'], ['Tab', 'Indent the item'], ['Alt+Shift+Arrows', 'Move the item'], ['Ctrl+Shift+9', 'Checklist'], ['Ctrl+Shift+8', 'Bulleted list'], ['Ctrl+Shift+7', 'Numbered list'], ['Ctrl+Alt+1', 'Heading'], ['Ctrl+B', 'Bold'], ['Ctrl+I', 'Italic'], ['Ctrl+K', 'Link'], ['Ctrl+F', 'Find in the note'], ['F3', 'The next place'], ['F6', 'From the text to the buttons'])),
-        h('p', { class: 'nt-hint' }, 'At the start of a line, [] and a space make a checklist, - a list, 1. a numbered one and # a heading. **Bold** and *italic* work while you type.'), h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'solid', onclick: () => box.shut() }, 'Done')));
+      const box = this.dialog('Keys', h('h2', {}, 'Keys'), h('div', { class: 'nt-keys' }, part('On the board', ['Any letter', 'New note'], ['Arrows', 'Move between notes'], ['Enter', 'Open note'], ['Space', 'Select note'], ['Alt+Shift+Arrows', 'Move note'], ['Delete', 'Move to trash'], ['Shift+F10', 'Note menu'], ['/', 'Find a note'], ['Ctrl+A', 'Select all'], ['Ctrl+Z', 'Undo']),
+        part('In a note', ['Escape', 'Save and close'], ['Ctrl+Enter', 'Check item'], ['Tab', 'Indent the item'], ['Alt+Shift+Arrows', 'Move item'], ['Ctrl+Shift+9', 'Checklist'], ['Ctrl+Shift+8', 'Bulleted list'], ['Ctrl+Shift+7', 'Numbered list'], ['Ctrl+Alt+1', 'Heading'], ['Ctrl+B', 'Bold'], ['Ctrl+I', 'Italic'], ['Ctrl+K', 'Link'], ['Ctrl+F', 'Find in note'], ['F3', 'The next place'], ['F6', 'Move focus to the buttons'])),
+        h('p', { class: 'nt-hint' }, 'Start a line with [], -, 1. or # and a space for a checklist, list, numbered list or heading. **Bold** and *italic* also work.'), h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'solid', onclick: () => box.shut() }, 'Done')));
     }
     seePic(w, m) {
-      const alt = w.readonly ? null : h('input', { type: 'text', value: m.alt || '', placeholder: 'What is in the picture', 'aria-label': 'What is in the picture', maxlength: 500 });
+      const alt = w.readonly ? null : h('input', { type: 'text', value: m.alt || '', placeholder: 'Describe the image', 'aria-label': 'Describe the image', maxlength: 500 });
       const keep = () => { if (alt && alt.value.trim() !== (m.alt || '')) w.set({ media: w.note.media.map((x) => (x.pic === m.pic ? F.thing({ ...x, alt: alt.value.trim() }) : x)) }); };
       const box = this.dialog('Picture', h('img', { src: this.url(m.pic), alt: m.alt || 'A picture' }), h('div', { class: 'row' }, alt || h('p', {}, m.alt || ''), h('button', { type: 'button', class: 'solid', onclick: () => { keep(); box.shut(); } }, 'Done')));
       box.classList.add('nt-look');
@@ -525,12 +525,12 @@
     choose(accept, then) { const i = h('input', { type: 'file', multiple: true, accept, hidden: true, onchange: () => { i.remove(); if (i.files.length) then([...i.files]); }, oncancel: () => i.remove() }); this.root.append(i); i.click(); }
     choosePics(then) { this.choose('image/*', then); }
     askFiles() {
-      const box = this.dialog('Bring notes in', h('h2', {}, 'Bring notes in'), h('p', {}, 'From Google Keep, choose the zip file of your takeout. If it came in several parts, choose all of them. Notes can also come from Markdown, text and HTML files.' + (D.touch() ? '' : ' You can drop them on the board as well.')), h('p', {}, 'What is on this board stays. Notes that are here already aren’t added twice.'), h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'quiet', onclick: () => box.shut() }, 'Cancel'), h('button', { type: 'button', class: 'solid', onclick: () => { box.shut(); this.choose('.zip,.json,.html,.htm,.md,.markdown,.txt,image/*', (f) => this.take(f)); } }, 'Choose files')));
+      const box = this.dialog('Import notes', h('h2', {}, 'Import notes'), h('p', {}, 'For Google Keep, choose your Takeout zip file, or all of them if there are several. You can also import Markdown, text and HTML files.' + (D.touch() ? '' : ' You can also drop files on the board.')), h('p', {}, 'Your existing notes stay, and duplicates are skipped.'), h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'quiet', onclick: () => box.shut() }, 'Cancel'), h('button', { type: 'button', class: 'solid', onclick: () => { box.shut(); this.choose('.zip,.json,.html,.htm,.md,.markdown,.txt,image/*', (f) => this.take(f)); } }, 'Choose files')));
     }
     /** Files that were chosen or dropped. Only pictures make one note, and everything else is read as notes. */
     async take(files) {
       if (files.every((f) => /^image\//.test(f.type))) return (this.writer || this.write_())?.addPics(files);
-      if (this.reading) return this.say('It is still reading the files from before');
+      if (this.reading) return this.say('Still importing the previous files');
       if (this.writer) this.writer.close();
       let r, stop = false, says = null;
       // A takeout with many pictures takes minutes, so it says how far it is. Something else that is said in between isn't covered.
@@ -546,19 +546,19 @@
       const fresh = { ...r.board, notes: r.board.notes.filter((n) => !E.find(this.board, n.id)) }, { part, left } = C.pictureless(fresh), few = left ? C.spread(this.board, part, FULL) : null, size = (n) => `${Math.max(1, Math.round(n / 1e6)).toLocaleString('en')} MB`, where = (x) => (x.ids.length ? (x.rest.length ? `on this board and ${many(x.rest.length, 'more', 'more')}` : 'on this board alone') : `on ${many(x.rest.length, 'other board')}`);
       const go = (from, left) => () => { box.shut(); this.placed({ ...C.spread(this.board, from, FULL), had: all.had }, { ...r, over: r.over + left }); };
       const box = this.dialog('More than one board', h('h2', {}, 'More than one board can have'),
-        h('p', {}, `These notes have ${size(C.weight(fresh))}${left ? ' with their pictures' : ''}. A board can have ${size(FULL)}, because each time you write something the whole board is stored again.`),
-        h('p', {}, `They can go ${where(all)}, the newest first. ${this.options.add ? 'The other boards will be beside this one.' : 'The other boards are saved as files.'}${few ? ` Without their ${many(left, 'picture')} they go ${where(few)}.` : ''}`),
+        h('p', {}, `These notes take up ${size(C.weight(fresh))}${left ? ' with their pictures' : ''}. A board can hold ${size(FULL)}.`),
+        h('p', {}, `They can go ${where(all)}, the newest first. ${this.options.add ? 'The other boards will be saved in the same folder.' : 'The other boards are saved as files.'}${few ? ` Without their ${many(left, 'picture')} they go ${where(few)}.` : ''}`),
         r.over ? h('p', {}, `${many(r.over, 'picture')} of the oldest notes ${r.over === 1 ? 'doesn’t' : 'don’t'} come in either way, as ${size(FULL * BOARDS)} is the most at once. ${r.over === 1 ? 'It stays' : 'They stay'} in your takeout.`) : null,
-        h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'quiet', onclick: () => box.shut() }, 'Cancel'), few ? h('button', { type: 'button', class: 'quiet edge', onclick: go(part, left) }, 'Without pictures') : null, h('button', { type: 'button', class: 'solid', autofocus: true, onclick: go(fresh, 0) }, `Use ${many(all.rest.length + (all.ids.length ? 1 : 0), 'board')}`)));
+        h('div', { class: 'actions end' }, h('button', { type: 'button', class: 'quiet', onclick: () => box.shut() }, 'Cancel'), few ? h('button', { type: 'button', class: 'quiet edge', onclick: go(part, left) }, 'Without images') : null, h('button', { type: 'button', class: 'solid', autofocus: true, onclick: go(fresh, 0) }, `Use ${many(all.rest.length + (all.ids.length ? 1 : 0), 'board')}`)));
     }
     /** Puts on this board what `spread` gave for it, and makes the others. */
     async placed({ board, ids, had, rest, cut }, { missed, odd, over }) {
       const n = ids.length + rest.reduce((k, b) => k + b.notes.length, 0), out = over + cut;
-      const words = [n ? `${many(n, 'note')} added` : had ? 'All of these notes are here already' : 'There are no notes in it', rest.length ? (this.options.add ? `${many(rest.length, 'new board is', 'new boards are')} beside this one` : `${many(rest.length, 'board')} saved as ${rest.length === 1 ? 'a file' : 'files'}`) : '', n && had ? `${had.toLocaleString('en')} were here already` : '', out ? `${many(out, 'picture')} left out` : '', missed ? `${many(missed, 'picture')} couldn’t be found or read` : '', n && odd ? `${many(odd, 'file')} left out` : ''].filter(Boolean).join('. ');
+      const words = [n ? `${many(n, 'note')} added` : had ? 'All of these notes are already here' : 'No notes found', rest.length ? (this.options.add ? `${many(rest.length, 'new board is', 'new boards are')} beside this one` : `${many(rest.length, 'board')} saved as ${rest.length === 1 ? 'a file' : 'files'}`) : '', n && had ? `${had.toLocaleString('en')} were already here` : '', out ? `${many(out, 'picture')} left out` : '', missed ? `${many(missed, 'picture')} couldn’t be found or read` : '', n && odd ? `${many(odd, 'file')} left out` : ''].filter(Boolean).join('. ');
       if (ids.length) { this.see(S.start()); this.apply(board, { moves: true, say: words }); } else this.say(words, null, 9000);
       try {
         for (const [i, b] of rest.entries()) { const name = `${this.file.name || 'Notes'} ${i + 2}.${N.ending}`, bytes = F.write(b); if (this.options.add) await this.options.add(bytes, name); else this.download(new Blob([bytes]), name); }
-      } catch (e) { this.say(`Not all of the other boards could be made. ${e.message || ''} Bring the same files in again. What is on this board isn’t added twice`, null, 15e3); }
+      } catch (e) { this.say(`Not all of the other boards could be made. ${e.message || ''} Import the same files again. Duplicates are skipped`, null, 15e3); }
       if (rest.length) this.save(); // so the side bar of Drive goes on opening this one, which was changed last
     }
     weight(board) { return C.weight(board); }
@@ -575,9 +575,9 @@
         large ||= p.bytes.length < f.size * 0.9;
         out.push({ ...p, id: F.nameOf(p.bytes) });
       }
-      if (full) this.say(`This board is full, as it can have ${FULL / 1e6} MB. Put more pictures on another board`);
-      else if (odd) this.say(odd === 1 ? 'A file isn’t a picture that can be read' : `${odd} files aren’t pictures that can be read`);
-      else if (large && !this.prefs.smaller) { this.prefer('smaller', true); this.say('Pictures are made smaller here, so the board stays quick. Keep the original in Drive if you need it', null, 9000); }
+      if (full) this.say(`This board has reached its ${FULL / 1e6} MB limit. Use another board for more images`);
+      else if (odd) this.say(odd === 1 ? 'One file isn’t a supported image' : `${odd} files aren’t supported images`);
+      else if (large && !this.prefs.smaller) { this.prefer('smaller', true); this.say('Images are resized. Keep the original in Drive if you need it', null, 9000); }
       return out;
     }
     takePics(all) { const pics = new Map(this.board.pics); for (const p of all) if (!pics.has(p.id)) pics.set(p.id, { type: p.type, bytes: p.bytes }); this.board = { ...this.board, pics }; }
@@ -591,7 +591,7 @@
         for (const m of n.media) if (m.pic && this.board.pics.has(m.pic)) { pics.set(m.pic, this.board.pics.get(m.pic)); const w = Math.min(600, m.w); blocks.push(T.para(T.newId(), T.shape(), [T.run(T.OBJECT, T.PLAIN, T.thing({ pic: m.pic, w, h: Math.round(m.h * w / m.w), alt: m.alt }))])); }
         doc = { ...doc, blocks: [...doc.blocks, ...blocks], pics: new Map([...doc.pics, ...pics]) };
         const bytes = T.write(doc);
-        if (this.options.add) { await this.options.add(bytes, `${name}.${Docs.ending}`); this.say(`“${name}” is beside this board now`); } else this.download(new Blob([bytes]), `${name}.${Docs.ending}`);
+        if (this.options.add) { await this.options.add(bytes, `${name}.${Docs.ending}`); this.say(`“${name}” was added next to this board`); } else this.download(new Blob([bytes]), `${name}.${Docs.ending}`);
       } catch (e) { this.say(`The document couldn’t be made. ${e.message}`); }
     }
   }
@@ -603,7 +603,7 @@
     (async () => {
       let board;
       try { const [bytes] = await Promise.all([file.read(), Promise.race([Promise.all(['400', '500'].map((w) => document.fonts.load(`${w} 14px Inter`))), new Promise((r) => setTimeout(r, 1500))]).catch(() => {})]); if (app.shut) return; board = F.read(bytes); } catch (e) {
-        app.root.replaceChildren(h('div', { class: 'nt-broken', role: 'alert' }, h('h2', {}, 'It can’t be opened'), h('p', {}, e.message || 'Something is wrong with this file.')));
+        app.root.replaceChildren(h('div', { class: 'nt-broken', role: 'alert' }, h('h2', {}, 'It can’t be opened'), h('p', {}, e.message || 'This file has a problem.')));
         options.ready?.(e);
         return;
       }

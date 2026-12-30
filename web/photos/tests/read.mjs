@@ -34,8 +34,8 @@ for (const n of ['camera.jpg', 'turned.jpg', 'camera.png', 'xmp.png', 'camera.we
 { // what a phone puts behind the picture
   const c = await words(await W.bare(new Blob([readFileSync(at('turned.jpg')), 'ftypmp42 secret film']))); t.check('nothing behind the picture', !c.includes('secret') && c.endsWith('\xff\xd9')); }
 for (const o of [{ android: true }, { apple: true }]) { const b = new Blob([film(o)]), c = await W.bare(b), x = await R.read(c); t.same('a film says nothing', [x.date, x.place, x.camera, c.size], [null, null, null, b.size]); t.check('and has no words', !/Pixel|iPhone|38\.7/.test(await words(c))); }
-await t.failsLater('a film with more in it is refused', () => W.bare(new Blob([film({ walk: true })])), /more than picture and sound/);
-await t.failsLater('and one that isn’t known', () => W.bare(new Blob(['\x1a\x45\xdf\xa3 something'])), /can’t be taken out/);
+await t.failsLater('a film with more in it is refused', () => W.bare(new Blob([film({ walk: true })])), /contains extra data/);
+await t.failsLater('and one that isn’t known', () => W.bare(new Blob(['\x1a\x45\xdf\xa3 something'])), /can’t be removed/);
 // the pixels are the same
 for (const n of ['camera.jpg', 'turned.jpg', 'camera.png', 'camera.webp', 'camera.avif', 'plain.gif']) {
   const c = new Uint8Array(await (await W.bare(file(n))).arrayBuffer()), sum = (input, kind) => execFileSync('convert', [`${kind}:-`, '-depth', '8', 'rgb:-'], { input, maxBuffer: 1e8 }).toString('base64').slice(0, 9000);

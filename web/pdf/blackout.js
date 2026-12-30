@@ -129,7 +129,7 @@ class Knife {
   /** The picture without its dots under the boxes, or null if it can only be left out as a whole. */
   * dots(s, run, m, near) {
     const stencil = s.dict.get('ImageMask') === true; let o;
-    try { o = Pdf.openPicture(s, run, stencil); if (o.blob) { yield null; const j = Pdf.jpeg(o.blob); o = { ...o, b: j.data, w: j.w, h: j.h, n: j.n, bits: 8, jpeg: true }; } else if (Pdf.unpack(s).with && /DCT/.test(Pdf.nameOf([].concat(s.dict.get('Filter')).at(-1)) || '')) o.jpeg = true; } catch (e) { if (!(e instanceof Pdf.Trouble)) throw e; this.notes.add('A picture under the box is packed in a way this program can’t read, so it was taken out as a whole.'); return null; }
+    try { o = Pdf.openPicture(s, run, stencil); if (o.blob) { yield null; const j = Pdf.jpeg(o.blob); o = { ...o, b: j.data, w: j.w, h: j.h, n: j.n, bits: 8, jpeg: true }; } else if (Pdf.unpack(s).with && /DCT/.test(Pdf.nameOf([].concat(s.dict.get('Filter')).at(-1)) || '')) o.jpeg = true; } catch (e) { if (!(e instanceof Pdf.Trouble)) throw e; this.notes.add('An image under the box was in an unsupported format, so the whole image was removed.'); return null; }
     const { w, h, n, bits } = o, b = new Uint8Array(o.b), row = Math.ceil(w * n * bits / 8), white = stencil && !(o.decode?.[0] === 1);
     this.under(m, near, w, h, (y, a, z) => { if (bits === 8) b.fill(0, y * row + a * n, y * row + z * n); else for (let i = a * n * bits; i < z * n * bits; i++) { const k = y * row + (i >> 3); if (white) b[k] |= 128 >> (i & 7); else b[k] &= ~(128 >> (i & 7)); } });
     const d = s.dict.copy(); for (const k of ['Filter', 'DecodeParms', 'Length', 'Metadata', 'Alternates', 'OPI', 'PieceInfo', 'ID', 'StructParent']) d.map.delete(k);

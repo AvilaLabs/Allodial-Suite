@@ -425,7 +425,7 @@ const close = (m, from) => {
   // A takeout can have many GB, with everything else that Google has. Only the list at its end is read, and then each file when it
   // is its turn, so the whole never has to fit into memory.
   const SUMS = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n; }), BIG = 0xffffffff;
-  const broken = () => new Error('This isn’t a whole zip file. It may not have been downloaded to the end, so download it again.'), torn = () => new Error('A file in it is damaged.');
+  const broken = () => new Error('This zip file is incomplete. Try downloading it again.'), torn = () => new Error('A file in it is damaged.');
   const piece = async (blob, at, n) => { const b = new Uint8Array(await blob.slice(at, at + n).arrayBuffer()); return [b, new DataView(b.buffer)]; }, long = (v, at) => v.getUint32(at, true) + v.getUint32(at + 4, true) * 2 ** 32;
   /** What is in a zip, as [{ name, size, get }]. `get` gives the bytes of one file, and fails if it is damaged. */
   async function inZip(blob) {
@@ -440,7 +440,7 @@ const close = (m, from) => {
       many = long(w, 32); size = long(w, 40); at = long(w, 48);
     }
     if (at + size > blob.size) throw broken();
-    if (size > 500e6 || many > 5e6) throw new Error('There are too many files in this zip file.');
+    if (size > 500e6 || many > 5e6) throw new Error('This zip file has too many files.');
     const [c, w] = await piece(blob, at, size);
     try {
       for (let i = 0, p = 0; i < many; i++) {
@@ -482,7 +482,7 @@ const close = (m, from) => {
   /**
    * Notes from files, as a board of their own. `files` are { name, get }, where `get` gives the bytes. `missed` counts pictures
    * that aren't there or can't be read, and `odd` files that aren't notes. Once the pictures have `most` bytes, `over` counts those
-   * that are left out. The newest notes come first, so those keep theirs. `stop` can say that nobody waits for it any more.
+   * that are left out. The newest notes come first, so those keep theirs. `stop` can say that no one waits for it any more.
    */
   async function gather(files, progress = () => {}, { most = Infinity, stop = () => false } = {}) {
     const all = [], out = { missed: 0, odd: 0, over: 0 }, pictures = new Map(), have = new Set(files.map((f) => f.name));
@@ -549,7 +549,7 @@ const close = (m, from) => {
   async function bring(files, progress, o) {
     const all = [];
     for (const f of files) {
-      if (/\.(tgz|tar\.gz|tar)$/i.test(f.name)) throw new Error('This is a .tgz file, which Notes can’t open. Ask Google for a .zip file, or unpack it and choose the files of the folder Keep.');
+      if (/\.(tgz|tar\.gz|tar)$/i.test(f.name)) throw new Error('Notes can’t open .tgz files. Export from Google as .zip, or extract it and choose the files in the Keep folder.');
       if (ending(f.name) === 'zip') all.push(...await unpack(f.blob || new Blob([await f.get()]))); else all.push(f);
     }
     return gather(all, progress, o);

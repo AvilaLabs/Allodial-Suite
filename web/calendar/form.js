@@ -12,12 +12,12 @@ const line = (name, ...kids) => h('div', { class: 'alcal-line-of' }, mark(name),
 
 /** 10 minutes before, or for whole days, the day before at 17:00. */
 function remindWords(m, day, how) {
-  if (!day) return m === 0 ? 'When it begins' : m < 0 ? `${long(-m)} after it begins` : `${m % (7 * DAY) === 0 ? `${m / 7 / DAY} ${m === 7 * DAY ? 'week' : 'weeks'}` : long(m)} before`;
+  if (!day) return m === 0 ? 'At start time' : m < 0 ? `${long(-m)} after it begins` : `${m % (7 * DAY) === 0 ? `${m / 7 / DAY} ${m === 7 * DAY ? 'week' : 'weeks'}` : long(m)} before`;
   const n = Math.ceil(m / DAY), at = clock(mod(-m, DAY), how);
   return n <= 0 ? (n === 0 ? `On the day at ${at}` : `${-n} ${n === -1 ? 'day' : 'days'} later at ${at}`) : n === 1 ? `The day before at ${at}` : n === 7 ? `A week before at ${at}` : `${n} days before at ${at}`;
 }
 const REMIND = [0, 5, 10, 15, 30, 60, 120, DAY, 2 * DAY, 7 * DAY], REMIND_DAY = [-540, 420, 900, 2340, 9540];
-const ANSWER = { yes: ['Coming', 'check'], maybe: ['Maybe', 'time'], no: ['Not coming', 'close'], open: ['No answer yet', 'more'] };
+const ANSWER = { yes: ['Coming', 'check'], maybe: ['Maybe', 'time'], no: ['Not going', 'close'], open: ['No answer yet', 'more'] };
 const nameOf = (g, mail) => g?.name || mail;
 
 /** A field for a time zone. Cities can be typed, and the time that it is there now stands beside each. */
@@ -29,7 +29,7 @@ function zoneField(app, zone, label, changed, none, when = app.now) {
   const set = (z) => { now = z; field.value = say(z) || ''; pop?.close(true); changed(z); };
   const fill = (text) => {
     const words = Calendar.foldText(text).split(/[\s/]+/).filter(Boolean), exact = findZone(text), l = zones().filter(([z, t]) => z === exact || words.every((w) => t.includes(w))).slice(0, 80);
-    box.replaceChildren(...(none && !text ? [h('button', { type: 'button', role: 'option', tabindex: '-1', onclick: () => set(undefined) }, none)] : []), ...l.map(([z]) => h('button', { type: 'button', role: 'option', tabindex: '-1', onclick: () => set(z) }, h('span', {}, zoneCity(z), h('small', {}, z.includes('/') ? z.split('/')[0] : '')), h('small', {}, clock(div(toWall(z, app.now)), app.clock)))), ...(l.length ? [] : [h('p', {}, 'No place is called that. Try a larger city nearby.')]));
+    box.replaceChildren(...(none && !text ? [h('button', { type: 'button', role: 'option', tabindex: '-1', onclick: () => set(undefined) }, none)] : []), ...l.map(([z]) => h('button', { type: 'button', role: 'option', tabindex: '-1', onclick: () => set(z) }, h('span', {}, zoneCity(z), h('small', {}, z.includes('/') ? z.split('/')[0] : '')), h('small', {}, clock(div(toWall(z, app.now)), app.clock)))), ...(l.length ? [] : [h('p', {}, 'No results. Try a larger city nearby.')]));
   };
   const open = () => { if (pop) return; box = h('div', { class: 'alcal-times alcal-zones', role: 'listbox' }); fill(''); pop = app.layer.popup(field, box, { focus: false, inside: true, label, shut: () => { pop = null; field.value = say(now) || ''; } }); };
   field.addEventListener('focus', () => field.select()); field.addEventListener('click', open); field.addEventListener('input', () => { open(); fill(field.value); });
@@ -52,7 +52,7 @@ function ruleMaker(app, rule, day, changed, old) {
   let every = r.every, freq = r.freq;
   const tell = () => { const x = { freq, every, wkst: old ? r.wkst ?? 1 : app.first }; if (freq === 'WEEKLY') x.days = [...days].sort((a, b) => mod(a - app.first, 7) - mod(b - app.first, 7)).map((w) => [0, w]); if (freq === 'MONTHLY') { if (by === 'date') x.dates = [d]; else if (by === 'end') x.dates = [-1]; else x.days = [[by === 'last' ? -1 : n, weekday(day)]]; } if (ends === 'until') x.until = until; if (ends === 'times') x.times = times; changed(writeRule(x)); };
   const draw = () => {
-    const num = h('input', { class: 'alcal-field alcal-number', type: 'text', inputmode: 'numeric', 'aria-label': 'Every how many', value: String(every) });
+    const num = h('input', { class: 'alcal-field alcal-number', type: 'text', inputmode: 'numeric', 'aria-label': 'Repeat every', value: String(every) });
     num.addEventListener('input', () => { const v = parseInt(num.value, 10); if (v > 0 && v < 1000) { every = v; tell(); } }); num.addEventListener('blur', () => { num.value = String(every); });
     const unit = choice([['DAILY', 'days'], ['WEEKLY', 'weeks'], ['MONTHLY', 'months'], ['YEARLY', 'years']], freq, 'Days, weeks, months or years', (v) => { freq = v; tell(); draw(); el.querySelector('select').focus(); });
     const rowsOf = [h('div', { class: 'alcal-inline' }, 'Every', num, unit)];
@@ -61,7 +61,7 @@ function ruleMaker(app, rule, day, changed, old) {
     const more = [];
     if (ends === 'until') more.push(dayField(app, until, 'The last day', (v) => { until = Math.max(day, v); tell(); }).el);
     if (ends === 'times') { const t = h('input', { class: 'alcal-field alcal-number', type: 'text', inputmode: 'numeric', 'aria-label': 'How many times', value: String(times) }); t.addEventListener('input', () => { const v = parseInt(t.value, 10); if (v > 0 && v < 10000) { times = v; tell(); } }); more.push(t, 'times'); }
-    rowsOf.push(h('div', { class: 'alcal-inline' }, choice([['never', 'It goes on'], ['until', 'Until'], ['times', 'After']], ends, 'When it ends', (v) => { ends = v; tell(); draw(); }), more));
+    rowsOf.push(h('div', { class: 'alcal-inline' }, choice([['never', 'Never'], ['until', 'Until'], ['times', 'After']], ends, 'Ends', (v) => { ends = v; tell(); draw(); }), more));
     el.replaceChildren(...rowsOf);
   };
   draw();
@@ -139,27 +139,27 @@ class Form {
     out.push(h('div', { class: 'alcal-inline alcal-first' }, from.el, all));
     if (f.day) out.push(h('div', { class: 'alcal-inline' }, h('span', { class: 'alcal-to' }, 'to'), dayField(app, b, 'Last day', (d) => this.setEnd(d * DAY)).el));
     else {
-      const t1 = timeField(app, mod(f.start, DAY), 'Begins at', (m) => this.setStart(a * DAY + m)), t2 = timeField(app, mod(f.end, DAY), 'Ends at', (m) => this.setEnd((a === b || m > mod(f.start, DAY) ? a : a + 1) * DAY + m), () => mod(f.start, DAY)), away = b !== a;
+      const t1 = timeField(app, mod(f.start, DAY), 'Starts at', (m) => this.setStart(a * DAY + m)), t2 = timeField(app, mod(f.end, DAY), 'Ends at', (m) => this.setEnd((a === b || m > mod(f.start, DAY) ? a : a + 1) * DAY + m), () => mod(f.start, DAY)), away = b !== a;
       out.push(h('div', { class: 'alcal-inline' }, t1.el, 'to', t2.el, away && dayField(app, b, 'Last day', (d) => this.setEnd(d * DAY + mod(f.end, DAY))).el));
       const u = toUtc(f.zone, f.start, f.late), other = this.zones || (now.zone && now.zone !== app.zone) || now.toZone;
       if (other) {
-        out.push(h('div', { class: 'alcal-inline alcal-zone' }, zoneField(app, now.zone, 'Time zone', (z) => { this.now.zone = z; const g = this.facts(); this.set(this.times(g.start, g.end, { ...g, zone: z }), 'when'); }, 'The time wherever you are', u), now.toZone || this.ends2 ? ['to', zoneField(app, now.toZone || now.zone, 'Time zone of the end', (z) => { this.now.toZone = z; this.set({ to: undefined, ...forTimes(f.start, f.end, this.now.zone, z) }, 'when'); }, undefined, u)] : button('Ends elsewhere', () => { this.ends2 = true; this.draw('when'); }, 'quiet alcal-small-button')));
-        const e = toUtc(f.toZone, f.end, f.toLate); if (e < u) out.push(h('p', { class: 'alcal-hint alcal-wrong' }, 'It ends before it begins. Have a look at the zones.'));
+        out.push(h('div', { class: 'alcal-inline alcal-zone' }, zoneField(app, now.zone, 'Time zone', (z) => { this.now.zone = z; const g = this.facts(); this.set(this.times(g.start, g.end, { ...g, zone: z }), 'when'); }, 'Your local time', u), now.toZone || this.ends2 ? ['to', zoneField(app, now.toZone || now.zone, 'Time zone of the end', (z) => { this.now.toZone = z; this.set({ to: undefined, ...forTimes(f.start, f.end, this.now.zone, z) }, 'when'); }, undefined, u)] : button('Ends elsewhere', () => { this.ends2 = true; this.draw('when'); }, 'quiet alcal-small-button')));
+        const e = toUtc(f.toZone, f.end, f.toLate); if (e < u) out.push(h('p', { class: 'alcal-hint alcal-wrong' }, 'The end is before the start. Check the time zones.'));
         else if (now.zone && now.zone !== app.zone) out.push(h('p', { class: 'alcal-hint' }, `That is ${whenWords(app.shownOf(now), { clock: app.clock, today: app.today })} here.`));
       }
       // A time that the clocks leave out or have twice
-      if (toWall(f.zone, u) !== f.start) out.push(h('p', { class: 'alcal-hint' }, `The clocks go forward then, and ${clock(f.start, app.clock)} is left out. It begins at ${clock(toWall(f.zone, u), app.clock)}.`));
-      else if (isLate(f.zone, toUtc(f.zone, f.start, true))) out.push(h('p', { class: 'alcal-hint' }, `The clocks go back then, and ${clock(f.start, app.clock)} comes twice. It begins the ${f.late ? 'second' : 'first'} time. `, button(`Take the ${f.late ? 'first' : 'second'}`, () => this.set({ to: undefined, ...forTimes(f.start, f.end, now.zone, now.toZone, !f.late, f.toLate) }, 'when'), 'link')));
+      if (toWall(f.zone, u) !== f.start) out.push(h('p', { class: 'alcal-hint' }, `The clocks go forward that day, so ${clock(f.start, app.clock)} doesn’t exist. It starts at ${clock(toWall(f.zone, u), app.clock)}.`));
+      else if (isLate(f.zone, toUtc(f.zone, f.start, true))) out.push(h('p', { class: 'alcal-hint' }, `The clocks go back that day, so ${clock(f.start, app.clock)} happens twice. It starts the ${f.late ? 'second' : 'first'} time. `, button(`Take the ${f.late ? 'first' : 'second'}`, () => this.set({ to: undefined, ...forTimes(f.start, f.end, now.zone, now.toZone, !f.late, f.toLate) }, 'when'), 'link')));
     }
     if (!f.day && !this.zones && (!now.zone || now.zone === app.zone) && !now.toZone) out.push(button('Time zone', () => { this.zones = true; this.draw('when'); this.parts.when.querySelector('.alcal-zone input')?.focus(); }, 'quiet alcal-small-button'));
     return out;
   }
   repeatPart() {
     const { app, now } = this, day = div(this.facts().start / DAY);
-    if (this.orig?.part || (this.at && app.book.events.get(this.at.id)?.part)) return h('p', { class: 'alcal-hint' }, 'You were invited to this date of a repeating event only.');
+    if (this.orig?.part || (this.at && app.book.events.get(this.at.id)?.part)) return h('p', { class: 'alcal-hint' }, 'You were only invited to this date of a repeating event.');
     // If only the day has changed, the rule moves with it once this is kept, and is shown that way.
     const rule = now.repeat && now.repeat === this.orig?.repeat ? movedRule(now.repeat, div(facts(cleanEvent({ id: 'x', ...pickWhen(this.orig) })).start / DAY), day) : now.repeat, l = usualRules(day, app.first), words = rule && ruleWords(rule, day * DAY, app.first), here = !rule || l.some(([r]) => r === rule);
-    const el = [choice([['', 'Doesn’t repeat'], ...l, ...(here || this.custom ? [] : [[rule, words]]), ['+', this.custom ? 'As set here' : 'In another way …']], this.custom ? '+' : rule || '', 'Repeats', (v) => { this.custom = v === '+'; if (v === '+') { this.now.repeat ||= l[1][0]; this.set({}, 'repeat'); this.parts.repeat.querySelector('.alcal-number')?.focus(); } else this.set({ repeat: v || undefined }, 'repeat'); })];
+    const el = [choice([['', 'Doesn’t repeat'], ...l, ...(here || this.custom ? [] : [[rule, words]]), ['+', this.custom ? 'As set here' : 'Custom…']], this.custom ? '+' : rule || '', 'Repeats', (v) => { this.custom = v === '+'; if (v === '+') { this.now.repeat ||= l[1][0]; this.set({}, 'repeat'); this.parts.repeat.querySelector('.alcal-number')?.focus(); } else this.set({ repeat: v || undefined }, 'repeat'); })];
     if (this.custom) { const say = h('p', { class: 'alcal-hint' }, words || ''), make = ruleMaker(app, rule, day, (r) => { this.set({ repeat: r }); say.textContent = ruleWords(r, day * DAY, app.first); }, !!now.repeat && now.repeat === this.orig?.repeat); el.push(make.el, say); }
     return el;
   }
@@ -167,8 +167,8 @@ class Form {
     const field = (k, name, more = {}) => { const i = h('input', { class: 'alcal-field', placeholder: name, 'aria-label': name, maxlength: '2000', value: this.now[k] || '', ...more }); i.addEventListener('input', () => this.set({ [k]: i.value.trim() || undefined })); return i; };
     const { meet } = this.app.options, { now } = this;
     if (now.lead && now.link) {
-      const kinds = choice([[0, 'You let people in'], [1, 'Anybody with the link comes in']], +(meet ? meet.isFree(now.lead) : 0), 'Who comes in', (v) => meet.other(now.lead, v === 1).then((m) => { if (m) this.set(m, 'place'); }, (e) => this.app.layer.toast(e.message)));
-      return [field('place', 'Place'), h('div', { class: 'alcal-inline' }, h('span', { class: 'alcal-meet' }, 'Meeting'), meet && kinds, button('Copy the link', () => navigator.clipboard.writeText(now.link).then(() => this.app.layer.toast('Copied')), 'quiet alcal-small-button'), round('close', 'Take the meeting off', () => this.set({ link: undefined, lead: undefined }, 'place')))];
+      const kinds = choice([[0, 'Approve people before they join'], [1, 'Anyone with the link can join']], +(meet ? meet.isFree(now.lead) : 0), 'Who can join', (v) => meet.other(now.lead, v === 1).then((m) => { if (m) this.set(m, 'place'); }, (e) => this.app.layer.toast(e.message)));
+      return [field('place', 'Place'), h('div', { class: 'alcal-inline' }, h('span', { class: 'alcal-meet' }, 'Meeting'), meet && kinds, button('Copy the link', () => navigator.clipboard.writeText(now.link).then(() => this.app.layer.toast('Copied')), 'quiet alcal-small-button'), round('close', 'Remove the meeting', () => this.set({ link: undefined, lead: undefined }, 'place')))];
     }
     const adds = meet && !now.link && !this.linkOpen && (!now.by || this.app.isMe(now.by.mail)) && button('Add a meeting', (e) => { const b = e.currentTarget; b.disabled = true; meet.make().then((m) => { if (m) this.set(m, 'place'); else b.disabled = false; }, (x) => { b.disabled = false; this.app.layer.toast(x.message); }); }, 'quiet alcal-small-button');
     return [field('place', 'Place'), adds, now.link || this.linkOpen ? field('link', 'Link for a call', { inputmode: 'url' }) : button('Add a link for a call', () => { this.linkOpen = true; this.draw('place'); this.parts.place.querySelectorAll('input')[1].focus(); }, 'quiet alcal-small-button')];
@@ -186,15 +186,15 @@ class Form {
       this.set({ guests: n, ...(me[0] && { by: { ...me[0] } }) }, 'guests'); this.parts.guests.querySelector('[aria-label="Add a guest"]').focus();
     };
     add.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); e.stopPropagation(); if (add.value.trim()) take(); else if (e.key === 'Enter') this.keep(); } }); add.addEventListener('change', () => { if (add.value.trim()) take(); });
-    return [...list, add, list.length > 0 && h('p', { class: 'alcal-hint' }, app.options.send ? 'When you have saved this, you can write to them.' : 'This calendar can’t write to anybody. Once it is saved, you can give your guests the invitation as a file.')];
+    return [...list, add, list.length > 0 && h('p', { class: 'alcal-hint' }, app.options.send ? 'You can email them after you save.' : 'This calendar can’t send email. After you save, you can share the invitation as a file.')];
   }
   remindPart() {
     const { app, now } = this, f = this.facts(), l = now.remind || [], usual = f.day ? REMIND_DAY : REMIND, put = (n) => this.set({ remind: n.length ? [...new Set(n)].sort((a, b) => a - b) : undefined }, 'remind');
-    return [...l.map((m, i) => h('div', { class: 'alcal-inline' }, choice([...new Set([...usual, m])].sort((a, b) => a - b).map((x) => [x, remindWords(x, f.day, app.clock)]), m, `Reminder ${i + 1}`, (v) => put(l.map((x, k) => (k === i ? +v : x)))), round('close', 'Take this reminder off', () => put(l.filter((_, k) => k !== i))))), l.length < 5 && button(l.length ? 'Another reminder' : 'Add a reminder', () => { put([...l, usual.find((x) => !l.includes(x) && (f.day || x >= 10)) ?? 0]); this.parts.remind.querySelectorAll('select')[(this.now.remind || []).length - 1]?.focus(); }, 'quiet alcal-small-button'), l.length > 0 && h('p', { class: 'alcal-hint' }, 'You are reminded while a calendar is open. When none is open, nothing can remind you.')];
+    return [...l.map((m, i) => h('div', { class: 'alcal-inline' }, choice([...new Set([...usual, m])].sort((a, b) => a - b).map((x) => [x, remindWords(x, f.day, app.clock)]), m, `Reminder ${i + 1}`, (v) => put(l.map((x, k) => (k === i ? +v : x)))), round('close', 'Remove reminder', () => put(l.filter((_, k) => k !== i))))), l.length < 5 && button(l.length ? 'Another reminder' : 'Add a reminder', () => { put([...l, usual.find((x) => !l.includes(x) && (f.day || x >= 10)) ?? 0]); this.parts.remind.querySelectorAll('select')[(this.now.remind || []).length - 1]?.focus(); }, 'quiet alcal-small-button'), l.length > 0 && h('p', { class: 'alcal-hint' }, 'Reminders only show while a calendar is open.')];
   }
   lastPart() {
     const { app, now } = this, cals = app.book.calsInOrder();
-    return [cals.length > 1 && choice(cals.map((c) => [c.cal, c.name || 'No name']), app.book.calOf(now)?.cal, 'Calendar', (v) => this.set({ cal: v })), colours(now.color, (c) => this.set({ color: c }), 'The color of the calendar'), h('div', { class: 'alcal-inline' }, choice([['', 'You are busy then'], ['1', 'You are free then']], now.free ? '1' : '', 'Busy or free', (v) => this.set({ free: v ? true : undefined })), tick('Private', now.secret, (v) => this.set({ secret: v || undefined })))];
+    return [cals.length > 1 && choice(cals.map((c) => [c.cal, c.name || 'No name']), app.book.calOf(now)?.cal, 'Calendar', (v) => this.set({ cal: v })), colours(now.color, (c) => this.set({ color: c }), 'The color of the calendar'), h('div', { class: 'alcal-inline' }, choice([['', 'Show as busy'], ['1', 'Show as free']], now.free ? '1' : '', 'Busy or free', (v) => this.set({ free: v ? true : undefined })), tick('Private', now.secret, (v) => this.set({ secret: v || undefined })))];
   }
   othersPart() { return othersOf(this.app, this.now, (field, value, use) => { const others = this.now.others.filter(([k, v]) => !(k === field && same(v, value))), change = { others: others.length ? others : undefined }; if (use) Object.assign(change, field === 'when' ? { to: undefined, zone: undefined, toZone: undefined, ...value } : { [field]: value }); this.set(change); this.draw(); this.show(); }); }
 
@@ -232,14 +232,14 @@ class Form {
   leave() {
     const { app } = this;
     if (!this.dirty && !this.steps) { app.closeForm(); return; }
-    const box = app.layer.dialog('Keep what you changed?', h('p', {}, this.at && !this.fresh ? 'This event has changes that aren’t kept yet.' : 'This event isn’t in your calendar yet.'), [button('Don’t keep it', () => { box.close(true); const was = this.back(); app.closeForm(); if (was) app.kept(); }), button('Go on', () => box.close()), button('Save', () => { box.close(true); this.keep(); }, 'solid')]);
+    const box = app.layer.dialog('Save changes?', h('p', {}, this.at && !this.fresh ? 'This event has unsaved changes.' : 'This event isn’t saved yet.'), [button('Don’t keep it', () => { box.close(true); const was = this.back(); app.closeForm(); if (was) app.kept(); }), button('Keep editing', () => box.close()), button('Save', () => { box.close(true); this.keep(); }, 'solid')]);
   }
   /** Somebody else has changed the file. What was typed here stays. */
   renew() {
     const d = this.diff, was = this.now;
     if (!this.at) return;
     const o = this.read();
-    if (!o) { this.orig = null; this.at = null; this.gone = true; this.app.layer.toast('Somebody has deleted this event. If you save it, it is there again'); this.head(); return; }
+    if (!o) { this.orig = null; this.at = null; this.gone = true; this.app.layer.toast('Someone deleted this event. Saving will restore it'); this.head(); return; }
     this.orig = o; this.now = { ...o, notes: o.notes ? plainNotes(o.notes) : undefined }; const notes0 = this.now.notes; for (const [k, v] of Object.entries(d)) this.now[k] = v; this.wasNotes = notes0;
     if (same(was, this.now)) return;
     const el = document.activeElement, on = this.el.contains(el) && el.getAttribute('aria-label'), sel = on && 'selectionStart' in el ? [el.selectionStart, el.selectionEnd, el.value] : null;
@@ -254,7 +254,7 @@ const pickWhen = (e) => Object.fromEntries(WHENS.filter((k) => e[k] !== undefine
 /** What two people have written into the same place at the same time. The other one is kept until somebody chooses. */
 function othersOf(app, e, pick) {
   const NAME = { title: 'title', place: 'place', link: 'link', repeat: 'repeating', when: 'time' };
-  return (e.others || []).map(([k, v]) => h('div', { class: 'alcal-other' }, h('p', {}, `Another ${NAME[k] || k} was written at the same time. `, h('strong', {}, k === 'when' ? whenWords(app.shownOf({ ...v }), { clock: app.clock, today: app.today }) : k === 'repeat' ? (v ? ruleWords(v, facts(cleanEvent({ id: 'x', ...pickWhen(e) })).start, app.first) : 'Doesn’t repeat') : String(v ?? 'Nothing'))), !app.readonly && h('div', { class: 'actions' }, button('Take that one', () => pick(k, v, true)), button('Leave it as it is', () => pick(k, v, false)))));
+  return (e.others || []).map(([k, v]) => h('div', { class: 'alcal-other' }, h('p', {}, `Another ${NAME[k] || k} was entered at the same time. `, h('strong', {}, k === 'when' ? whenWords(app.shownOf({ ...v }), { clock: app.clock, today: app.today }) : k === 'repeat' ? (v ? ruleWords(v, facts(cleanEvent({ id: 'x', ...pickWhen(e) })).start, app.first) : 'Doesn’t repeat') : String(v ?? 'Nothing'))), !app.readonly && h('div', { class: 'actions' }, button('Use this one', () => pick(k, v, true)), button('Don’t change it', () => pick(k, v, false)))));
 }
 
 // ---- the card -------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -269,7 +269,7 @@ function card(app, s) {
   if (e.place) out.push(line('place', h('p', {}, linked(e.place))));
   const { meet } = app.options;
   if (e.link && e.lead && meet) out.push(line('link', h('p', {}, button('Start the meeting', () => meet.start(e.lead), 'solid alcal-small-button'), ' ', button('Copy the link', () => navigator.clipboard.writeText(e.link).then(() => app.layer.toast('Copied')), 'quiet alcal-small-button'))));
-  else if (e.link) { const l = /^https?:/i.test(e.link) ? link(e.link, 'Join the call') : h('p', {}, e.link); if (meet) l.addEventListener('click', (x) => { if (meet.join(e.link)) x.preventDefault(); }); out.push(line('link', l)); if (e.lead) out.push(h('p', { class: 'alcal-hint' }, 'Start this meeting from Drive in a browser on a computer. With the link you only come in as a guest.')); }
+  else if (e.link) { const l = /^https?:/i.test(e.link) ? link(e.link, 'Join the call') : h('p', {}, e.link); if (meet) l.addEventListener('click', (x) => { if (meet.join(e.link)) x.preventDefault(); }); out.push(line('link', l)); if (e.lead) out.push(h('p', { class: 'alcal-hint' }, 'To host this meeting, start it from Drive. With the link you join as a guest.')); }
   if (e.notes) out.push(line('notes', h('p', { class: 'alcal-notes' }, linked(plainNotes(e.notes)))));
   if (guests.length) { const n = (a) => guests.filter(([, g]) => (g.answer || 'open') === a).length, some = ['yes', 'maybe', 'no', 'open'].filter(n).map((a) => `${n(a)} ${{ yes: 'coming', maybe: 'maybe', no: 'not coming', open: 'haven’t answered' }[a]}`.replace('1 haven’t', '1 hasn’t')); out.push(line('people', h('p', {}, `${guests.length} ${guests.length === 1 ? 'guest' : 'guests'}`, h('small', {}, some.join(', '))), h('div', { class: 'alcal-guests' }, guests.slice(0, 200).map(([m, g]) => h('div', { class: `alcal-guest alcal-a-${g.answer || 'open'}` }, mark((ANSWER[g.answer] || ANSWER.open)[1]), h('span', {}, app.isMe(m) ? `${nameOf(g, m)} (you)` : nameOf(g, m), g.words ? h('small', {}, `“${g.words}”`) : null), h('span', { class: 'alcal-sr' }, (ANSWER[g.answer] || ANSWER.open)[0])))))); }
   if (e.remind?.length) out.push(line('bell', h('p', {}, e.remind.map((m) => remindWords(m, s.day, app.clock)).map((x, i) => (i ? x[0].toLowerCase() + x.slice(1) : x)).join(', '))));

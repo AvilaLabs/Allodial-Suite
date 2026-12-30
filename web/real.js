@@ -214,7 +214,7 @@ function makeReal() {
       fresh.delete(id);
       if (!e) continue;
       if (!f) files.set(e.id, (f = { id: e.id, v: [], sync: { state: 'safe' } }));
-      // What was just sent from here doesn't have to be fetched to be shown. Somebody else may have written since, so the newest isn't always the one.
+      // What was just sent from here doesn't have to be fetched to be shown. Someone else may have written since, so the newest isn't always the one.
       const mine = f.v[f.v.length - 1], theirs = e.life[e.life.length - 1], own = mine?.made && e.life.find((l) => l[6] === mine.made);
       if (own && mine.body?.blob && !bodies.has(own[8])) bodies.set(own[8], mine.body);
       f.v = e.life.map(([t, by, act, name, parent, gone, ver, size, hash]) => ({ t, by: who(by), act, name, parent, gone, ver, size, body: e.folder ? undefined : known(e.id, ver, size, hash) }));
@@ -258,7 +258,7 @@ function makeReal() {
    *  Those numbered in `earlier` can take a confirmation each on a signing device, so only ask for one that is missing.
    *  With `shows` the answer only counts to show that somebody may add a device. */
   async function askApp(heard, earlier = [], shows) {
-    if (!program && !['127.0.0.1', 'localhost'].includes(location.hostname)) throw new Error('Allodial Key can only open a Drive that runs on this computer so far.');
+    if (!program && !['127.0.0.1', 'localhost'].includes(location.hostname)) throw new Error('For now, Allodial Key can only open Drive when it runs on this computer.');
     const to = await tell('askApp', !!shows);
     onkey = heard;
     const q = new URLSearchParams({ action: 'key', context: 'program:allodial-suite', to, return: program ? 'http://127.0.0.1:7391/' : location.origin + '/', ...(earlier.length ? { earlier: earlier.join() } : {}) });
@@ -313,7 +313,7 @@ function makeReal() {
     window.fromDesktop = (what, x) => {
       if (what === 'folder') { desktop.folder = x; desktop.changed(); }
       else if (what === 'answer') tell('answer', x).catch(() => {});
-      else if (what === 'nokey') onkey('no', 'Allodial Key can’t be reached. Start it on this computer, and then try again.');
+      else if (what === 'nokey') onkey('no', 'Can’t connect to Allodial Key. Start it on this computer and try again.');
       else if (what === 'saved') desktop.saved();
     };
   }

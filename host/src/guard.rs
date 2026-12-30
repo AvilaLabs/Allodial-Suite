@@ -511,7 +511,7 @@ impl Lines {
     }
 }
 
-const RESTS: &str = "is only asked while Drive is open";
+const RESTS: &str = "is only checked while Drive is open";
 
 impl Carry for Lines {
     fn carry(&self, body: &[u8]) -> Result<Vec<u8>> {
@@ -520,7 +520,7 @@ impl Carry for Lines {
             // What a key shows to one server would open its place there. This one has proven that it has the key in its code, and gets
             // only what is meant for that one, whatever it says about itself.
             Some((at, ..)) if at != group.which => {
-                return Err(Fail::Elsewhere("isn't the one that was meant".into()));
+                return Err(Fail::Elsewhere("isn't the right server".into()));
             }
             w => w.map_or(body, |w| w.2),
         };
@@ -613,7 +613,7 @@ impl Line {
         s.write_all(&hello)?;
         let mut back = [0; HELLO];
         s.read_exact(&mut back).map_err(|e| match e.kind() {
-            ErrorKind::UnexpectedEof => std::io::Error::other("didn't let this device in. Its code may be an old one"),
+            ErrorKind::UnexpectedEof => std::io::Error::other("didn't let this device in. The code may be out of date"),
             _ => e,
         })?;
         let ends = k.enter(&back).ok_or_else(|| std::io::Error::other("isn't the one this device knows"))?;
@@ -660,7 +660,7 @@ fn judge(a: Vec<u8>) -> Result<Vec<u8>> {
     match a.split_first() {
         Some((0, rest)) => Ok(rest.to_vec()),
         Some((how, rest)) => Err(refused((*how).into(), rest)),
-        None => Err(Fail::Host("gave an answer that makes no sense".into())),
+        None => Err(Fail::Host("gave an invalid response".into())),
     }
 }
 

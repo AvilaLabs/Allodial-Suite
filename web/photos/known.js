@@ -4,7 +4,7 @@
 (() => {
 const P = globalThis.Photos, F = P.format, D = P.dates, { HOW } = P, { mark, button, dialog } = P.ui, { size } = P.given;
 
-const SOURCE = { [HOW.picture]: 'From the picture', [HOW.video]: 'From the clock of the video, shown as it was here', [HOW.name]: 'From the name of the file, as the picture has no date', [HOW.file]: 'This is when it came into Drive. The picture has no date', 5: 'You set this date' };
+const SOURCE = { [HOW.picture]: 'From the picture', [HOW.video]: 'From the video, in your local time', [HOW.name]: 'From the file name', [HOW.file]: 'Date added to Drive', 5: 'Set by you' };
 const degrees = (n, a, b) => `${Math.abs(n).toFixed(5)}° ${n < 0 ? b : a}`;
 const second = (s) => (s >= 0.4 ? `${+s.toFixed(1)} s` : `1/${Math.round(1 / s)} s`);
 const zoneSaid = (z) => (z === null || z === undefined ? '' : ` (UTC${z < 0 ? '−' : '+'}${Math.floor(Math.abs(z) / 60)}${z % 60 ? `:${String(Math.abs(z) % 60).padStart(2, '0')}` : ''})`);
@@ -29,14 +29,14 @@ function known(app, it, r) {
   el.append(row(it.video ? 'video' : 'file', it.name, [mp, mp && !it.video && `${(f.w * f.h / 1e6).toFixed(1).replace('.0', '')} MP`, f?.long && D.said.long(f.long), size(it.size)].filter(Boolean).join('   '), it.dirs.length ? app.drive.folderName(it.dirs.at(-1)) : 'Not in a folder'));
   if (it.lat !== null) {
     const near = P.finding.near(it.lat, it.lon), said = `${degrees(it.lat, 'N', 'S')}, ${degrees(it.lon, 'E', 'W')}`;
-    el.append(row('place', near ? P.finding.placeFull(near) : 'Far from any town in the list', said, near && 'The nearest town in a small list that comes with Photos'));
+    el.append(row('place', near ? P.finding.placeFull(near) : 'No town nearby', said, near && 'Nearest town. Looked up on this device'));
   }
   const inside = [...book.doc.albums.values()].filter((a) => a.pics.has(it.id));
   if (inside.length) el.append(row('albums', h('span', { class: 'alp-links' }, inside.map((a) => h('button', { type: 'button', onclick: () => app.go(`album:${a.id}`) }, a.name || 'Album')))));
-  if (it.hide) el.append(row('archive', 'Archived', 'It isn’t in the timeline. It is still in Drive and in your albums.'));
+  if (it.hide) el.append(row('archive', 'Archived', 'Hidden from the timeline. Still in Drive and in your albums.'));
   if (p.was) {
     const there = app.drive.versions(it.id).some((v) => v.is === p.was);
-    el.append(row('edit', 'Edited', there ? `The original is an older version of this file. ${app.staysFor()}` : 'The original isn’t in Drive any more, as old versions go after a while.', there && !ro && button('Go back to the original', () => app.original(it.id), 'quiet alp-small')));
+    el.append(row('edit', 'Edited', there ? `The original is an older version of this file. ${app.staysFor()}` : 'The original is no longer in Drive.', there && !ro && button('Revert to original', () => app.original(it.id), 'quiet alp-small')));
   }
   return el;
 }
@@ -49,11 +49,11 @@ function dateDialog(app, ids) {
     const to = F.when(time.value ? `${day.value}T${time.value.length === 5 ? `${time.value}:00` : time.value}` : day.value);
     if (!to) { says.textContent = 'This isn’t a date.'; day.focus(); return; }
     const by = D.fromText(to) - (time.value ? it.t : Math.floor(it.t / D.DAY) * D.DAY);
-    app.change({ pics: list.map((x) => F.pic({ ...app.book.pic(x.id), when: one ? to : D.toText(x.t + by, x.day), also: undefined })) }, 'the date', one ? 'The date is changed' : `${P.given.count(list.length, 'date')} changed`);
+    app.change({ pics: list.map((x) => F.pic({ ...app.book.pic(x.id), when: one ? to : D.toText(x.t + by, x.day), also: undefined })) }, 'the date', one ? 'Date changed' : `${P.given.count(list.length, 'date')} changed`);
     box.close();
   };
-  const own = list.some((x) => app.book.pic(x.id).when), box = dialog(one ? 'Date and time' : `Date of ${list.length} pictures`, h('div', {}, h('p', {}, one ? 'The clock where the picture was taken. Without a time it counts as the beginning of the day. The file itself stays as it is.' : 'This is for the first of them. The others move by the same time, so the time between them stays. The files themselves stay as they are.'), h('div', { class: 'alp-two' }, day, time), says),
-    [own && button(one ? 'Use the date of the file' : 'Use the dates of the files', () => { app.change({ pics: list.map((x) => F.pic({ ...app.book.pic(x.id), when: undefined, also: undefined })) }, 'the date', 'The date is the one of the file again'); box.close(); }), button('Cancel', () => box.close()), button('Change', ok, 'solid')].filter(Boolean));
+  const own = list.some((x) => app.book.pic(x.id).when), box = dialog(one ? 'Date and time' : `Date of ${list.length} pictures`, h('div', {}, h('p', {}, one ? 'Local time where the photo was taken. The file itself isn’t changed.' : 'Sets the date of the first photo. The others shift by the same amount. The files themselves aren’t changed.'), h('div', { class: 'alp-two' }, day, time), says),
+    [own && button(one ? 'Use the date of the file' : 'Use the dates of the files', () => { app.change({ pics: list.map((x) => F.pic({ ...app.book.pic(x.id), when: undefined, also: undefined })) }, 'the date', 'Date reset'); box.close(); }), button('Cancel', () => box.close()), button('Change', ok, 'solid')].filter(Boolean));
   box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); ok(); } });
 }
 Object.assign(P, { known, dateDialog });

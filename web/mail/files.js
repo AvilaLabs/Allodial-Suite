@@ -269,8 +269,8 @@ Object.assign(Mail, {
   blank: () => Mail.files.write(Mail.files.make('accounts')),
   merge: (base, one, other) => Mail.files.merge(base, one, other),
   preview(bytes) {
-    const says = { accounts: 'Your accounts', state: 'Where your mail is', changes: 'What changed last', drafts: 'Drafts', letters: 'Mail', list: 'A list of mail', fresh: 'New mail', part: 'A file for a draft' }, f = Mail.files.read(bytes);
-    return { title: says[f.kind], paras: [['letters', 'list', 'fresh'].includes(f.kind) ? `${f.rows.size} mails` : 'Allodial Mail looks after this file.'] };
+    const says = { accounts: 'Your accounts', state: 'Where your mail is', changes: 'Recently changed', drafts: 'Drafts', letters: 'Mail', list: 'A list of mail', fresh: 'New email', part: 'A file for a draft' }, f = Mail.files.read(bytes);
+    return { title: says[f.kind], paras: [['letters', 'list', 'fresh'].includes(f.kind) ? `${f.rows.size} mails` : 'Used by Allodial Mail.'] };
   },
   text: () => '', // Mail has a search of its own
   imports: {}, exports: {},

@@ -120,7 +120,7 @@ final class Files {
     byte[] taken(String id, String what, byte[] body) {
         int n = number(id);
         Out o = out.get(n);
-        if (o == null) return Core.said(3, "Nobody waits for it any more.");
+        if (o == null) return Core.said(3, "This was canceled.");
         try {
             if (what.isEmpty()) {
                 o.bytes.write(body);
@@ -131,7 +131,7 @@ final class Files {
             if (what.equals("off")) DocumentsContract.deleteDocument(from, o.to);
             return new byte[] {0};
         } catch (IOException | RuntimeException e) {
-            return Core.said(4, e.getMessage() != null && e.getMessage().contains("ENOSPC") ? "There is no room left." : "It can't be written there.");
+            return Core.said(4, e.getMessage() != null && e.getMessage().contains("ENOSPC") ? "Your phone is out of space." : "Can't save there.");
         }
     }
 

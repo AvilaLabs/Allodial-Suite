@@ -39,11 +39,11 @@ function cells(text) {
 const simple = (s) => S.fold(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 /** What a column can be, as [name, what the reader sees, group]. A number after # says which of several it belongs to. */
 const TARGETS = [
-  ['skip', 'Leave out'], ['own', 'A field of its own'],
-  ['name.full', 'Whole name', 'Name'], ['name.first', 'First name', 'Name'], ['name.middle', 'Middle name', 'Name'], ['name.last', 'Last name', 'Name'], ['name.prefix', 'Title before the name', 'Name'], ['name.suffix', 'After the name', 'Name'], ['name.nick', 'Nickname', 'Name'], ['name.as', 'Shown as', 'Name'], ['name.firstSound', 'First name, how it sounds', 'Name'], ['name.middleSound', 'Middle name, how it sounds', 'Name'], ['name.lastSound', 'Last name, how it sounds', 'Name'],
+  ['skip', 'Skip'], ['own', 'A field of its own'],
+  ['name.full', 'Whole name', 'Name'], ['name.first', 'First name', 'Name'], ['name.middle', 'Middle name', 'Name'], ['name.last', 'Last name', 'Name'], ['name.prefix', 'Name prefix', 'Name'], ['name.suffix', 'After the name', 'Name'], ['name.nick', 'Nickname', 'Name'], ['name.as', 'Shown as', 'Name'], ['name.firstSound', 'First name (phonetic)', 'Name'], ['name.middleSound', 'Middle name (phonetic)', 'Name'], ['name.lastSound', 'Last name (phonetic)', 'Name'],
   ['tel', 'Phone', 'Reach'], ...C.LABELS.tel.map((l) => [`tel:${l}`, `Phone, ${l}`, 'Reach']), ['mail', 'Email', 'Reach'], ['mail:home', 'Email, home', 'Reach'], ['mail:work', 'Email, work', 'Reach'], ['web', 'Website', 'Reach'], ['chat', 'Messages', 'Reach'],
   ...['', ':home', ':work', ':other'].flatMap((l) => [['whole', 'Address'], ['street', 'Street'], ['more', 'Second line'], ['city', 'City'], ['region', 'State or region'], ['code', 'Postal code'], ['country', 'Country'], ['box', 'PO box']].map(([k, w]) => [`addr.${k}${l}`, l ? `${w}, ${l.slice(1)}` : w, 'Address'])),
-  ['work.company', 'Company', 'Work'], ['work.title', 'Job title', 'Work'], ['work.department', 'Department', 'Work'], ['work.sound', 'Company, how it sounds', 'Work'],
+  ['work.company', 'Company', 'Work'], ['work.title', 'Job title', 'Work'], ['work.department', 'Department', 'Work'], ['work.sound', 'Company (phonetic)', 'Work'],
   ['date:birthday', 'Birthday', 'More'], ['date:anniversary', 'Anniversary', 'More'], ['date', 'Date', 'More'], ['rel', 'Relation', 'More'], ['rel:spouse', 'Spouse', 'More'], ['rel:manager', 'Manager', 'More'], ['rel:assistant', 'Assistant', 'More'], ['rel:child', 'Child', 'More'], ['note', 'Note', 'More'], ['labels', 'Labels', 'More'], ['label', 'Label of the column next to it', 'More'],
 ];
 const HEADS = new Map(), put = (to, ...names) => names.forEach((n) => HEADS.set(simple(n), to));
@@ -186,7 +186,7 @@ function write(book, { people: list } = {}) {
   let guarded = 0;
   const line = (f) => cols.map((c) => { const s = f(c) || '', g = guard(s); if (g !== s) guarded++; return cell(g); }).join(',');
   const text = [cols.map((c) => cell(c[0])).join(','), ...all.map((p) => line((c) => c[1](p)))].join('\r\n') + '\r\n';
-  const left = []; if (all.some((p) => p.pics.length)) left.push('pictures'); if (all.some((p) => p.vcard.length || p.also.length)) left.push('fields that came from other programs and aren’t shown here');
+  const left = []; if (all.some((p) => p.pics.length)) left.push('pictures'); if (all.some((p) => p.vcard.length || p.also.length)) left.push('fields from other programs that aren’t shown here');
   return { text, guarded, left };
 }
 C.csv = { cells, look, people, write, heading, TARGETS, dateFrom };

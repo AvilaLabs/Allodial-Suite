@@ -42,11 +42,11 @@ function ready(book, found) {
 const count = (n, one, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
 /** What came in and what didn't, in sentences. The first is the most important one. */
 function said(found, came, same) {
-  const l = [`${came ? count(came, 'person', 'people') : 'Nobody'} came in${found.all > came ? `, out of ${found.all.toLocaleString('en')} in the file` : ''}.`];
+  const l = [`${came ? count(came, 'person', 'people') : 'No one'} came in${found.all > came ? `, out of ${found.all.toLocaleString('en')} in the file` : ''}.`];
   if (same) l.push(`${same === 1 ? 'One was' : `${same.toLocaleString('en')} were`} there already, just like that, and ${same === 1 ? 'was' : 'were'} left out.`);
   return [...l, ...found.problems];
 }
-/** A new book with everybody from a file. What there is to say is shown when it is opened for the first time. */
+/** A new book with everybody from a file. Main point is shown when it is opened for the first time. */
 function fresh(found, name) {
   const book = F.make(), r = ready(book, found);
   for (const p of r.people) book.people.set(p.id, p);
@@ -69,7 +69,7 @@ const exports = {
 const alive = (book) => [...book.people.values()].filter((p) => !p.gone);
 function preview(bytes) {
   const book = F.read(bytes), all = S.usual().arrange(alive(book), book.sort);
-  return { title: all.length ? count(all.length, 'person', 'people') : 'Nobody yet', paras: all.slice(0, 14).map((x) => F.nameOf(x.p).slice(0, 60) || 'No name') };
+  return { title: all.length ? count(all.length, 'person', 'people') : 'No one yet', paras: all.slice(0, 14).map((x) => F.nameOf(x.p).slice(0, 60) || 'No name') };
 }
 /** Every word of a person that somebody could look for. */
 function wordsOf(p) {

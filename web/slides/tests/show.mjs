@@ -24,7 +24,7 @@ live('show', 7705, async (w) => {
   await p.key('l'); await p.mouse('mouseMoved', 500, 300); await sleep(60); check('a pointer', await p.js(`!document.querySelector('.sl-laser').hidden`)); await p.shot('show-pointer'); await p.key('l');
   await p.key('2'); await p.key('Enter'); check('a number and Enter', await now() === 'b,0,,false', await now()); await p.key('Home'); check('Home', await now() === 'a,0,,false'); await p.key('End'); check('End', await now() === 'q,0,,false'); await p.key('ArrowRight'); check('it says when it is over', await now() === 'q,0,,true' && /last/.test(await p.js(`document.querySelector('.sl-cover').textContent`)));
   await p.key('ArrowLeft'); await p.key('3'); await p.key('Enter'); await sleep(60); await p.click(`(document.querySelector('.sl-wall .sl-o[data-id=k]'))`); await sleep(60); check('a link to a slide', await now() === 'a,0,,false', await now());
-  for (let i = 0; i < 7; i++) await p.key('ArrowRight'); check('somebody fast sees no leftovers', await p.js(`document.querySelector('.sl-wall').children.length`) === 1, await now());
+  for (let i = 0; i < 7; i++) await p.key('ArrowRight'); check('someone fast sees no leftovers', await p.js(`document.querySelector('.sl-wall').children.length`) === 1, await now());
   if (await now()) await p.key('Escape'); await sleep(200); check('Escape ends it', !await now() && !await p.js(`!!document.querySelector('.sl-show')`));
   // By itself
   await p.js(`(()=>{const d=Slides.now(),X=Slides.edit;d.apply(X.slideProps(d.deck,['a'],{wait:0.3}));d.go('a')})()`); await p.key('F5'); await until('a slide that goes on by itself', async () => await now() === 'b,0,,false', 2000); await p.key('Escape');

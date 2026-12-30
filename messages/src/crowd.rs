@@ -736,7 +736,7 @@ impl Phone {
         let i = self.here(n)?;
         let w = self.contacts[i].crowd.as_ref().ok_or("This isn't a group.")?;
         let g = w.group().filter(|g| g.is_member() && w.left.is_none());
-        Ok((i, g.ok_or("You aren't in this group.")?))
+        Ok((i, g.ok_or("You're not in this group.")?))
     }
 
     /// The name that we know somebody by, and which contact they are.
@@ -758,7 +758,7 @@ impl Phone {
     /// Whether we may do this in a group. Between two everything goes.
     pub(crate) fn may_say(&self, i: usize, what: u8) -> Result<(), Problem> {
         let Some(w) = &self.contacts[i].crowd else { return Ok(()) };
-        let g = w.group().filter(|g| g.is_member() && w.left.is_none()).ok_or("You aren't in this group.")?;
+        let g = w.group().filter(|g| g.is_member() && w.left.is_none()).ok_or("You're not in this group.")?;
         if what != 0 && !g.state().may(&g.me, what) {
             return Err(match what {
                 may::WRITE => "Only admins can write in this group.",
@@ -776,7 +776,7 @@ impl Phone {
 
     pub(crate) fn fits(&self, i: usize, f: &File) -> Result<(), Problem> {
         if self.contacts[i].crowd.is_some() && f.parts.len() > GROUP_PARTS {
-            return Err("A file for a group can have 16 MB. Send it to one person at a time, or make it smaller.");
+            return Err("Files in groups can be up to 16 MB.");
         }
         Ok(())
     }
@@ -1614,7 +1614,7 @@ impl Phone {
 
     fn room_for_group(&self, random: Random) -> Result<String, Problem> {
         if self.contacts.iter().filter(|c| c.crowd.is_some()).count() >= GROUPS_MOST {
-            return Err("There is room for 50 groups in this version.");
+            return Err("You can be in up to 50 groups.");
         }
         let mut b = [0; 8];
         random(&mut b);
@@ -1625,7 +1625,7 @@ impl Phone {
 
     /// Begins a group. `name` is what we go by in it.
     pub fn start_group(&mut self, title: &str, name: &str, now: u64, random: Random) -> Result<u32, Problem> {
-        let (title, name) = (short(title).ok_or("The group needs a name.")?, short(name).ok_or("Say what you go by.")?);
+        let (title, name) = (short(title).ok_or("Enter a group name.")?, short(name).ok_or("Enter your name.")?);
         let context = self.room_for_group(random)?;
         let owner = self.me.watches[0].owner(&context).ok_or("The key for this group can't be made.")?;
         let me = self.me.branch.at(&context);
@@ -1647,18 +1647,18 @@ impl Phone {
             return Err("Only admins can add people to this group.");
         }
         if g.state().members.len() >= crate::group::list::MEMBERS_MOST {
-            return Err("A group can have 50 people.");
+            return Err("A group can have up to 50 people.");
         }
         let (group, title) = (*g.id(), g.state().name.clone());
         let people = g.state().members.iter().map(|m| m.name.clone()).collect();
         let k = self.at(who)?;
         if self.contacts[k].standing() != Standing::Connected {
-            return Err("They have to be connected with you first.");
+            return Err("Add them to your contacts first.");
         }
         let w = self.contacts[i].crowd.as_mut().expect("just seen");
         let there = w.group.as_ref().expect("just seen").state();
         if w.known.iter().any(|(m, k)| *k == who && there.member(m).is_some()) {
-            return Err("They are in this group already.");
+            return Err("They're already in this group.");
         }
         w.asked.insert(who, None);
         self.touch(i);
@@ -1670,11 +1670,11 @@ impl Phone {
     /// Says yes to an invitation. `name` is what the others see.
     pub fn accept_into(&mut self, from: u32, id: &Id, name: &str, now: u64, random: Random) -> Result<u32, Problem> {
         let k = self.at(from)?;
-        let e = self.contacts[k].entry(id).filter(|e| !e.mine).ok_or("This invitation isn't here any more.")?;
+        let e = self.contacts[k].entry(id).filter(|e| !e.mine).ok_or("This invitation no longer exists.")?;
         let Some(What::Invite { group, title, .. }) = e.what().cloned() else {
             return Err("This isn't an invitation.");
         };
-        let (name, at) = (short(name).ok_or("Say what you go by.")?, e.at);
+        let (name, at) = (short(name).ok_or("Enter your name.")?, e.at);
         // They asked again, because our first yes didn't bring us in. It goes out once more.
         for c in &mut self.contacts {
             let Some(j) = c.crowd.as_mut().and_then(|w| w.joining.as_mut()) else { continue };
@@ -1698,7 +1698,7 @@ impl Phone {
         }
         let k = self.at(from)?;
         if self.contacts.iter().any(here) {
-            return Err("You are in this group already, or on your way into it.");
+            return Err("You’ve already joined this group or asked to.");
         }
         let context = self.room_for_group(random)?;
         let owner = self.me.watches[0].owner(&context).ok_or("The key for this group can't be made.")?;
@@ -1816,15 +1816,15 @@ impl Phone {
 
     /// Asks to be let into a group whose link we have.
     pub fn ask_into(&mut self, link: &str, name: &str, now: u64, random: Random) -> Result<u32, Problem> {
-        let l = Link::read(link).ok_or("This isn't a whole link. A letter may be wrong or missing.")?;
-        let name = short(name).ok_or("Say what you go by.")?;
+        let l = Link::read(link).ok_or("This link is incomplete or has a mistake in it.")?;
+        let name = short(name).ok_or("Enter your name.")?;
         let here = |c: &Contact| {
             let Some(w) = &c.crowd else { return false };
             let asks = w.caller.as_ref().is_some_and(|c| c.0.group == l.group);
             asks || (w.group.as_ref().is_some_and(|g| *g.id() == l.group) && c.standing() != Standing::Out)
         };
         if self.contacts.iter().any(here) {
-            return Err("You are in this group already, or on your way into it.");
+            return Err("You’ve already joined this group or asked to.");
         }
         let context = self.room_for_group(random)?;
         let owner = self.me.watches[0].owner(&context).ok_or("The key for this group can't be made.")?;
@@ -1894,7 +1894,7 @@ impl Phone {
             return Err("A poll needs a question and 2 to 12 answers.");
         }
         if question.len() > QUESTION_MOST || answers.iter().any(|a| a.len() > ANSWER_MOST) {
-            return Err("This is too long for a poll.");
+            return Err("That's too long for a poll.");
         }
         let r = self.push(i, What::Poll { question, answers, several }, now, random);
         self.insert_own(i, &r, now);
@@ -1904,7 +1904,7 @@ impl Phone {
     /// Chooses answers, or none to take a vote back.
     pub fn vote(&mut self, n: u32, id: &Id, picks: &[u8], now: u64, random: Random) -> Result<(), Problem> {
         let i = self.group_at(n)?.0;
-        let e = self.contacts[i].entry(id).ok_or("This poll isn't here any more.")?;
+        let e = self.contacts[i].entry(id).ok_or("This poll no longer exists.")?;
         let Some(p @ What::Poll { answers, several, .. }) = e.what() else { return Err("This isn't a poll.") };
         if e.among.as_ref().is_some_and(|a| a.ended().is_some()) {
             return Err("This poll is over.");
@@ -1921,7 +1921,7 @@ impl Phone {
         let (i, g) = self.group_at(n)?;
         let admin = g.state().is_admin(&g.me);
         let e = self.contacts[i].entry(id).filter(|e| matches!(e.what(), Some(What::Poll { .. })));
-        if !e.ok_or("This poll isn't here any more.")?.mine && !admin {
+        if !e.ok_or("This poll no longer exists.")?.mine && !admin {
             return Err("Only an admin or the one who started it can end a poll.");
         }
         self.act(i, What::EndPoll { to: *id }, now, random);
@@ -1932,7 +1932,7 @@ impl Phone {
     pub fn pin_message(&mut self, n: u32, id: &Id, on: bool, now: u64, random: Random) -> Result<(), Problem> {
         let i = self.group_at(n)?.0;
         self.may_say(i, may::PIN)?;
-        self.contacts[i].entry(id).ok_or("This message isn't here any more.")?;
+        self.contacts[i].entry(id).ok_or("This message no longer exists.")?;
         self.act(i, What::Pin { to: *id, on }, now, random);
         Ok(())
     }
@@ -1941,9 +1941,9 @@ impl Phone {
     pub fn remove_message(&mut self, n: u32, id: &Id, now: u64, random: Random) -> Result<(), Problem> {
         let (i, g) = self.group_at(n)?;
         if !g.state().is_admin(&g.me) {
-            return Err("Only admins can delete what others wrote.");
+            return Err("Only admins can delete other people\'s messages.");
         }
-        self.contacts[i].entry(id).ok_or("This message isn't here any more.")?;
+        self.contacts[i].entry(id).ok_or("This message no longer exists.")?;
         self.act(i, What::Remove { to: *id }, now, random);
         Ok(())
     }
@@ -1961,11 +1961,11 @@ impl Phone {
         }
         let (name, known) = self.name_of(n, m);
         if known.is_some() {
-            return Err("This is one of your contacts already.");
+            return Err("They’re already in your contacts.");
         }
         let k = self.invite(&name, now, random)?;
         let letters = self.letters(k).expect("a new one");
-        self.tell_one(i, m, 0, &letters, now, random).ok_or("They can't be reached yet. Try again later.")?;
+        self.tell_one(i, m, 0, &letters, now, random).ok_or("They can't be reached right now. Try again later.")?;
         Ok(k)
     }
 

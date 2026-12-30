@@ -5,13 +5,13 @@
 const P = globalThis.Photos, F = P.format, D = P.dates, A = P.albums, { mark, round, button, menu, dialog, toast, still, finger } = P.ui, { count, ending } = P.given;
 const PLACES = { photos: ['Photos', 'photos'], stars: ['Favorites', 'star'], videos: ['Videos', 'video'], hidden: ['Archive', 'archive'], albums: ['Albums', 'albums'] };
 const NOTHING = {
-  photos: ['No pictures yet', 'Pictures and videos that are in Drive show up here by themselves. You can also add some from this computer.'], stars: ['No favorites yet', 'Press the star on a picture, or F.'], videos: ['No videos yet', 'Videos that are in Drive show up here.'], hidden: ['Nothing is archived', 'What you archive leaves the timeline. It stays in Drive and in your albums.'],
-  find: ['Nothing found', 'Try a date like march 2024 or last summer, or a name, an album, a caption, a camera or a town.'], album: ['Nothing in this album yet', 'Choose pictures, or drag them here from the timeline.'],
+  photos: ['No photos yet', 'Photos and videos in Drive show up here. You can also add some from this computer.'], stars: ['No favorites yet', 'Click the star on a photo or press F.'], videos: ['No videos yet', 'Videos in Drive show up here.'], hidden: ['No archived items', 'Archived photos are hidden from the timeline. They stay in Drive and in your albums.'],
+  find: ['Nothing found', 'Try a date like March 2024 or last summer, or a name, album, caption, camera or town.'], album: ['This album is empty', 'Select photos or drag them here from the timeline.'],
 };
 
 // The same for somebody with a finger.
 const TOUCHED = {
-  photos: ['No pictures yet', 'Pictures and videos that are in Drive show up here by themselves. You can also add some from this device.'], stars: ['No favorites yet', 'Open a picture and tap its star.'], album: ['Nothing in this album yet', 'Choose the pictures that belong in it.'],
+  photos: ['No photos yet', 'Photos and videos in Drive show up here. You can also add some from this device.'], stars: ['No favorites yet', 'Open a photo and tap the star.'], album: ['This album is empty', 'Select photos to add.'],
 };
 
 class App {
@@ -19,15 +19,15 @@ class App {
     Object.assign(this, { file, drive, book: new P.Book(file, bytes), picked: new Set(), view: 'photos', query: '', level: 3, infoOpen: false, viewer: null, show: null, choosing: null, job: null, brought: new Map(), over: false, tops: new Map() });
     this.readonly = this.book.readonly; this.canDrag = !this.readonly;
     this.lib = new P.Library(drive, this.book); this.grid = new P.Grid(this);
-    this.input = h('input', { type: 'search', placeholder: finger() ? 'Search your pictures' : 'Search by date, place, album or name', 'aria-label': 'Search your pictures', spellcheck: 'false', autocomplete: 'off' });
+    this.input = h('input', { type: 'search', placeholder: finger() ? 'Search your photos' : 'Search by date, place, album or name', 'aria-label': 'Search your photos', spellcheck: 'false', autocomplete: 'off' });
     this.chips = h('span', { class: 'alp-chips', 'aria-live': 'polite' });
-    this.nav = h('nav', { class: 'alp-nav', 'aria-label': 'What to show' }); this.head = h('header', { class: 'alp-top' }); this.body = h('div', { class: 'alp-body' }, this.grid.el); this.low = h('div', { class: 'alp-low', role: 'status' }); this.bottom = h('nav', { class: 'alp-foot', hidden: true, 'aria-label': 'Photos' });
+    this.nav = h('nav', { class: 'alp-nav', 'aria-label': 'Views' }); this.head = h('header', { class: 'alp-top' }); this.body = h('div', { class: 'alp-body' }, this.grid.el); this.low = h('div', { class: 'alp-low', role: 'status' }); this.bottom = h('nav', { class: 'alp-foot', hidden: true, 'aria-label': 'Photos' });
     this.files = h('input', { type: 'file', multiple: true, hidden: true, accept: `${Object.keys(P.given.KINDS).map((k) => `.${k}`).join()},.zip,.json` }); this.folder = h('input', { type: 'file', webkitdirectory: true, hidden: true });
     this.shots = h('input', { type: 'file', multiple: true, hidden: true, accept: 'image/*,video/*' }); // with only these a phone shows its pictures, and not its folders
     for (const i of [this.files, this.folder, this.shots]) i.addEventListener('change', () => { const l = P.bring.chosen(i.files); i.value = ''; this.bring(l); });
     this.root = h('div', { class: 'alp', tabindex: '-1' }, this.nav, h('div', { class: 'alp-main' }, this.head, this.body, this.low, this.bottom), this.files, this.folder, this.shots);
     element.replaceChildren(this.root);
-    this.search = h('label', { class: 'search alp-search' }, mark('search'), this.input, this.chips, round('close', 'Clear the search', () => { this.input.value = ''; this.find(''); this.input.focus(); }, { class: 'round alp-clear' }));
+    this.search = h('label', { class: 'search alp-search' }, mark('search'), this.input, this.chips, round('close', 'Clear search', () => { this.input.value = ''; this.find(''); this.input.focus(); }, { class: 'round alp-clear' }));
     this.input.addEventListener('input', () => { clearTimeout(this.typing); this.typing = setTimeout(() => this.find(this.input.value), 160); });
     this.input.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); this.find(this.input.value); this.grid.scroll.focus(); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (this.input.value) { this.input.value = ''; this.find(''); } else this.grid.scroll.focus(); } else if (!e.ctrlKey && !e.metaKey) e.stopPropagation(); });
     this.root.addEventListener('keydown', (e) => this.key(e));
@@ -79,8 +79,8 @@ class App {
     this.body.classList.toggle('scrolls', page);
     this.top(); this.side(); this.status();
   }
-  canOrder() { const a = this.album; this.order = a && !this.readonly ? (ids, before) => { const now = this.items.map((i) => i.id), b = this.album; this.change({ albums: [F.moved(b, now, ids, before)] }, 'the order', b.by === 'own' ? '' : 'The album has your own order now', { fly: true }); } : null; }
-  empty() { const k = this.album ? 'album' : this.view, touch = finger(), [a, b] = (touch && TOUCHED[k]) || NOTHING[k] || NOTHING.photos, p = h('div', { class: 'alp-empty' }, mark(k === 'album' ? 'album' : PLACES[k]?.[1] || 'search'), h('h2', {}, a), h('p', {}, b)); if (k === 'photos' && !this.readonly) p.append(h('div', { class: 'actions' }, button('Add pictures', () => (touch ? this.shots : this.files).click(), 'solid'), !touch && button('Add a folder', () => this.folder.click(), 'quiet edge')), h('p', { class: 'alp-dim' }, touch ? 'New pictures from your camera don’t come here by themselves yet.' : 'There is no backup from a phone yet. Copy its pictures to this computer first, and then add them here.')); if (k === 'album' && !this.readonly) p.append(h('div', { class: 'actions' }, button('Choose pictures', () => this.choose(), 'solid'))); return p; }
+  canOrder() { const a = this.album; this.order = a && !this.readonly ? (ids, before) => { const now = this.items.map((i) => i.id), b = this.album; this.change({ albums: [F.moved(b, now, ids, before)] }, 'the order', b.by === 'own' ? '' : 'Custom order saved', { fly: true }); } : null; }
+  empty() { const k = this.album ? 'album' : this.view, touch = finger(), [a, b] = (touch && TOUCHED[k]) || NOTHING[k] || NOTHING.photos, p = h('div', { class: 'alp-empty' }, mark(k === 'album' ? 'album' : PLACES[k]?.[1] || 'search'), h('h2', {}, a), h('p', {}, b)); if (k === 'photos' && !this.readonly) p.append(h('div', { class: 'actions' }, button('Add pictures', () => (touch ? this.shots : this.files).click(), 'solid'), !touch && button('Add a folder', () => this.folder.click(), 'quiet edge')), h('p', { class: 'alp-dim' }, touch ? 'New photos from your camera aren’t added automatically yet.' : 'Phone backup isn’t available yet. Copy your photos to this computer, then add them here.')); if (k === 'album' && !this.readonly) p.append(h('div', { class: 'actions' }, button('Select photos', () => this.choose(), 'solid'))); return p; }
   go(view) {
     if (this.viewer) this.viewer.close(true); if (this.viewer) return;
     if (this.grid.scroll.isConnected) this.tops.set(this.view, this.grid.scroll.scrollTop);
@@ -104,7 +104,7 @@ class App {
   extras() {
     const inside = new Set([...this.book.doc.albums.values()].flatMap((a) => [...a.pics.keys()])), says = (i) => inside.has(i.id) || i.star || i.note || i.hide, out = [];
     for (const l of P.finding.copies(this.items)) { const free = l.filter((i) => !says(i)).sort((a, b) => a.time - b.time || F.order(a.id, b.id)); out.push(...(free.length === l.length ? free.slice(1) : free)); }
-    this.pick(null); this.pick(out.map((i) => i.id), true); toast(out.length ? 'One of each stays. Look through them before you delete' : 'Each of these is in an album or has something of its own, so none is chosen');
+    this.pick(null); this.pick(out.map((i) => i.id), true); toast(out.length ? 'One of each is kept. Review them before you delete' : 'None selected, because each one is in an album or has its own details');
   }
   zoom(by, at) { const to = Math.max(0, Math.min(P.LEVELS.length - 1, this.level + by)); if (to === this.level || this.view === 'albums') return; this.level = to; this.grid.set(this.items, { level: to, heads: !this.album, fly: true, at }); this.top(); }
 
@@ -120,20 +120,20 @@ class App {
   }
   adding(near) {
     const touch = finger(), box = menu(near, [touch && ['Pictures', () => this.shots.click(), { icon: 'photos' }], ['Files', () => this.files.click(), { icon: 'file' }], !touch && ['A folder', () => this.folder.click(), { icon: 'folder' }], ['From Google Photos', () => this.google(), { icon: 'save' }], null, ['New album', () => A.name(this, []), { icon: 'album' }]], { right: touch });
-    if (!touch) box.querySelector('.menu').append(h('p', { class: 'alp-hint' }, 'You can also drop files and folders here. There is no backup from a phone yet.'));
+    if (!touch) box.querySelector('.menu').append(h('p', { class: 'alp-hint' }, 'You can also drop files and folders here.'));
   }
-  google() { const box = dialog('From Google Photos', h('div', {}, h('p', {}, 'Ask for your pictures at takeout.google.com. Choose only Google Photos, and zip files. You get one or more of them.'), h('p', {}, 'Then choose all of them here together, without unpacking them. The description of a picture is sometimes in another part than the picture.'), h('p', {}, 'Dates, captions, places, favorites, albums and the archive come along. What is in the bin at Google doesn’t, and neither do comments and shared links.')), [button('Cancel', () => box.close()), button('Choose the files', () => { box.close(); this.files.click(); }, 'solid')]); }
+  google() { const box = dialog('From Google Photos', h('div', {}, h('p', {}, 'Go to takeout.google.com, select only Google Photos and choose zip files.'), h('p', {}, 'Select all the zip files here at once. You don’t need to extract them.'), h('p', {}, 'Dates, captions, places, favorites, albums and archived photos are imported. Trash, comments and shared links aren’t.')), [button('Cancel', () => box.close()), button('Choose the files', () => { box.close(); this.files.click(); }, 'solid')]); }
   top() {
     const n = this.picked.size, a = this.album, ro = this.readonly, { thin, foot } = this, focus = document.activeElement, had = this.head.contains(focus) && focus !== this.input && focus.getAttribute('aria-label');
     this.head.classList.toggle('picks', n > 0 || !!this.choosing);
     if (this.choosing || n) {
       const ids = () => this.order_(), to = this.choosing && this.book.album(this.choosing);
-      this.head.replaceChildren(...[round('close', this.choosing ? 'Stop choosing' : 'Choose none (Escape)', () => (this.choosing ? this.chosen(false) : this.pick(null))), h('div', { class: 'alp-title', 'aria-live': 'polite' }, h('strong', {}, n || !this.choosing ? `${n.toLocaleString('en')} chosen` : `Choose pictures for ${to?.name || 'the album'}`)),
-        h('div', { class: 'actions' }, this.choosing ? button('Add', () => this.chosen(true), 'solid') : [!ro && !foot && round('star', 'Favorite (F)', () => this.star(ids())), !ro && !foot && round('add', 'Put into an album (L)', (e) => this.albumMenu(e.currentTarget, ids())), !ro && !thin && round('archive', this.view === 'hidden' ? 'Take out of the archive (A)' : 'Archive (A)', () => this.archive(ids())), !thin && round('save', 'Download', () => this.download(ids())), !ro && !foot && round('bin', 'Delete', () => this.remove(ids())), round('more', 'More', (e) => this.actsFor(ids(), e.currentTarget))].filter(Boolean))].filter(Boolean));
+      this.head.replaceChildren(...[round('close', this.choosing ? 'Done' : 'Choose none (Escape)', () => (this.choosing ? this.chosen(false) : this.pick(null))), h('div', { class: 'alp-title', 'aria-live': 'polite' }, h('strong', {}, n || !this.choosing ? `${n.toLocaleString('en')} chosen` : `Choose pictures for ${to?.name || 'the album'}`)),
+        h('div', { class: 'actions' }, this.choosing ? button('Add', () => this.chosen(true), 'solid') : [!ro && !foot && round('star', 'Favorite (F)', () => this.star(ids())), !ro && !foot && round('add', 'Add to album (L)', (e) => this.albumMenu(e.currentTarget, ids())), !ro && !thin && round('archive', this.view === 'hidden' ? 'Unarchive (A)' : 'Archive (A)', () => this.archive(ids())), !thin && round('save', 'Download', () => this.download(ids())), !ro && !foot && round('bin', 'Delete', () => this.remove(ids())), round('more', 'More', (e) => this.actsFor(ids(), e.currentTarget))].filter(Boolean))].filter(Boolean));
     } else {
       const name = this.view === 'find' ? 'Found' : a ? a.name || 'Album' : PLACES[this.view][0], many = this.view === 'albums' ? count(this.book.doc.albums.size, 'album') : !this.known ? '' : a ? [count(this.items?.length || 0, 'picture'), A.spanOf(this.items || [])].filter(Boolean).join(', ') : (this.items?.length || 0).toLocaleString('en');
       const title = thin ? h('button', { type: 'button', class: 'alp-title drop', 'aria-haspopup': 'menu', onclick: (e) => menu(e.currentTarget, [...Object.entries(PLACES).map(([v, [t, i]]) => [t, () => this.go(v), { icon: i, on: v === this.view }]), null, ...A.sorted(this).map(({ a: x }) => [x.name || 'Album', () => this.go(`album:${x.id}`), { icon: 'album', on: this.view === `album:${x.id}` }])], { kind: 'long' }) }, h('strong', {}, name), h('small', {}, many), mark('down')) : h('div', { class: 'alp-title' }, h('strong', {}, name), h('small', {}, many));
-      const acts = [this.copying && !ro && !thin && button('Choose the extra copies', () => this.extras(), 'quiet'), a && !ro && (thin ? round('add', 'Choose pictures', () => this.choose()) : button('Choose pictures', () => this.choose(), 'quiet')), this.view !== 'albums' && !foot && round('play', 'Slide show', () => this.play(), { disabled: !this.items?.length }), a && round('more', 'More for this album', (e) => A.albumActs(this, a.id, e.currentTarget)), this.view !== 'albums' && !foot && round('minus', 'Smaller (−)', () => this.zoom(-1), { disabled: this.level === 0 }), this.view !== 'albums' && !foot && round('plus', 'Larger (+)', () => this.zoom(1), { disabled: this.level === P.LEVELS.length - 1 }), !a && round('more', 'More', (e) => this.more(e.currentTarget)), thin && !foot && !ro && round('add', 'Add', (e) => this.adding(e.currentTarget), { class: 'round alp-new' })];
+      const acts = [this.copying && !ro && !thin && button('Select extra copies', () => this.extras(), 'quiet'), a && !ro && (thin ? round('add', 'Select photos', () => this.choose()) : button('Select photos', () => this.choose(), 'quiet')), this.view !== 'albums' && !foot && round('play', 'Slide show', () => this.play(), { disabled: !this.items?.length }), a && round('more', 'More for this album', (e) => A.albumActs(this, a.id, e.currentTarget)), this.view !== 'albums' && !foot && round('minus', 'Smaller (−)', () => this.zoom(-1), { disabled: this.level === 0 }), this.view !== 'albums' && !foot && round('plus', 'Larger (+)', () => this.zoom(1), { disabled: this.level === P.LEVELS.length - 1 }), !a && round('more', 'More', (e) => this.more(e.currentTarget)), thin && !foot && !ro && round('add', 'Add', (e) => this.adding(e.currentTarget), { class: 'round alp-new' })];
       this.head.replaceChildren(title, this.search, h('div', { class: 'actions' }, acts.filter(Boolean)));
       if (focus === this.input) this.input.focus({ preventScroll: true });
     }
@@ -144,11 +144,11 @@ class App {
   low_() {
     const n = this.picked.size, ro = this.readonly, ids = () => this.order_(), one = (name, icon, act, more = {}) => h('button', { type: 'button', onclick: act, ...more }, mark(icon), h('span', {}, name)); this.bottom.hidden = !this.foot || !!this.choosing || (this.tight && !n); if (this.bottom.hidden) return;
     const go = (v, name = PLACES[v][0]) => one(name, PLACES[v][1], () => (this.view === v ? this.grid.scroll.scrollTo({ top: 0, behavior: still() ? 'auto' : 'smooth' }) : this.go(v)), { 'aria-current': (v === 'albums' && this.album ? v : this.view) === v ? 'page' : null });
-    this.bottom.replaceChildren(...(n ? [!ro && one('Favorite', 'star', () => this.star(ids())), !ro && one('Album', 'add', (e) => this.albumMenu(e.currentTarget, ids())), !ro && one(this.view === 'hidden' ? 'Take out' : 'Archive', 'archive', () => this.archive(ids())), one('Save', 'save', () => this.download(ids())), !ro && one('Delete', 'bin', () => this.remove(ids()))]
+    this.bottom.replaceChildren(...(n ? [!ro && one('Favorite', 'star', () => this.star(ids())), !ro && one('Album', 'add', (e) => this.albumMenu(e.currentTarget, ids())), !ro && one(this.view === 'hidden' ? 'Unarchive' : 'Archive', 'archive', () => this.archive(ids())), one('Save', 'save', () => this.download(ids())), !ro && one('Delete', 'bin', () => this.remove(ids()))]
       : [go('photos'), go('stars'), go('albums'), !ro && one('Add', 'add', (e) => this.adding(e.currentTarget), { 'aria-haspopup': 'menu' })]).filter(Boolean));
   }
   order_() { return (this.items || []).filter((i) => this.picked.has(i.id)).map((i) => i.id); }
-  more(near) { const some = this.foot && this.view !== 'albums'; menu(near, [['Slide show…', () => P.show.open(this), { icon: 'play', off: !this.lib.list.length }], some && ['Larger pictures', () => this.zoom(1), { icon: 'plus', off: this.level === P.LEVELS.length - 1 }], some && ['Smaller pictures', () => this.zoom(-1), { icon: 'minus', off: this.level === 0 }], ['Choose all', () => this.pick(this.items.map((i) => i.id), true), { icon: 'check', keys: 'Ctrl+A', off: !this.items?.length }], this.copying && !this.readonly && ['Choose the extra copies', () => this.extras(), { icon: 'check' }], null, ['Not in an album', () => this.ask('not in an album'), { icon: 'album' }], ['Exact copies', () => this.ask('exact copies'), { icon: 'albums' }], null, ['Undo', () => this.undo(), { icon: 'undo', keys: 'Ctrl+Z', off: !this.book.undos.length }], ['Redo', () => this.redo(), { icon: 'redo', keys: 'Ctrl+Y', off: !this.book.redos.length }], null, !this.readonly && ['Folders in the timeline', () => this.folders(), { icon: 'folder' }], typeof Servers !== 'undefined' && Servers.entry('Back up my photos', 'photos'), !finger() && ['Keys', () => this.keys(), { icon: 'text' }]], { right: true }); }
+  more(near) { const some = this.foot && this.view !== 'albums'; menu(near, [['Slide show…', () => P.show.open(this), { icon: 'play', off: !this.lib.list.length }], some && ['Larger photos', () => this.zoom(1), { icon: 'plus', off: this.level === P.LEVELS.length - 1 }], some && ['Smaller photos', () => this.zoom(-1), { icon: 'minus', off: this.level === 0 }], ['Select all', () => this.pick(this.items.map((i) => i.id), true), { icon: 'check', keys: 'Ctrl+A', off: !this.items?.length }], this.copying && !this.readonly && ['Select extra copies', () => this.extras(), { icon: 'check' }], null, ['Not in an album', () => this.ask('not in an album'), { icon: 'album' }], ['Exact copies', () => this.ask('exact copies'), { icon: 'albums' }], null, ['Undo', () => this.undo(), { icon: 'undo', keys: 'Ctrl+Z', off: !this.book.undos.length }], ['Redo', () => this.redo(), { icon: 'redo', keys: 'Ctrl+Y', off: !this.book.redos.length }], null, !this.readonly && ['Folders in the timeline', () => this.folders(), { icon: 'folder' }], typeof Servers !== 'undefined' && Servers.entry('Back up my photos', 'photos'), !finger() && ['Keys', () => this.keys(), { icon: 'text' }]], { right: true }); }
   status() {
     if (this.over) return;
     const j = this.job, left = this.lib.left, bad = this.lib.failed.size, say = j ? j.said || `Bringing in ${Math.min(j.total, j.done + 1).toLocaleString('en')} of ${j.total.toLocaleString('en')}` : left > 2 ? `Reading ${count(left, 'picture')}` : bad ? `${count(bad, 'picture')} can’t be fetched right now` : '';
@@ -156,13 +156,13 @@ class App {
     this.low.classList.toggle('on', !!say);
     this.low.replaceChildren(say && h('span', {}, say), j && !j.stopped ? button('Stop', () => j.stop(), 'quiet alp-small') : '', !j && bad ? button('Try again', () => { this.lib.failed.clear(); this.lib.refresh(); }, 'quiet alp-small') : '');
   }
-  keys() { const rows = [['Arrow keys', 'Go to another picture'], ['Enter', 'Open it'], ['Space', 'Choose it, or play in the large view'], ['Shift and arrows', 'Choose several'], ['Alt and up or down', 'Next month or year'], ['+ and −', 'Larger and smaller'], ['/', 'Search'], ['F', 'Favorite'], ['L', 'Put into an album'], ['A', 'Archive'], ['I', 'Details'], ['E', 'Edit'], ['R', 'Turn right, and left with Shift'], ['Delete', 'Delete'], ['Ctrl+Z, Ctrl+Y', 'Undo and redo'], ['Escape', 'Back']], box = dialog('Keys', h('dl', { class: 'alp-keys' }, rows.flatMap(([a, b]) => [h('dt', {}, h('kbd', {}, a)), h('dd', {}, b)])), [button('Done', () => box.close(), 'solid')]); }
+  keys() { const rows = [['Arrow keys', 'Go to another picture'], ['Enter', 'Open it'], ['Space', 'Select, or play in full view'], ['Shift and arrows', 'Select multiple'], ['Alt and up or down', 'Next month or year'], ['+ and −', 'Larger and smaller'], ['/', 'Search'], ['F', 'Favorite'], ['L', 'Add to album'], ['A', 'Archive'], ['I', 'Details'], ['E', 'Edit'], ['R', 'Rotate right (Shift for left)'], ['Delete', 'Delete'], ['Ctrl+Z, Ctrl+Y', 'Undo and redo'], ['Escape', 'Back']], box = dialog('Keys', h('dl', { class: 'alp-keys' }, rows.flatMap(([a, b]) => [h('dt', {}, h('kbd', {}, a)), h('dd', {}, b)])), [button('Done', () => box.close(), 'solid')]); }
   /** Folders with things that aren't photos, such as icons or scans, can stay out of the timeline. */
   folders() {
     const n = new Map(); for (const f of this.drive.list()) for (const d of f.dirs) n.set(d, (n.get(d) || 0) + 1);
     for (const d of this.book.doc.out) if (!n.has(d)) n.set(d, 0);
     const list = [...n].map(([id, k]) => ({ id, k, name: this.drive.folderName(id) })).filter((x) => x.name).sort((a, b) => F.order(a.name.toLowerCase(), b.name.toLowerCase())), out = new Set(this.book.doc.out);
-    const box = dialog('Folders in the timeline', h('div', {}, h('p', {}, 'Pictures in folders that aren’t ticked don’t show up in Photos. They stay in Drive.'), h('div', { class: 'alp-folders' }, list.length ? list.map((x) => { const c = h('input', { type: 'checkbox' }); c.checked = !out.has(x.id); c.addEventListener('change', () => (c.checked ? out.delete(x.id) : out.add(x.id))); return h('label', {}, c, h('span', { class: 'alp-grow' }, x.name), h('small', {}, x.k.toLocaleString('en'))); }) : h('p', {}, 'No picture is in a folder.'))), [button('Cancel', () => box.close()), button('Use these', () => { box.close(); this.change({ out: [...out] }, 'the folders'); }, 'solid')]);
+    const box = dialog('Folders in the timeline', h('div', {}, h('p', {}, 'Only photos in the selected folders show up in Photos.'), h('div', { class: 'alp-folders' }, list.length ? list.map((x) => { const c = h('input', { type: 'checkbox' }); c.checked = !out.has(x.id); c.addEventListener('change', () => (c.checked ? out.delete(x.id) : out.add(x.id))); return h('label', {}, c, h('span', { class: 'alp-grow' }, x.name), h('small', {}, x.k.toLocaleString('en'))); }) : h('p', {}, 'No photos in folders.'))), [button('Cancel', () => box.close()), button('Use these', () => { box.close(); this.change({ out: [...out] }, 'the folders'); }, 'solid')]);
   }
 
   // ---- choosing ---------------------------------------------------------------------------------------------------------------------------------
@@ -183,17 +183,17 @@ class App {
 
   /** What somebody says about pictures, with a way back. */
   change(to, what, said, how) { if (!this.book.change(to, { what })) return; if (how) { this.fresh(false, how); } if (said) toast(said, 'Undo', () => this.undo()); }
-  async undo() { try { const s = await this.book.undo(); toast(s ? `Undone: ${s.what}` : 'There is nothing to undo', s && 'Redo', () => this.redo()); } catch (e) { toast(`It couldn’t be undone. ${e.message}`); } }
-  async redo() { try { const s = await this.book.redo(); toast(s ? `Done again: ${s.what}` : 'There is nothing to do again'); } catch (e) { toast(`It couldn’t be done again. ${e.message}`); } }
-  star(ids) { const on = ids.some((id) => !this.book.pic(id).star); this.change({ pics: ids.map((id) => F.pic({ ...this.book.pic(id), star: on })) }, on ? 'the favorite' : 'taking the star away', this.viewer ? '' : on ? `${count(ids.length, 'picture')} added to the favorites` : 'Not a favorite any more'); }
+  async undo() { try { const s = await this.book.undo(); toast(s ? `Undone: ${s.what}` : 'Nothing to undo', s && 'Redo', () => this.redo()); } catch (e) { toast(`It couldn’t be undone. ${e.message}`); } }
+  async redo() { try { const s = await this.book.redo(); toast(s ? `Done again: ${s.what}` : 'Nothing to redo'); } catch (e) { toast(`It couldn’t be done again. ${e.message}`); } }
+  star(ids) { const on = ids.some((id) => !this.book.pic(id).star); this.change({ pics: ids.map((id) => F.pic({ ...this.book.pic(id), star: on })) }, on ? 'the favorite' : 'taking the star away', this.viewer ? '' : on ? `${count(ids.length, 'picture')} added to the favorites` : 'Removed from favorites'); }
   archive(ids) { const on = ids.some((id) => !this.book.pic(id).hide); this.pick(null); this.change({ pics: ids.map((id) => F.pic({ ...this.book.pic(id), hide: on })) }, on ? 'archiving' : 'taking it out of the archive', on ? `${count(ids.length, 'picture')} archived. Still in Drive and in your albums` : `${count(ids.length, 'picture')} back in the timeline`); }
   /** Deletes the files themselves, and says so. */
   async remove(ids) {
     const n = ids.length, inside = [...this.book.doc.albums.values()].filter((a) => ids.some((id) => a.pics.has(id))).length;
-    try { this.pick(null); const done = this.drive.remove(ids); this.lib.refresh(); this.book.change({}, { what: 'deleting', act: { undo: async () => { await this.drive.bringBack(ids); this.lib.refresh(); }, redo: async () => { await this.drive.remove(ids); this.lib.refresh(); } } }); toast(`${count(n, 'file')} deleted from Drive${inside && this.album ? ', and so from all albums' : ''}`, 'Undo', () => this.undo()); await done; } catch (e) { toast(`It couldn’t be deleted. ${e.message}`); this.lib.refresh(); }
+    try { this.pick(null); const done = this.drive.remove(ids); this.lib.refresh(); this.book.change({}, { what: 'deleting', act: { undo: async () => { await this.drive.bringBack(ids); this.lib.refresh(); }, redo: async () => { await this.drive.remove(ids); this.lib.refresh(); } } }); toast(`${count(n, 'file')} deleted from Drive${inside && this.album ? 'and from all albums' : ''}`, 'Undo', () => this.undo()); await done; } catch (e) { toast(`It couldn’t be deleted. ${e.message}`); this.lib.refresh(); }
   }
   /** How long the picture from before can be had. */
-  staysFor() { const d = this.drive.keeps; return d ? `Drive keeps older versions for ${d === 365 ? 'a year' : `${d} days`}. You can change that in Drive, under Storage.` : 'Drive keeps older versions for ever.'; }
+  staysFor() { const d = this.drive.keeps; return d ? `Drive keeps older versions for ${d === 365 ? 'a year' : `${d} days`}. You can change that in Drive, under Storage.` : 'Drive keeps older versions forever.'; }
   /** Writes another content into the same file, and what was in it can come back. */
   async replace(it, { blob, name }, old, what, said) {
     const { drive, lib, book } = this, before = { is: it.is, name: it.name, was: book.pic(it.id).was };
@@ -212,13 +212,13 @@ class App {
   }
   async original(id) {
     const it = this.lib.items.get(id), p = this.book.pic(id); if (!p.was) return;
-    try { const old = await this.drive.get(id), { is, name } = it; const go = async () => { await this.drive.back(id, p.was); this.lib.refresh(); }; await go(); this.book.change({ pics: [F.pic({ ...p, was: undefined })] }, { what: 'going back to the original', act: { undo: async () => { try { await this.drive.back(id, is || '-'); } catch { await this.drive.save(id, old, name); } this.lib.refresh(); }, redo: go } }); toast('This is the original again', 'Undo', () => this.undo()); } catch (e) { toast(`That didn’t work. ${e.message}`); }
+    try { const old = await this.drive.get(id), { is, name } = it; const go = async () => { await this.drive.back(id, p.was); this.lib.refresh(); }; await go(); this.book.change({ pics: [F.pic({ ...p, was: undefined })] }, { what: 'going back to the original', act: { undo: async () => { try { await this.drive.back(id, is || '-'); } catch { await this.drive.save(id, old, name); } this.lib.refresh(); }, redo: go } }); toast('Reverted to original', 'Undo', () => this.undo()); } catch (e) { toast(`That didn’t work. ${e.message}`); }
   }
   /** Quarters to the right. A JPEG only gets another note about how it stands, so nothing gets worse. */
   async turn(ids, n) {
     if (this.turning) return; this.turning = true; let bad = 0;
     try { for (const id of ids) { const it = this.lib.items.get(id); if (!it || it.video || !/^(?:jpe?g|jpe|jfif|png|webp)$/.test(ending(it.name))) { bad++; continue; } const blob = await this.drive.get(id), r = await P.reader.read(blob); if (r.moves) { bad++; continue; } const e = { ...P.editing.PLAIN, turn: n }, b = await P.writer.turned(blob, P.editing.exifTurn(r.turn, e)); await this.replace(it, b ? { blob: b, name: it.name } : await P.bake(blob, it.name, e), blob, 'turning'); } } catch (e) { toast(`It couldn’t be turned. ${e.message}`); } finally { this.turning = false; }
-    if (bad) toast(ids.length === bad ? 'This kind of file can’t be turned here' : `${count(bad, 'file')} can’t be turned here`);
+    if (bad) toast(ids.length === bad ? 'This file can’t be rotated here' : `${count(bad, 'file')} can’t be turned here`);
   }
   async download(ids, name = 'Pictures') {
     const list = ids.map((id) => this.lib.items.get(id)).filter(Boolean);
@@ -228,12 +228,12 @@ class App {
   /** A copy for somebody else that has only the picture in it. */
   bareCopy(ids) {
     const list = ids.map((id) => this.lib.items.get(id)).filter(Boolean), c = h('input', { type: 'checkbox' }), says = h('p', { class: 'alp-says', role: 'alert' }), dates = list.some((i) => P.writer.canDate(i.name));
-    const ok = button('Save the copy', async () => {
+    const ok = button('Save copy', async () => {
       ok.disabled = true; says.textContent = ''; const out = [], bad = [];
       for (const it of list) try { const blob = await this.drive.get(it.id), b = await P.writer.bare(blob, c.checked && P.writer.canDate(it.name) && it.how !== P.HOW.file ? { date: it.t, zone: it.pic.when ? null : it.fact?.zone } : undefined), r = await P.reader.read(b); if (r.place || r.camera || r.lens || (!c.checked && r.date)) throw new Error('Something was still in it.'); out.push({ name: it.name, data: b, ...(!c.checked && { modified: new Date(2000, 0, 1) }) }); } catch (e) { bad.push(`${it.name}. ${e.message}`); }
       if (out.length === 1) P.ui.give(out[0].data, out[0].name); else if (out.length) await this.pack(out, 'Pictures');
-      if (bad.length) { ok.disabled = false; says.textContent = `${out.length ? 'The others are saved, but not these' : 'It wasn’t saved'}: ${bad.slice(0, 4).join(' ')}${bad.length > 4 ? ` And ${bad.length - 4} more.` : ''}`; } else { box.close(); toast(out.length === 1 ? 'The copy is saved' : 'The copies are saved'); }
-    }, 'solid'), box = dialog('Save a copy without details', h('div', {}, h('p', {}, `The copy has only the picture in it. The place, the camera, captions and everything else that ${list.length === 1 ? 'the file says about itself' : 'the files say about themselves'} is taken out. The picture itself stays exactly the same.`), dates && h('label', { class: 'alp-tickbox' }, c, 'Leave the date in'), h('p', { class: 'alp-dim' }, 'The name of the file stays, and it can have a date in it. What can be seen in the picture can still tell where it was taken.'), says), [button('Cancel', () => box.close()), ok]);
+      if (bad.length) { ok.disabled = false; says.textContent = `${out.length ? 'These couldn’t be saved' : 'Not saved'}: ${bad.slice(0, 4).join(' ')}${bad.length > 4 ? ` And ${bad.length - 4} more.` : ''}`; } else { box.close(); toast(out.length === 1 ? 'Copy saved' : 'Copies saved'); }
+    }, 'solid'), box = dialog('Save a copy without details', h('div', {}, h('p', {}, `The copy has only the picture in it. The place, the camera, captions and everything else that ${list.length === 1 ? 'the file says about itself' : 'the files say about themselves'} is taken out. The picture itself stays exactly the same.`), dates && h('label', { class: 'alp-tickbox' }, c, 'Keep the date'), h('p', { class: 'alp-dim' }, 'The file name isn’t changed and may include a date.'), says), [button('Cancel', () => box.close()), ok]);
   }
 
   // ---- menus and keys ------------------------------------------------------------------------------------------------------------------------------------------
@@ -242,7 +242,7 @@ class App {
   /** A slide show of what is shown here, with the settings from last time. In the order of a timeline it begins where that is. */
   play({ what = P.show.here(this), first = null, blob = null, set = null } = {}) {
     if (this.show || this.viewer?.editor) return;
-    if (!P.show.inside(this, what).length) { toast('There is nothing to show here'); return; }
+    if (!P.show.inside(this, what).length) { toast('Nothing to show here'); return; }
     if (!first && (set || this.book.doc.show).order && (set || this.book.doc.show).order !== 'mixed' && this.view !== 'albums' && this.grid.scroll.scrollTop > 100) first = this.grid.first();
     this.show = new P.show.Show(this, what, { first, blob, set }); this.show.open();
   }
@@ -253,8 +253,8 @@ class App {
     const list = ids.map((id) => this.lib.items.get(id)).filter(Boolean), one = list.length === 1 ? list[0] : null, ro = this.readonly, a = this.album, on = near instanceof Element; if (!list.length) return;
     const stars = list.every((i) => i.star), hid = list.every((i) => i.hide), still_ = list.some((i) => !i.video);
     menu(near, [one && !single && ['Open', () => this.open(one.id), { icon: 'photos', keys: 'Enter' }], single && ['Play as a slide show', () => this.viewer.play(), { icon: 'play', keys: 'Space' }], single && ['Slide show…', () => P.show.open(this), { icon: 'tune' }], !single && list.length > 1 && ['Play as a slide show', () => this.play({ what: { kind: 'ids', ids } }), { icon: 'play' }], !single && list.length > 1 && ['Slide show…', () => P.show.open(this, { what: { kind: 'ids', ids } }), { icon: 'tune' }], null,
-      !ro && ['Put into an album', () => this.albumMenu(on ? near : { x: near.x, y: near.y }, ids), { icon: 'add', keys: 'L' }], !ro && a && ['Take out of this album', () => { this.pick(null); this.change({ albums: [F.without(a, ids)] }, 'taking them out', `Taken out of ${a.name || 'the album'}. Still in Photos`); }, { icon: 'minus' }], finger() && this.order && list.length < this.items.length && ['Move to the front', () => { this.pick(null); this.order(ids, this.items.find((i) => !ids.includes(i.id)).id); }, { icon: 'undo' }], finger() && this.order && list.length < this.items.length && ['Move to the end', () => { this.pick(null); this.order(ids, null); }, { icon: 'redo' }], !ro && a && one && ['Use as the cover', () => this.change({ albums: [F.changed(a, { cover: one.id })] }, 'the cover', 'This is the cover now'), { icon: 'album' }], null,
-      !ro && !single && [stars ? 'Not a favorite any more' : 'Favorite', () => this.star(ids), { icon: 'star', keys: 'F' }], !ro && [hid ? 'Take out of the archive' : 'Archive', () => this.archive(ids), { icon: 'archive', keys: 'A' }], !ro && ['Change the date', () => P.dateDialog(this, ids), { icon: 'date' }], !ro && still_ && ['Turn right', () => this.turn(ids, 1), { icon: 'turn', keys: 'R' }], null,
+      !ro && ['Add to album', () => this.albumMenu(on ? near : { x: near.x, y: near.y }, ids), { icon: 'add', keys: 'L' }], !ro && a && ['Remove from album', () => { this.pick(null); this.change({ albums: [F.without(a, ids)] }, 'taking them out', `Removed from ${a.name || 'the album'}. It’s still in Photos`); }, { icon: 'minus' }], finger() && this.order && list.length < this.items.length && ['Move to the front', () => { this.pick(null); this.order(ids, this.items.find((i) => !ids.includes(i.id)).id); }, { icon: 'undo' }], finger() && this.order && list.length < this.items.length && ['Move to the end', () => { this.pick(null); this.order(ids, null); }, { icon: 'redo' }], !ro && a && one && ['Set as cover', () => this.change({ albums: [F.changed(a, { cover: one.id })] }, 'the cover', 'Cover updated'), { icon: 'album' }], null,
+      !ro && !single && [stars ? 'Removed from favorites' : 'Favorite', () => this.star(ids), { icon: 'star', keys: 'F' }], !ro && [hid ? 'Unarchive' : 'Archive', () => this.archive(ids), { icon: 'archive', keys: 'A' }], !ro && ['Change the date', () => P.dateDialog(this, ids), { icon: 'date' }], !ro && still_ && ['Rotate right', () => this.turn(ids, 1), { icon: 'turn', keys: 'R' }], null,
       ['Download', () => this.download(ids), { icon: 'save' }], ['Save a copy without details', () => this.bareCopy(ids), { icon: 'share' }], null, !ro && ['Delete', () => this.remove(ids), { icon: 'bin', keys: 'Del', danger: true }]], { right: on });
   }
   key(e) {
@@ -265,7 +265,7 @@ class App {
     if (ctrl && k === 'a' && this.view !== 'albums') { e.preventDefault(); this.pick(this.items.map((i) => i.id), true); return; }
     if (ctrl || e.altKey) return;
     const ids = this.picked.size ? this.order_() : this.grid.keys && this.grid.cursor && this.view !== 'albums' ? [this.grid.cursor] : [], ro = this.readonly || !ids.length;
-    const act = { '/': () => { if (!this.search.isConnected) this.pick(null); this.input.focus(); }, '+': () => this.zoom(1), '=': () => this.zoom(1), '-': () => this.zoom(-1), Escape: () => (this.picked.size ? this.pick(null) : this.choosing ? this.chosen(false) : this.view === 'find' ? this.find((this.input.value = '')) : this.album ? this.go('albums') : null), Delete: () => ro || this.remove(ids), f: () => ro || this.star(ids), a: () => ro || this.archive(ids), r: () => ro || this.turn(ids, 1), R: () => ro || this.turn(ids, 3), l: () => ro || this.albumMenu(this.head.querySelector('[aria-label^="Put into"]') || this.near(ids[0]), ids), '?': () => this.keys() }[e.key];
+    const act = { '/': () => { if (!this.search.isConnected) this.pick(null); this.input.focus(); }, '+': () => this.zoom(1), '=': () => this.zoom(1), '-': () => this.zoom(-1), Escape: () => (this.picked.size ? this.pick(null) : this.choosing ? this.chosen(false) : this.view === 'find' ? this.find((this.input.value = '')) : this.album ? this.go('albums') : null), Delete: () => ro || this.remove(ids), f: () => ro || this.star(ids), a: () => ro || this.archive(ids), r: () => ro || this.turn(ids, 1), R: () => ro || this.turn(ids, 3), l: () => ro || this.albumMenu(this.head.querySelector('[aria-label^="Add to"]') || this.near(ids[0]), ids), '?': () => this.keys() }[e.key];
     if (act) { e.preventDefault(); act(); }
   }
   near(id) { const r = this.grid.boxOf(id); return r ? { x: r.left + 10, y: r.top + 10 } : { x: 100, y: 100 }; }
@@ -287,7 +287,7 @@ class App {
     this.root.addEventListener('drop', async (e) => { if (!files(e)) return; e.preventDefault(); e.stopPropagation(); off(); if (!this.readonly) this.bring(await P.bring.dropped(e.dataTransfer)); });
   }
   async bring(list) {
-    if (!list.length || this.readonly) return; if (this.job) { toast('Wait until the others are in'); return; }
+    if (!list.length || this.readonly) return; if (this.job) { toast('Wait for the current import to finish'); return; }
     const j = (this.job = new P.bring.Bring(this)); this.lib.paused++;
     try { const out = await j.run(list); this.job = null; this.lib.paused--; this.status(); this.lib.work(); this.fresh(); if (!this.over) P.bring.report(this, j); return out; } catch (e) { this.job = null; this.lib.paused--; this.status(); toast(`That didn’t work. ${e.message}`); }
   }
@@ -297,8 +297,8 @@ class App {
   get unsaved() { return this.book.unsaved || !!this.job || !!this.viewer?.editor?.dirty; }
   async close() {
     if (this.over) return;
-    if (this.job) throw new Error('Pictures are still coming in. Wait until they are here, or press Stop.');
-    if (this.viewer?.editor?.dirty) throw new Error('You are still editing a picture. Save it or leave it first.');
+    if (this.job) throw new Error('Photos are still importing. Wait for them to finish or press Stop.');
+    if (this.viewer?.editor?.dirty) throw new Error('You’re still editing a photo. Save or discard it first.');
     await this.book.close();
     this.over = true; P.ui.closePopup(true); this.show?.close(); this.viewer?.close(true); this.grid.over(); this.sees.disconnect(); this.end.abort(); clearTimeout(this.typing);
     await this.lib.close(); this.root.remove();

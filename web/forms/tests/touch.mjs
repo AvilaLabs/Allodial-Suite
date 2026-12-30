@@ -34,7 +34,7 @@ await live('touch', 7479, async (w) => {
   for (const [x, y] of [[360, 640], [412, 915], [915, 412]]) {
     await size(x, y); await sleep(300); w.same(`${x} by ${y}: the questions`, await wide(), []); w.check('no text is cut off', await p.js(`[...document.querySelectorAll('.alf-area')].every((e)=>e.scrollHeight<=e.clientHeight+1)`));
     await tap(B('Collect answers')); w.same(`${x} by ${y}: the menu`, await wide(), []); w.same('and what is in it', await small('.alf-popup'), []); await back();
-    await tap(B('See it as others will')); w.same(`${x} by ${y}: the preview`, [await wide(), await small('.alf-preview')], [[], []]); await p.shot(`touch-preview-${x}`); await p.js(`document.querySelector('.alf-preview').close()`); await sleep(100);
+    await tap(B('Preview')); w.same(`${x} by ${y}: the preview`, [await wide(), await small('.alf-preview')], [[], []]); await p.shot(`touch-preview-${x}`); await p.js(`document.querySelector('.alf-preview').close()`); await sleep(100);
   }
   await size(412, 915); await p.js('page.show(Forms.blank(),"Untitled")'); await sleep(300); w.check('a new form waits without the keyboard', !(await writing())); await tap(B('Question')); await tap(B('Stars', '.alf-menu')); w.check('a new question can be written at once', await writing()); await p.type('How was it?'); w.same('and is there', await doc('L.map(([,o])=>[o.title,o.kind])'), [['How was it?', 'rating']]);
 });

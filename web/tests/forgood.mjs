@@ -14,15 +14,15 @@ await live('forgood', 7413, async (w) => {
   await a.js(`remove([window.trip])`); await a.safe();
   await a.js(`go('deleted')`); await sleep(400);
   w.check('three are deleted', (await a.names()).join() === 'Letter.txt,Old.txt,Trip', await a.names());
-  await a.js(`S.picked.add(${F('Letter.txt')}.id);render()`); await a.click(a.text('Remove for good', '#top, header, main'));
-  await sleep(300); await a.shot('forgood-ask'); await a.click(a.text('Remove for good', 'dialog'));
+  await a.js(`S.picked.add(${F('Letter.txt')}.id);render()`); await a.click(a.text('Delete permanently', '#top, header, main'));
+  await sleep(300); await a.shot('forgood-ask'); await a.click(a.text('Delete permanently', 'dialog'));
   await w.until('it is gone', async () => (await a.names()).join() === 'Old.txt,Trip'); await a.shot('forgood-toast');
   await w.until('the host heard of it', () => leaving() === 1);
   await a.click(a.text('Undo', '#toasts')); await w.until('it is back', async () => (await a.names()).join() === 'Letter.txt,Old.txt,Trip');
   await w.until('the host keeps it', () => leaving() === 0);
-  await a.js(`forGood([${F('Letter.txt')}.id])`); await a.click(a.text('Remove for good', 'dialog'));
+  await a.js(`forGood([${F('Letter.txt')}.id])`); await a.click(a.text('Delete permanently', 'dialog'));
   await b.js(`go('deleted')`); await w.until('the other one sees that', async () => (await b.names()).join() === 'Old.txt,Trip');
-  await a.js(`forGood([window.trip])`); await a.click(a.text('Remove for good', 'dialog'));
+  await a.js(`forGood([window.trip])`); await a.click(a.text('Delete permanently', 'dialog'));
   await w.until('a folder goes with all that was in it', async () => (await b.names()).join() === 'Old.txt' && await b.js('S.files.size') === 2 && leaving() === 3);
   // old versions
   await a.js(`go('storage')`); await sleep(400); await a.shot('forgood-storage');
@@ -32,7 +32,7 @@ await live('forgood', 7413, async (w) => {
   w.check('what is deleted stays', (await a.js(`[...S.files.values()].length`)) === 2);
   await a.click(a.text('Undo', '#toasts')); await w.until('and that can be taken back too', async () => await a.js(`${F('Plan.txt')}.v.length`) === 3 && leaving() === 3);
   // all that is deleted, from the storage page
-  await a.click(a.text('Remove for good', '#page')); await a.click(a.text('Remove for good', 'dialog'));
+  await a.click(a.text('Delete permanently', '#page')); await a.click(a.text('Delete permanently', 'dialog'));
   await w.until('nothing is deleted any more', async () => await a.js('S.files.size') === 1 && leaving() === 4); await a.safe();
   const N = await w.browser(), n = await N.window(); await n.ready();
   await w.until('a new browser knows it too', async () => await n.js('S.files.size') === 1 && await textOf(n, 'Plan.txt') === 'three');

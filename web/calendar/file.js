@@ -165,7 +165,7 @@ function read(bytes) {
   if (all.length < 2 || all.pop() !== '') throw new Error(all.length && all[0].startsWith('{"alcal"') ? 'This calendar is cut off.' : 'This isn’t a calendar, or it is damaged.');
   const top = parse(all[0]);
   if (!Number.isInteger(top.alcal) || top.alcal < 1) throw new Error('This isn’t a calendar.');
-  if (top.alcal > VERSION) throw new Error('This calendar is from a newer version of the program. It is left as it is.');
+  if (top.alcal > VERSION) throw new Error('This calendar was made by a newer version. It wasn’t changed.');
   const d = { ...empty(), head: cleanHead(top) }, odd = new Set();
   for (let i = 1; i < all.length; i++) {
     const v = parse(all[i]), cal = v.cal !== undefined && v.id === undefined && cleanCal(v), ev = !cal && cleanEvent(v);

@@ -797,8 +797,8 @@ final class Keys extends View {
             case ' ' -> "Space";
             case '.' -> "Period";
             case ',' -> "Comma";
-            case '₿' -> "Bitcoin sign";
-            case Plan.SATS -> "Sats sign";
+            case '₿' -> "Bitcoin symbol";
+            case Plan.SATS -> "Sats symbol";
             default -> k.letter() && typist.shift != Typist.SMALL ? "Capital " + up(k) : k.label;
         };
     }

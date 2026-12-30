@@ -117,7 +117,7 @@ class Book {
   async close() {
     while (this.saving || (this.dirty && !this.readonly)) {
       await this.save();
-      if (this.failed) throw new Error('It couldn’t be saved. It is tried again in a moment.');
+      if (this.failed) throw new Error('Couldn’t save. Trying again in a moment.');
     }
     this.shut = true;
     clearTimeout(this.timer);
@@ -137,7 +137,7 @@ class Book {
     bytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
     if (this.last && !M.compare(this.last, bytes)) return;
     let other;
-    try { other = this.alike(F.read(bytes)); } catch (e) { this.tell('says', `What another computer saved can’t be read. ${e.message}`); return; }
+    try { other = this.alike(F.read(bytes)); } catch (e) { this.tell('says', `The version from another computer can’t be read. ${e.message}`); return; }
     this.number();
     const mine = this.doc, doc = this.readonly ? other : M.meet(this.had, mine, other);
     if (doc === mine) { if (!this.readonly && M.compare(F.write(mine), bytes)) { this.dirty = true; this.later(); } return; }

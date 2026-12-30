@@ -737,7 +737,7 @@ public final class MainActivity extends Activity {
         try {
             startActivityForResult(i, PICK);
         } catch (android.content.ActivityNotFoundException e) {
-            tell("This phone has nothing to choose files with.");
+            tell("No app on this phone can choose files.");
         }
     }
 
@@ -752,11 +752,11 @@ public final class MainActivity extends Activity {
         if (all.isEmpty() && data.getData() != null) all.add(data.getData());
         if (all.isEmpty()) return;
         if (then != null) then.accept(all);
-        else tell("Android closed this page in between. Choose the file again.");
+        else tell("Android closed this screen. Choose the file again.");
     }
 
     void camera(Runnable then) {
-        allow(android.Manifest.permission.CAMERA, then, "Without the camera, send an invitation instead.");
+        allow(android.Manifest.permission.CAMERA, then, "No camera access. You can send an invitation instead.");
     }
 
     void allow(String what, Runnable then, String without) { allow(new String[] {what}, false, then, without); }

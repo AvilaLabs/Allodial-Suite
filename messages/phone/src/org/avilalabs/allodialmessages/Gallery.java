@@ -91,10 +91,10 @@ final class Gallery extends LinearLayout {
         setGravity(Gravity.CENTER);
         int side = Look.dp(on, 28);
         setPadding(side, Look.dp(on, 8), side, Look.dp(on, 8));
-        TextView t = Look.text(on, "Allow access once, and your newest photos are right here. Nothing is sent until you choose it.", 15, R.color.mid);
+        TextView t = Look.text(on, "Allow access to see your recent photos here. Nothing is sent until you choose it.", 15, R.color.mid);
         t.setGravity(Gravity.CENTER);
         Look.add(this, t, 0);
-        Look.add(this, Look.pill(on, Look.FULL, "Show my newest photos", () -> ask(on, again)), 16);
+        Look.add(this, Look.pill(on, Look.FULL, "Show recent photos", () -> ask(on, again)), 16);
         Look.add(this, Look.pill(on, Look.PLAIN, "Choose without access", picker), 4);
     }
 
@@ -116,7 +116,7 @@ final class Gallery extends LinearLayout {
     }
 
     private static void ask(MainActivity on, Runnable then) {
-        on.allow(names(), true, then, "You can still choose photos one by one, without access.");
+        on.allow(names(), true, then, "You can still pick photos without giving access.");
     }
 
     private ArrayList<One> read() {

@@ -18,9 +18,9 @@ final class Prove {
         s.in.addView(new Way(on, who), 2, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Look.dp(on, 132)));
         ((LinearLayout.LayoutParams) s.in.getChildAt(2).getLayoutParams()).topMargin = Look.dp(on, 14);
         org.json.JSONObject p = Person.find(on.state(), n);
-        Look.add(s.in, Look.text(on, who + " confirms it with their key. Somebody who only has " + who + "'s phone can't."
-            + (known(p) ? "" : " Compare the four words with " + who + " as well. Only that shows whose key it is."), 15, R.color.mid), 12);
-        Look.add(s.in, Look.text(on, "Ask what you want to be sure of, like \"Is this your new number?\"", 15, R.color.mid), 10);
+        Look.add(s.in, Look.text(on, who + " confirms with their key. Someone who only has " + who + "'s phone can't."
+            + (known(p) ? "" : " Compare the four words with " + who + " too, to make sure it’s their key."), 15, R.color.mid), 12);
+        Look.add(s.in, Look.text(on, "What do you want them to confirm? For example, \"Is this your new number?\"", 15, R.color.mid), 10);
         EditText e = Look.add(s.in, Look.field(on, "Your question", false), 14);
         // A long question goes on in the next line, so that all of it can be read before it is asked.
         e.setHorizontallyScrolling(false);
@@ -34,7 +34,7 @@ final class Prove {
                 String now = x.toString();
                 on.act(() -> Core.json("plain", now), r -> {
                     boolean same = r.optString("text").equals(now.trim());
-                    t.setText(same ? "" : "Their key can only show it like this: " + r.optString("text"));
+                    t.setText(same ? "" : "It will show as: " + r.optString("text"));
                     t.setVisibility(same ? View.GONE : View.VISIBLE);
                 });
             }
@@ -55,7 +55,7 @@ final class Prove {
             super(on);
             ink = new Ink(on);
             says = new String[] {"You ask", (who.length() > 9 ? "They confirm" : who + " confirms"), "You know"};
-            setContentDescription("You ask. " + who + " confirms it with their key. Then you know.");
+            setContentDescription("You ask. " + who + " will confirm it with their key.");
             for (int i = 0; i < 3; i++) (step[i] = new Spring(0, .003f, v -> invalidate())).like(.46f, .66f);
         }
 

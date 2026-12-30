@@ -14,14 +14,14 @@
 const FIRST = {
   "order": ["account", "sites", "where", "words", "prove", "hot", "opens"],
   "movable": false,
-  "asked": "You only type it when you open an Allodial app yourself. No website, no shop and nobody who writes or calls ever needs it. Whoever asks you for it wants to take it.",
+  "asked": "Only enter it when you’re opening an Allodial app yourself. Anyone else who asks for it is trying to steal it.",
 
   "account": {
     "drawing": "login",
     "title": "An account you own",
     "body": [
-      { "text": "When you sign in with an email, a company keeps the account. It can reset it, lock it or close it." },
-      { "text": "An Allodial Key is yours. No company gives it to you, and none can take it away. You sign in with it, and nobody stands in between." }
+      { "text": "When you sign in with an email, a company controls the account. It can reset, lock or close it." },
+      { "text": "An Allodial Key belongs to you. No company issues it, and none can take it away." }
     ],
     "next": "Next"
   },
@@ -30,8 +30,8 @@ const FIRST = {
     "drawing": "sites",
     "title": "One key for any website",
     "body": [
-      { "text": "Any website can accept it in place of an email and a password, and doesn’t have to ask us. Each one gets a different key from you, so the keys don’t tell them that you’re the same person." },
-      { "text": "Today it opens the Allodial apps. Other websites have to add it first, and none has yet." }
+      { "text": "Any website can accept it instead of an email and password, without asking us. Each site sees a different key, so your accounts can’t be linked by it." },
+      { "text": "Today it works with the Allodial apps. Other websites have to add support for it, and none has yet." }
     ],
     "next": "Next"
   },
@@ -40,12 +40,12 @@ const FIRST = {
     "drawing": "sheet",
     "title": "Your key is 12 words",
     "body": [
-      { "strong": "You write them on paper, and nobody can reset them." },
-      { "text": "If you lose the paper and your devices, what the key opens is lost too. We can’t bring it back either." },
-      { "ask": "Where do you want to make it?" },
-      { "way": "On this {here}", "text": "The simple way, with a pen and paper", "does": "make" },
-      { "way": "On a signing device", "text": "Separate hardware that’s never on the internet", "does": "signer" },
-      { "note": "What has to stay safe for many years is better off on a signing device." }
+      { "strong": "You write them on paper. No one can reset them." },
+      { "text": "If you lose the paper and your devices, you lose everything the key opens. We can’t recover it for you." },
+      { "ask": "Where do you want to create it?" },
+      { "way": "On this {here}", "text": "Quick start, with a pen and paper", "does": "make" },
+      { "way": "On a signing device", "text": "A separate device that’s never online", "does": "signer" },
+      { "note": "For long-term security, use a signing device." }
     ]
   },
 
@@ -53,18 +53,18 @@ const FIRST = {
     "drawing": "words",
     "title": "These 12 words are your key",
     "body": [
-      { "text": "They don’t unlock it. They are it. Whoever has these words has your key, on any phone or computer, and it works even if we’re gone." },
-      { "text": "Write them on paper and put “Allodial Key” at the top. Take no photo and make no file of them." },
-      { "text": "No website, no shop and nobody who writes or calls ever needs them. Whoever asks you for them wants to take your key." },
-      { "note": "They were picked at random on this {here} just now. There are about 340 trillion trillion trillion such keys, so nobody guesses yours." }
+      { "text": "The words don’t unlock your key. They are your key. Anyone who has them has your key, on any phone or computer." },
+      { "text": "Write them on paper and put “Allodial Key” at the top. Don’t take a photo or save them in a file." },
+      { "text": "Never share them. Anyone who asks for them is trying to steal your key." },
+      { "note": "They were generated at random on this {here} just now." }
     ],
-    "next": "My key is on paper"
+    "next": "I wrote it down"
   },
 
   "prove": {
-    "title": "Type three words of your key",
+    "title": "Check your key",
     "body": [
-      { "text": "Look at your paper and type word {1}, word {2} and word {3}. After that the app forgets your key, and nobody can show it to you again." }
+      { "text": "Enter word {1}, word {2} and word {3} from your paper. After this, the app can’t show you your key again." }
     ],
     "next": "Continue"
   },
@@ -72,12 +72,12 @@ const FIRST = {
   "hot": {
     "title": "This is a hot seed",
     "body": [
-      { "text": "That’s a key that was made on a phone or computer that goes online. Yours was made on this {here}. You can begin with it." },
-      { "text": "What has to stay safe for many years needs a key that was never online. A signing device makes one. It’s a small piece of hardware only for keys, and it stays offline." },
-      { "when": "later", "text": "We’re building a way to move everything over to a new key from a signing device. Until it’s there, go on with this one." },
-      { "when": "now", "text": "You can make a new key there and move everything over to it at any time. You find that in the settings." },
-      { "strong": "Don’t type these 12 words into a signing device. They’ve been on a {here}, so they stay a hot seed there too. It has to be a new key." },
-      { "link": "What a signing device is", "does": "signer" }
+      { "text": "A hot seed is a key created on a device that goes online, like this {here}. It’s fine to start with." },
+      { "text": "For long-term security, you’ll want a key that has never been online. A signing device creates one. It’s a small device just for keys, and it stays offline." },
+      { "when": "later", "text": "You’ll be able to move everything to a new key on a signing device. We’re still building that." },
+      { "when": "now", "text": "You can move everything to a new key on a signing device at any time, in Settings." },
+      { "strong": "Don’t enter these 12 words on a signing device. They’ve already been on a {here}, so you’d need a new key." },
+      { "link": "What’s a signing device?", "does": "signer" }
     ],
     "next": "Continue"
   },
@@ -88,47 +88,47 @@ const FIRST = {
     "typed": { "title": "Hot seed, typed on this {here}", "hot": true },
     "given": { "title": "Hot seed, the same one as in {other}", "hot": true },
     "used": { "title": "Hot seed, used on this {here}", "hot": true },
-    "device": { "title": "From another device", "text": "This {here} got your key from another phone or computer, and doesn’t know where it was made." },
-    "app": { "title": "From the Allodial Key app", "text": "The app has your key and {app} never sees it. The app shows if it’s on a signing device." },
-    "signer": { "title": "On a signing device", "text": "Your key was made there and was never online." },
-    "text": "A hot seed is a key that was on a phone or computer that goes online. That’s fine to begin with. What has to stay safe for many years needs a new key that’s made on a signing device.",
+    "device": { "title": "From another device", "text": "This {here} got your key from another device and doesn’t know where it was created." },
+    "app": { "title": "From the Allodial Key app", "text": "Your key is in the Allodial Key app. {app} never sees it." },
+    "signer": { "title": "On a signing device", "text": "Your key was created there and has never been online." },
+    "text": "A hot seed is a key that has been on a device that goes online. It’s fine to start with. For long-term security, use a new key created on a signing device.",
     "later": "We’re building a way to move to one.",
     "move": "Move to a signing device",
-    "what": "What a signing device is"
+    "what": "What’s a signing device?"
   },
 
   "opens": {
     "drawing": "opened",
-    "caption": "This drawing comes from your key. Every Allodial app shows it.",
+    "caption": "This picture is made from your key. You’ll see it in every Allodial app.",
     "title": "Your key now opens {app}",
     "body": [
-      { "only": "Messages", "why": "number", "title": "No phone number and no email.", "text": "So nobody gets in by taking over your number." },
+      { "only": "Messages", "why": "number", "title": "No phone number and no email.", "text": "So no one can get in by taking over your number." },
       { "only": "Messages", "why": "sealed", "title": "Only the two of you can read it.", "text": "The server can’t." },
-      { "only": "Messages", "why": "apart", "title": "Everybody gets a different key from you.", "text": "There’s no list where somebody could look you up." },
-      { "only": "Drive", "why": "reset", "title": "No email and no reset.", "text": "So nobody gets your files by resetting your password." },
-      { "only": "Drive", "why": "file", "title": "Your files are locked with your key.", "text": "Whoever stores them can’t open them." },
-      { "only": "Drive", "why": "paper", "title": "Nobody can take the key from you.", "text": "If a server drops you, you still have it and your own copies." },
-      { "text": "Your key is only on your paper now, not with us. Keep it safe. We never ask you for it." },
-      { "only": "Drive phone", "note": "For now your files are only on this phone. Your key doesn’t bring them back, so keep another copy of them." },
-      { "link": "Try your key in a made-up shop", "does": "shop" }
+      { "only": "Messages", "why": "apart", "title": "Each contact sees a different key.", "text": "There’s no directory where people can look you up." },
+      { "only": "Drive", "why": "reset", "title": "No email and no reset.", "text": "So no one can get your files by resetting your password." },
+      { "only": "Drive", "why": "file", "title": "Your files are locked with your key.", "text": "The server that stores them can’t open them." },
+      { "only": "Drive", "why": "paper", "title": "No one can take your key away.", "text": "If a server drops you, you still have your key and your copies." },
+      { "text": "Your key exists only on your paper. Keep it safe. We’ll never ask you for it." },
+      { "only": "Drive phone", "note": "Your files are only on this phone for now. Your key can’t restore them, so keep another copy." },
+      { "link": "Try your key in a sample shop", "does": "shop" }
     ],
     "next": "Open {app}"
   },
 
   "shop": {
     "drawing": "shop",
-    "title": "This is how a website could do it",
+    "title": "See how signing in to a website could work",
     "body": [
-      { "text": "This shop is only an example, and no real one takes your key yet. Press the button." }
+      { "text": "This shop is only an example. No real shop accepts your key yet." }
     ]
   },
 
   "shopped": {
     "drawing": "shopped",
-    "title": "That was all",
+    "title": "That’s everything",
     "body": [
-      { "text": "You got in without an account at a company. The shop has no name, no email and no password of yours that it could lose." },
-      { "note": "A real website would get a different key from you, and you’d be asked before it gets one." }
+      { "text": "You signed in without an email or password, so the shop has nothing of yours to leak." },
+      { "note": "A real website would get its own key, and you’d have to approve it first." }
     ],
     "next": "Open {app}"
   }

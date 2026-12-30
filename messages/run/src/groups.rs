@@ -28,7 +28,7 @@ fn me(p: &Phone, n: u32) -> Option<Mid> {
 pub fn name(p: &Phone, n: u32, m: &Mid) -> String {
     let name = p.name_of(n, m).0;
     if name.is_empty() {
-        "Somebody".into()
+        "Someone".into()
     } else {
         name
     }
@@ -115,8 +115,8 @@ fn changed(p: &Phone, n: u32, by: &Mid, kind: u8, who: &Mid, text: &str) -> Stri
         2 => format!("{a} removed {b}"),
         3 if you => "You're an admin now".into(),
         3 => format!("{a} made {b} an admin"),
-        4 if you => "You're not an admin any more".into(),
-        4 => format!("{b} isn't an admin any more"),
+        4 if you => "You're no longer an admin".into(),
+        4 => format!("{b} is no longer an admin"),
         5 => format!("{a} left"),
         6 => format!("{a} {has} a new phone"),
         7 => format!("{a} changed the name to {text}"),
@@ -126,13 +126,13 @@ fn changed(p: &Phone, n: u32, by: &Mid, kind: u8, who: &Mid, text: &str) -> Stri
             Ok(0) | Err(_) => format!("{a} turned off disappearing messages"),
             Ok(s) => format!("{a} set messages to disappear after {}", span(s)),
         },
-        11 => format!("{a} changed what people may do"),
-        12 => format!("{a} turned on the invitation link"),
+        11 => format!("{a} changed the member permissions"),
+        12 => format!("{a} created an invitation link"),
         13 => format!("{a} turned off the invitation link"),
-        14 => format!("{a} let everybody add people"),
+        14 => format!("{a} let everyone add people"),
         15 => format!("{a} let only admins add people"),
-        _ if you => "Your removal doesn't count any more".into(),
-        _ => format!("{b}'s removal doesn't count any more"),
+        _ if you => "Your removal was undone".into(),
+        _ => format!("{b}'s removal was undone"),
     }
 }
 

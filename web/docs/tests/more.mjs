@@ -55,15 +55,15 @@ await live('more', 7508, async (w) => {
   await t.mouse('mouseMoved', ...at); await sleep(60); await t.click('.docs-grip.down'); await sleep(80); check('a row more', (await cells()).endsWith(',::'), await cells());
   const p = await mid('.docs-edit tr:nth-child(2) td:nth-child(1)'), q = await mid('.docs-edit tr:nth-child(3) td:nth-child(2)'); await t.drag(p, q); await sleep(100);
   check('four cells are selected', await n(`document.querySelectorAll('.docs-edit td.in').length`) === 4 && await n(`document.querySelector('.docs-mini')?.kind`) === 'cells');
-  await click('Make one cell of them', '.docs-mini'); check('one cell of four', await n(`(()=>{const c=document.querySelector('.docs-edit tr:nth-child(2) td');return c.rowSpan===2&&c.colSpan===2&&c.querySelectorAll('.para').length===4})()`), await n(`document.querySelector('.docs-edit table').outerHTML.slice(0,900)`));
+  await click('Merge cells', '.docs-mini'); check('one cell of four', await n(`(()=>{const c=document.querySelector('.docs-edit tr:nth-child(2) td');return c.rowSpan===2&&c.colSpan===2&&c.querySelectorAll('.para').length===4})()`), await n(`document.querySelector('.docs-edit table').outerHTML.slice(0,900)`));
   await honest('larger cells'); await t.key('z', CTRL); await sleep(50); check('taking it back', (await cells()).startsWith('n:m:,b:2:,c:1:'), await cells());
 
   // Pictures.
   await t.open('Before'); await t.at(0, 6);
   await n(`(async()=>{const c=document.createElement('canvas');c.width=300;c.height=200;c.getContext('2d').fillRect(0,0,300,200);await Docs.now().addPics([new File([await new Promise(r=>c.toBlob(r))],'a.png',{type:'image/png'})])})()`); await sleep(100);
   await t.click('.docs-edit .pic'); await sleep(80); check('the bar of a picture', await n(`document.querySelector('.docs-mini')?.kind`) === 'pic');
-  await click('Text to the left of it', '.docs-mini'); check('text beside it', await n(`getComputedStyle(document.querySelector('.docs-edit .pic')).float`) === 'right');
-  await click('Cut off the edges', '.docs-mini'); const l = await mid('.docs-cut .l'); await t.drag(l, [l[0] + 75, l[1]]); await t.key('Enter'); await sleep(80);
+  await click('Wrap text on the left', '.docs-mini'); check('text beside it', await n(`getComputedStyle(document.querySelector('.docs-edit .pic')).float`) === 'right');
+  await click('Crop', '.docs-mini'); const l = await mid('.docs-cut .l'); await t.drag(l, [l[0] + 75, l[1]]); await t.key('Enter'); await sleep(80);
   const o = await n(`Docs.now().doc.blocks[0].runs.find(r=>r.o).o`); check('the edge is cut off', Math.abs(o.crop?.[3] - 0.25) < 0.02 && Math.abs(o.w - 225) < 6 && Math.abs(o.h - 200) < 2, o);
   await click('Caption', '.docs-mini'); await t.type('A black one'); check('a caption', (await blocks()) === 'p,caption' && (await line(1)) === 'A black one', [await blocks(), await t.lines()]);
 
@@ -78,7 +78,7 @@ await live('more', 7508, async (w) => {
   await t.key('Backspace'); await t.key('Backspace'); check('one’s own letters go at once', await n(`document.querySelector('.docs-edit .added').textContent`) === 'fi');
   for (let i = 0; i < 4; i++) await t.key('Backspace'); check('and Backspace goes on past what is taken out', await n(`[...document.querySelectorAll('.docs-edit .removed')].map(e=>e.textContent).join('')`).then((s) => s === 'e two' || s === ' two' || s.endsWith('two') && s.length > 3), await n(`document.querySelector('.docs-edit .para').innerHTML`));
   await t.at(1, 5); await t.key('Enter'); await t.type('New line'); await sleep(60);
-  const all = await n(`Docs.edit.edits(Docs.now().doc).length`); await click('Review'); await n(`[...document.querySelectorAll('.docs-menu button')].find(b=>b.textContent.startsWith('Refuse all')).click()`); await sleep(80);
+  const all = await n(`Docs.edit.edits(Docs.now().doc).length`); await click('Review'); await n(`[...document.querySelectorAll('.docs-menu button')].find(b=>b.textContent.startsWith('Reject all')).click()`); await sleep(80);
   check('refusing all gives the old text', all >= 2 && (await t.lines()).join('|') === 'One two three.|Four.', [all, await t.lines()]);
   await t.key('s', CTRL | ALT); await t.at(1, 5); await t.type('!'); check('and changes are changes again', (await line(1)) === 'Four.!' && !(await n(`!!document.querySelector('.docs-edit .added')`)));
 
@@ -97,7 +97,7 @@ await live('more', 7508, async (w) => {
   const a = await mid('.docs-side button:nth-of-type(3)'), b = await mid('.docs-side button:nth-of-type(1)'); await t.drag(a, [b[0], b[1] - 14]); await sleep(120);
   check('pulling a heading moves its part', (await t.lines()).filter((x) => /One|Two|Three|End/.test(x)).join() === 'Three,End,One,Two more', await t.lines()); await click('Headings');
   const s = await rect('.docs-sheet'), y = s[1] + 40; await t.click([s[0] + s[2] / 2, y], { times: 2 }); await sleep(100); check('two clicks at the top open the header', await n(`!!document.querySelector('.docs-margin.top')`));
-  await click('Page of pages', '.docs-margin'); await t.key('Enter'); await sleep(80); check('and it is on the page', await n(`document.querySelector('.docs-sheet').textContent`) === 'Page 1 of 1', await n(`document.querySelector('.docs-sheet').textContent`));
+  await click('Page X of Y', '.docs-margin'); await t.key('Enter'); await sleep(80); check('and it is on the page', await n(`document.querySelector('.docs-sheet').textContent`) === 'Page 1 of 1', await n(`document.querySelector('.docs-sheet').textContent`));
   await t.key('f', CTRL | SHIFT); await sleep(80); check('nothing but the writing', await n(`getComputedStyle(document.querySelector('.docs-bar')).display`) === 'none'); await t.key('Escape'); await sleep(60); check('and back', await n(`getComputedStyle(document.querySelector('.docs-bar')).display`) !== 'none');
 
   // Pasting.

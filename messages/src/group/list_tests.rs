@@ -1228,7 +1228,7 @@ fn how_long_a_thousand_take() {
     let mut new = vec![];
     for i in 0..999 {
         match i % 10 {
-            0..4 => new.push(p.add(&mut ann, "Somebody")),
+            0..4 => new.push(p.add(&mut ann, "Someone")),
             4..7 => {
                 let k = p.d.below(new.len());
                 let who = new.swap_remove(k);

@@ -23,7 +23,7 @@ for (seed = FIRST; seed < FIRST + N; seed++) {
   const M = F.read(m), [B, X, Y] = [b, x, y].map(F.read);
   for (const [S, O] of [[X, Y], [Y, X]]) {
     for (const k of Object.keys(S.answers)) { answers++; if (O.gone[k]) { deleted++; if (M.answers[k] || !M.gone[k]) fail(`the deleted answer ${k} is back`); } else if (!M.answers[k] || F.pack(M.answers[k]) !== F.pack(S.answers[k])) fail(`the answer ${k} is lost`); }
-    for (const k of Object.keys(S.gone)) if (!M.gone[k]) fail(`${k} was deleted, and nobody knows`);
+    for (const k of Object.keys(S.gone)) if (!M.gone[k]) fail(`${k} was deleted, and no one knows`);
     const was = typed(B), now = typed(M), theirs = typed(O), any = new Set([...now.values(), ...Object.values(M.kept).map((k) => k.text)]);
     for (const [k, v] of typed(S, false)) {
       if (was.get(k) === v) continue;
@@ -38,7 +38,7 @@ for (seed = FIRST; seed < FIRST + N; seed++) {
   }
   for (const [id, o] of Object.entries(M.items)) if (o.pic && !M.pictures[o.pic]) fail(`the picture of ${id} is lost`);
   // Undoing is a merge as well: it takes back one's own edit and leaves what came from somebody else.
-  { const mine = step(R, one, () => 'mine'), both = F.join(one, mine, F.join(base, one, two)), back = F.join(mine, both, one, { undo: true }); counted++; for (const k of Object.keys(two.answers)) if (!both.gone[k] && !back.answers[k]) fail('undoing took an answer of somebody else away'); if (typed(back).size && [...typed(back).values()].includes('mine')) fail('an undone text is still there'); }
+  { const mine = step(R, one, () => 'mine'), both = F.join(one, mine, F.join(base, one, two)), back = F.join(mine, both, one, { undo: true }); counted++; for (const k of Object.keys(two.answers)) if (!both.gone[k] && !back.answers[k]) fail('undoing took an answer of someone else away'); if (typed(back).size && [...typed(back).values()].includes('mine')) fail('an undone text is still there'); }
 }
 // Without a common start nothing is lost either.
 for (seed = 1; seed < 200; seed++) { const R = random(seed), start = F.make(), a = F.write(edit(R, start, 12, 'x')), c = F.write(edit(R, start, 12, 'y')); for (const base of [null, new Uint8Array()]) { const m = F.merge(base, a, c); if (words(m) !== words(F.merge(base, c, a))) fail('without a start the sides matter'); const M = F.read(m); for (const s of [a, c].map(F.read)) for (const k in s.answers) if (!M.answers[k]) fail('without a start an answer is lost'); } }

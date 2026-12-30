@@ -66,13 +66,13 @@ Forms.share(function fill(Forms) {
         box.append(make('label', { class: 'alf-option' }, i, make('span', {}, nameOf(item, 'options', k)), frozen && x.go && make('i', { class: 'alf-faint', 'data-go': x.go })));
       }
       if (item.other) {
-        const was = has.find((x) => typeof x !== 'string'), i = make('input', { type: many ? 'checkbox' : 'radio', name: n, value: '', 'aria-label': 'Other', ...off }), t = make('input', { class: 'alf-in', type: 'text', maxlength: '2000', 'aria-label': 'Other, in your own words', autocomplete: 'off', ...off });
+        const was = has.find((x) => typeof x !== 'string'), i = make('input', { type: many ? 'checkbox' : 'radio', name: n, value: '', 'aria-label': 'Other', ...off }), t = make('input', { class: 'alf-in', type: 'text', maxlength: '2000', 'aria-label': 'Other', autocomplete: 'off', ...off });
         i.checked = !!was; t.value = was?.other || ''; own = { i, t };
         t.addEventListener('input', () => { if (t.value && !i.checked) i.checked = true; told(); }); i.addEventListener('change', () => { if (i.checked) t.focus(); });
         box.append(make('div', { class: 'alf-option alf-own' }, make('label', {}, i, make('span', {}, 'Other')), t));
       }
       first = () => box.querySelector('input:checked') || box.querySelector('input');
-      read = () => { const l = all.filter((i) => i.checked).map((i) => i.value); if (own?.i.checked) { if (!own.t.value.trim()) return { v: l.length ? l : undefined, wrong: 'Write what you mean by “Other”, or choose something else.' }; l.push({ other: own.t.value.trim() }); } return { v: l.length ? l : undefined }; };
+      read = () => { const l = all.filter((i) => i.checked).map((i) => i.value); if (own?.i.checked) { if (!own.t.value.trim()) return { v: l.length ? l : undefined, wrong: 'Fill in “Other” or choose something else.' }; l.push({ other: own.t.value.trim() }); } return { v: l.length ? l : undefined }; };
       box.addEventListener('change', told);
       return box;
     }
@@ -104,17 +104,17 @@ Forms.share(function fill(Forms) {
       }
       case 'date': case 'time': {
         const i = input({ type: item.kind, class: 'alf-in alf-narrow', min: c?.min, max: c?.max });
-        i.value = typeof v === 'string' ? v : ''; el.append(i); read = () => (i.validity.badInput ? { wrong: item.kind === 'date' ? 'The date isn’t complete, or there is no such day.' : 'The time isn’t complete.' } : { v: i.value ? i.value.slice(0, item.kind === 'time' ? 5 : 10) : undefined }); break;
+        i.value = typeof v === 'string' ? v : ''; el.append(i); read = () => (i.validity.badInput ? { wrong: item.kind === 'date' ? 'Enter a valid date.' : 'Enter a full time.' } : { v: i.value ? i.value.slice(0, item.kind === 'time' ? 5 : 10) : undefined }); break;
       }
       case 'choice': case 'choices': { const l = listed(item.options); el.append(choose(item.kind === 'choices', item.mix && !frozen ? shuffled(l) : l)); break; }
       case 'dropdown': {
         const l = listed(item.options), all = item.mix && !frozen ? shuffled(l) : l, has = Array.isArray(v) ? v[0] : undefined;
         const s = make('select', { class: 'alf-in', ...tied, ...need, ...off }, make('option', { value: '' }, 'Choose'), all.map(([k]) => make('option', { value: `=${k}` }, nameOf(item, 'options', k))), item.other && make('option', { value: 'other' }, 'Other'));
-        const t = make('input', { class: 'alf-in', type: 'text', maxlength: '2000', 'aria-label': 'Other, in your own words', autocomplete: 'off', hidden: true });
+        const t = make('input', { class: 'alf-in', type: 'text', maxlength: '2000', 'aria-label': 'Other', autocomplete: 'off', hidden: true });
         s.value = typeof has === 'string' ? `=${has}` : has ? 'other' : ''; if (s.selectedIndex < 0) s.value = ''; if (has?.other) { t.value = has.other; t.hidden = false; }
         s.addEventListener('change', () => { t.hidden = s.value !== 'other'; if (!t.hidden) t.focus(); told(); }); t.addEventListener('input', told);
         first = () => (t.hidden ? s : t); el.append(s, t);
-        read = () => (s.value === 'other' ? t.value.trim() ? { v: [{ other: t.value.trim() }] } : { wrong: 'Write what you mean by “Other”, or choose something else.' } : { v: s.value ? [s.value.slice(1)] : undefined });
+        read = () => (s.value === 'other' ? t.value.trim() ? { v: [{ other: t.value.trim() }] } : { wrong: 'Fill in “Other” or choose something else.' } : { v: s.value ? [s.value.slice(1)] : undefined });
         break;
       }
       case 'scale': {
@@ -173,7 +173,7 @@ Forms.share(function fill(Forms) {
       if (cards.has(i)) return cards.get(i);
       const p = all[i], qs = [], head = make(i ? 'h2' : 'h1', { tabindex: '-1' }, p.title || (i ? `Part ${i + 1}` : title || 'Form')), says = make('p', { class: 'alf-wrong', role: 'alert', hidden: true });
       const el = make('div', { class: 'alf-part' }, make('header', {}, head, p.about && prose(p.about, 'alf-about'), picture(doc, p.pic, p.alt)), p.items.map(([id, o]) => { if (!FAMILY[o.kind]) return note(doc, id, o); const q = question(doc, id, o, { changed: () => { begun = true; says.hidden = true; foot(); steps(); onchange(); } }); qs.push(q); return q.el; }));
-      if (p.items.some(([, o]) => o.need)) el.firstChild.append(make('p', { class: 'alf-hint' }, 'Questions with a * need an answer.'));
+      if (p.items.some(([, o]) => o.need)) el.firstChild.append(make('p', { class: 'alf-hint' }, '* Required'));
       const back = make('button', { class: 'quiet', type: 'button', onclick: () => { trail.pop(); show(-1); } }, 'Back'), next = make('button', { class: 'solid', type: 'button', onclick: () => go(i) });
       const again = make('button', { class: 'quiet alf-over', type: 'button', onclick: () => { if (again.dataset.sure) { reset(); return; } again.dataset.sure = '1'; again.textContent = 'Clear all answers?'; setTimeout(() => { delete again.dataset.sure; again.textContent = 'Start over'; }, 4000); } }, 'Start over');
       const foot = () => { next.textContent = after(all, i, values(false)) < 0 ? last : 'Next'; again.hidden = !begun; };
@@ -197,7 +197,7 @@ Forms.share(function fill(Forms) {
     async function go(i) {
       if (busy) return;
       const c = cards.get(i), bad = c.qs.filter((q) => !q.check(true));
-      if (bad.length) { c.says.hidden = false; c.says.textContent = bad.length === 1 ? 'One answer needs another look.' : `${bad.length} answers need another look.`; bad[0].focus(); return; }
+      if (bad.length) { c.says.hidden = false; c.says.textContent = bad.length === 1 ? 'Check one answer.' : `${bad.length} answers need to be corrected.`; bad[0].focus(); return; }
       const to = after(all, i, values());
       if (to >= 0) { trail.push(to); show(1); return; }
       busy = true; c.next.disabled = true;

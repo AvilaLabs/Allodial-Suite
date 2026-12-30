@@ -224,9 +224,7 @@ fn read_book(b: &Branch, slot: u64, body: &[u8]) -> Result<Option<Book>> {
     };
     let Some(plain) = open() else { return Ok(None) };
     if plain.first().is_some_and(|v| *v > VERSION) {
-        return Err(Fail::Host(
-            "Your contacts were written by a newer version of the app. Update this one first".into(),
-        ));
+        return Err(Fail::Host("Your contacts were saved by a newer version. Update this app first".into()));
     }
     let read = || {
         let mut r = Reader(&plain);

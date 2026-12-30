@@ -36,7 +36,7 @@ final class Recent extends Page {
         LinearLayout in = plain("Recent calls");
         c.addView(in);
         if (all == null || all.length() == 0) {
-            say(in, "There are none yet. The buttons for calling are at the top of each conversation.", 12);
+            say(in, "No calls yet. You can call someone from the top of any chat.", 12);
             return;
         }
         LinearLayout k = Look.card(in, 18);

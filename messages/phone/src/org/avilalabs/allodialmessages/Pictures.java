@@ -69,7 +69,7 @@ final class Pictures {
         @Override public boolean bad() { return bad; }
     }
 
-    private static final String LARGE = "Videos and files can have up to 60 MB.";
+    private static final String LARGE = "Videos and files can be up to 60 MB.";
 
     /**
      * Gets one ready away from the screen and puts it to the draft, so that nothing is left to go wrong when it is sent. `then` is run
@@ -85,7 +85,7 @@ final class Pictures {
             } catch (IOException | RuntimeException e) {
                 bad(on, s, LARGE.equals(e.getMessage()) ? LARGE : s.file ? "This file can't be read." : s.video ? "This video can't be read." : "This photo can't be read.", then);
             } catch (OutOfMemoryError e) {
-                bad(on, s, "This is too large for the memory of this phone.", then);
+                bad(on, s, "This file is too large for your phone’s memory.", then);
             }
         });
     }
@@ -155,7 +155,7 @@ final class Pictures {
         byte[] clean = Clean.of(raw);
         // The camera of the app writes no place into it.
         if (clean != null || s.taken != null) put(on, n, s, "video.mp4", clean == null ? raw : clean, x, y, little, then);
-        else ask(on, s, "This video may say where it was taken, and the app can't remove that from this kind of file.",
+        else ask(on, s, "This video may contain its location, which can't be removed from this type of file.",
             () -> put(on, n, s, "video.mp4", raw, x, y, little, then), then);
     }
 
@@ -179,8 +179,8 @@ final class Pictures {
         // What a photo says about its place goes here too. Of the kinds that can't be cleaned, somebody decides.
         boolean photo = !Clean.kind(raw).isEmpty() || name.toLowerCase(java.util.Locale.ROOT).matches(".*\\.(tiff?|dng|cr2|cr3|nef|arw|orf|rw2|raf|heic|heif|mov|m4v)");
         if (clean != null || !photo) put(on, n, s, name, out, 0, 0, new byte[0], then);
-        else ask(on, s, "This file may say where and when it was taken, and the app can't remove that from this kind of file. Added as a photo, it goes "
-            + "without that.", () -> put(on, n, s, name, out, 0, 0, new byte[0], then), then);
+        else ask(on, s, "This file may contain the date and location, which can't be removed from this type of file. Add it as a photo to "
+            + "remove them.", () -> put(on, n, s, name, out, 0, 0, new byte[0], then), then);
     }
 
     /** Writes it down with the draft, in the place of what was there of it before. */
@@ -210,12 +210,12 @@ final class Pictures {
                 @Override void ended() { if (!yes[0]) bad(on, s, "", then); }
             };
             Look.add(q.in, Look.text(on, words, 15, R.color.mid), 8);
-            Look.add(q.in, Look.pill(on, Look.FULL, "Add as it is", () -> {
+            Look.add(q.in, Look.pill(on, Look.FULL, "Add anyway", () -> {
                 yes[0] = true;
                 q.close();
                 MainActivity.PICTURES.execute(put);
             }), 18);
-            Look.add(q.in, Look.pill(on, Look.PLAIN, "Leave it out", q::close), 4);
+            Look.add(q.in, Look.pill(on, Look.PLAIN, "Skip it", q::close), 4);
         });
     }
 
@@ -282,7 +282,7 @@ final class Pictures {
                 o.write(Core.run("whole", n, id));
                 on.main.post(() -> on.tell("Saved"));
             } catch (IOException | RuntimeException | Core.Problem e) {
-                on.main.post(() -> on.tell("It couldn't be saved. " + (e instanceof Core.Problem ? e.getMessage() : "")));
+                on.main.post(() -> on.tell("Couldn't save. " + (e instanceof Core.Problem ? e.getMessage() : "")));
             }
         });
     }
@@ -333,7 +333,7 @@ final class Pictures {
             r.setDataSource(Film.source(b));
             LONG.put(id, time(r));
             Bitmap f = r.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, most, most);
-            if (f == null) throw new IOException("There is no picture in it.");
+            if (f == null) throw new IOException("There’s no image in it.");
             return f;
         }
     }

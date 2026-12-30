@@ -484,7 +484,7 @@ final class GamePage extends Page {
             Look.rise(status, 6);
         }
         status.setTextColor(on.getColor(e.optBoolean("turn") || Games.won(e) ? R.color.accent : R.color.ink));
-        more.setText(e.optBoolean("bad") ? "Their phone sent a move that the rules don't allow. It doesn't count." : why);
+        more.setText(e.optBoolean("bad") ? "Their phone sent an invalid move. It doesn't count." : why);
         more.setVisibility(more.length() == 0 ? View.INVISIBLE : View.VISIBLE);
         tools();
     }
@@ -546,7 +546,7 @@ final class GamePage extends Page {
             Sheet h = new Sheet(on, Games.name(e.optInt("game")));
             for (String l : Games.how(e.optInt("game"))) Look.add(h.in, Look.text(on, l, 16, R.color.mid), 12);
         });
-        if (e.optInt("steps") > e.optInt("from") && !Games.rounds(e.optInt("game")) && !show.busy() && !e.optString("why").equals("gave-up")) s.line("Show the last move again", show::again);
+        if (e.optInt("steps") > e.optInt("from") && !Games.rounds(e.optInt("game")) && !show.busy() && !e.optString("why").equals("gave-up")) s.line("Replay last move", show::again);
         var kept = on.getSharedPreferences("games", 0);
         s.line(sounds(on) ? "Turn sounds off" : "Turn sounds on", () -> kept.edit().putBoolean("sounds", !sounds(on)).apply());
         s.line(feels(on) ? "Turn vibration off" : "Turn vibration on", () -> kept.edit().putBoolean("feels", !feels(on)).apply());

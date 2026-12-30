@@ -157,22 +157,22 @@ function spellings(password, r) {
   for (const s of new Set([password.normalize('NFC'), password])) { if (!/[^\0-\xff]/.test(s)) out.push(latin(s)); out.push(utf(s)); }
   return out.filter((b, i) => !out.slice(0, i).some((q) => q.length === b.length && alike(q, b, b.length)));
 }
-const DAMAGED = 'The part of this file that says how it is encrypted is damaged, so it can’t be opened.';
+const DAMAGED = 'This file’s encryption data is damaged, so it can’t be opened.';
 /** What the author asked for. It is only a wish, as whoever can read the file can do all of it. */
 const limits = (p, r) => [!(p & 4) && 'print', !(p & 8) && 'change', !(p & 16) && 'copy', r > 2 && !(p & 32) && !(p & 256) && 'fill'].filter(Boolean);
 
 /** Opens a file with a password: { by, limits, open(object, number, generation) }. `by` is who has this password, 'owner' or 'user'. */
 function unlock(doc, d, password) {
   const kind = d.name('Filter'), v = d.num('V'), r = d.num('R'), sealed = (s) => new Trouble(s, 'sealed');
-  if (/PubSec|PPKLite|PPKMS/i.test(kind || '') || (kind !== 'Standard' && Array.isArray(d.get('Recipients')))) throw sealed('This file is encrypted for certain people, with their certificates. This program only opens files that are locked with a password.');
-  if (kind !== 'Standard' || ![1, 2, 4, 5].includes(v) || r < 2 || r > 6) { if (!kind && !v) throw sealed(DAMAGED); throw sealed('This file is encrypted in a way that this program doesn’t know.'); }
+  if (/PubSec|PPKLite|PPKMS/i.test(kind || '') || (kind !== 'Standard' && Array.isArray(d.get('Recipients')))) throw sealed('This file is encrypted for specific people with certificates. Only password-protected files can be opened here.');
+  if (kind !== 'Standard' || ![1, 2, 4, 5].includes(v) || r < 2 || r > 6) { if (!kind && !v) throw sealed(DAMAGED); throw sealed('This file uses an unsupported type of encryption.'); }
   const text = (k, n) => { const s = d.get(k); if (typeof s !== 'string' || s.length < n) throw sealed(DAMAGED); return latin(s.slice(0, n)); };
   const id = latin(String((doc.trailer.list('ID') || [])[0] ?? '')), p = d.num('P') | 0, meta = d.get('EncryptMetadata') !== false, filters = d.dict('CF');
   /** Which way a filter goes: null leaves everything as it is. */
   const way = (name) => {
     if (!name || name === 'Identity') return null;
     const f = filters?.dict(name), m = f?.name('CFM'); if (!f) throw sealed(DAMAGED);
-    if (!m || m === 'None') return null; if (!['V2', 'AESV2', 'AESV3'].includes(m) || (m === 'AESV3') !== (v === 5)) throw sealed('This file is encrypted in a way that this program doesn’t know.');
+    if (!m || m === 'None') return null; if (!['V2', 'AESV2', 'AESV3'].includes(m) || (m === 'AESV3') !== (v === 5)) throw sealed('This file uses an unsupported type of encryption.');
     return m;
   };
   const streams = v < 4 ? 'V2' : way(d.name('StmF')), strings = v < 4 ? 'V2' : way(d.name('StrF')), files = v < 4 ? 'V2' : d.has('EFF') ? way(d.name('EFF')) : streams;

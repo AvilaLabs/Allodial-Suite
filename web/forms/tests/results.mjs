@@ -21,14 +21,14 @@ await live('results', 7753, async (w) => {
   await p.js('document.querySelector(".alf-all tbody tr:nth-child(2) .alf-tool").click()'); w.same('a line deleted', await n(), 7); await p.key('z', 2); w.same('Ctrl+Z brings it back', await n(), 8); await p.click('.alf-all tbody tr:nth-child(5) td:nth-child(3)'); w.check('a click shows the whole answer', await p.js('page.app.results.view==="one" && document.querySelector("[data-k=which]").value==="5"')); await p.click('[data-k="chip:sum"]');
   await p.click(`(${by('Your name')}.querySelector('.alf-texts button'))`); w.check('a text leads to its answer', (await text()).includes('Mara')); await p.click('[data-k="chip:sum"]');
 
-  // Taken out of the form, with its answers still there.
-  await p.js('(()=>{const d=page.app.doc,[k]=Forms.listed(d.items)[1];page.app.apply(Forms.edit.removeItem(d,k))})()'); w.check('what was taken out stands at the end', (await text()).includes('Taken out of the form') && await p.js(`[...document.querySelectorAll('.alf-sums section')].at(-1).innerText.includes('Can you come?')`)); await p.click(B('Put it back into the form')); w.check('it can come back', !(await text()).includes('Taken out'));
+  // Deleted from the form, with its answers still there.
+  await p.js('(()=>{const d=page.app.doc,[k]=Forms.listed(d.items)[1];page.app.apply(Forms.edit.removeItem(d,k))})()'); w.check('what was taken out stands at the end', (await text()).includes('Deleted from the form') && await p.js(`[...document.querySelectorAll('.alf-sums section')].at(-1).innerText.includes('Can you come?')`)); await p.click(B('Restore to the form')); w.check('it can come back', !(await text()).includes('Deleted from the form'));
 
   // Files.
   await p.click('[data-k=give]'); await p.click(B('For any spreadsheet.csv', '.alf-menu')); await w.until('a table', () => files('.csv').length === 1); const csv = readFileSync(`${w.dir}/${files('.csv')[0]}`, 'utf8'); w.check('with eight lines and a head', csv.trim().split('\r\n').length === 9 && csv.includes('Look after the children'), csv.slice(0, 300)); w.check('Sheets isn’t offered where it isn’t', !(await p.js('!!globalThis.Sheets')));
 
   // Taking no answers any more.
-  await p.click('[data-k=taking]'); w.check('it can be stopped', (await p.js('page.app.doc.form.closed')) === 1 && (await text()).includes('Nobody can fill it in')); await p.shot('stopped'); await p.click('[data-k=taking]'); w.check('and go on', !(await p.js('page.app.doc.form.closed')));
+  await p.click('[data-k=taking]'); w.check('it can be stopped', (await p.js('page.app.doc.form.closed')) === 1 && (await text()).includes('No one can fill it in')); await p.shot('stopped'); await p.click('[data-k=taking]'); w.check('and go on', !(await p.js('page.app.doc.form.closed')));
   await p.click('[data-k=more]'); await p.click('.alf-menu button'); await p.click(B('Delete them', 'dialog')); await sleep(100); w.check('all gone', (await n()) === 0 && (await text()).includes('No answers yet')); await p.click(B('Undo', '.toast')); w.same('and all back', await n(), 8);
 
   // Many of them.

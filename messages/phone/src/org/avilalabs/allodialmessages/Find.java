@@ -95,7 +95,7 @@ final class Find extends Page {
             // What is locked can't be looked through, and that has to be said, or it looks as if it were gone.
             if (on.state().optInt("sealed") == 0) return;
             LinearLayout old = Look.card(list, 14);
-            Look.line(old, R.drawable.i_lock, "Older messages are locked", "Open them with your key to search them too.", null, () -> {
+            Look.line(old, R.drawable.i_lock, "Older messages are locked", "Unlock them with your key to search them.", null, () -> {
                 on.hideKeys();
                 Settings.open(on);
             });

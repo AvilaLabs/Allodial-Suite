@@ -57,7 +57,7 @@ Mail.Sync = class {
       for (const o of this.box.all('drafts', 'o:')) {
         if (o.by !== this.box.me || !['waiting', 'going'].includes(o.state)) continue;
         // It was on its way when Mail was closed, so nobody knows if it went.
-        if (o.state === 'going') { this.mark(o, { state: 'unsure', why: 'Mail was closed while this was being sent, so it isn’t sure if it went out.' }); continue; }
+        if (o.state === 'going') { this.mark(o, { state: 'unsure', why: 'Mail was closed while sending, so this may or may not have been sent.' }); continue; }
         const due = Math.max(o.when, o.not || 0) - this.box.now();
         if (due > 0) { next = Math.min(next, due); continue; }
         await this.send(o);
@@ -69,7 +69,7 @@ Mail.Sync = class {
   mark(o, what) { const { id, t, ...now } = this.box.all('drafts', 'o:').find((x) => x.id === o.id) || o; this.box.keep('drafts', `o:${id}`, { ...now, ...what }); this.tell('post'); }
   async send(o) {
     const a = this.box.accounts.find((x) => x.id === o.acct);
-    if (!a) return this.mark(o, { state: 'refused', why: 'The account it was to be sent from isn’t connected any more.' });
+    if (!a) return this.mark(o, { state: 'refused', why: 'The account it was being sent from is no longer connected.' });
     let bytes, went = false;
     try {
       bytes = await Mail.letterOf(this.box, this.workers, o, a);
@@ -107,7 +107,7 @@ Mail.letterOf = async (box, workers, d, a) => {
   for (const f of d.files || []) {
     let b;
     try { b = f.part ? (await F.readLater(await box.store.read(f.part))).more[0] : f.drive ? await box.store.fetch(f.drive) : null; } catch { b = null; }
-    if (!b) throw Mail.trouble(`The file ${f.name} can’t be read, so the mail wasn’t sent.`, 'no');
+    if (!b) throw Mail.trouble(`The file ${f.name} can’t be read, so the email wasn’t sent.`, 'no');
     fields.push(['file', [f.name, f.kind || '', f.cid || '', b]]);
   }
   return workers.read('write', { fields }, 60e3);
@@ -123,7 +123,7 @@ Mail.Sync.Account = class {
   async run() {
     while (!this.over) {
       try {
-        if (!this.sync.online()) throw Mail.trouble('Your computer isn’t connected to the internet.', 'away');
+        if (!this.sync.online()) throw Mail.trouble('You’re offline.', 'away');
         this.is('connecting');
         this.can = await this.line('connect', { server: { ...this.about.imap, user: this.about.user, pass: this.about.pass } });
         this.up = true;
@@ -139,7 +139,7 @@ Mail.Sync.Account = class {
           this.poked = false;
           if (this.up && !this.over) await this.round();
         }
-        if (!this.over) throw this.cut ?? Mail.trouble('The connection was cut.', 'cut');
+        if (!this.over) throw this.cut ?? Mail.trouble('The connection was lost.', 'cut');
       } catch (e) {
         this.up = false;
         this.line('leave').catch(() => {}); this.line('leave', {}, 'bulk').catch(() => {});
@@ -430,11 +430,11 @@ Mail.Sync.Account = class {
   /** Not every provider has a folder for everything. */
   async make(role) {
     const name = { archive: 'Archive', trash: 'Trash', junk: 'Junk', sent: 'Sent', drafts: 'Drafts', inbox: 'INBOX' }[role], under = this.list.map((id) => this.box.folders.get(id)).find((f) => /^INBOX.+/i.test(f.name));
-    if (!name) throw Mail.trouble('There is no such folder any more.', 'no');
+    if (!name) throw Mail.trouble('That folder no longer exists.', 'no');
     await this.line('folder', { how: 'make', raw: under ? `INBOX${under.between}${name}` : name });
     await this.places();
     const id = this.folder(role);
-    if (!id) throw Mail.trouble('The folder couldn’t be made.', 'no');
+    if (!id) throw Mail.trouble('The folder couldn’t be created.', 'no');
     return id;
   }
   /** Makes, renames or deletes a folder or a label. */
@@ -448,9 +448,9 @@ Mail.Sync.Account = class {
 
   /** The mail with all its files, from the provider, if only the beginning of it is here. */
   async part(m, path, encoding) {
-    if (!this.up) throw Mail.trouble('This file is still at your provider, and there is no connection to it.', 'cut');
+    if (!this.up) throw Mail.trouble('This attachment hasn’t been downloaded, and you’re offline.', 'cut');
     const p = m.at.find((x) => this.list.includes(`${x.a}/${x.f}`));
-    if (!p) throw Mail.trouble('Your provider doesn’t have this mail any more.', 'no');
+    if (!p) throw Mail.trouble('Your provider no longer has this email.', 'no');
     return this.line('part', { folder: this.raw(`${p.a}/${p.f}`), uid: p.uid, path, encoding });
   }
 

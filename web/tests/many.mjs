@@ -4,7 +4,7 @@ await live('many', 7406, async (w) => {
   let t = Date.now();
   await a.js(`(async()=>{await addReal(Array.from({length:1500},(_,i)=>new File(['this is text number '+i],'n'+String(i).padStart(4,'0')+'.txt')))})()`);
   console.log('shown after', Date.now() - t); await a.until; 
-  await w.until('1500 files are safe', () => a.js(`/Everything is safe|Saved on this computer/.test($('#foot').textContent)`), 90000);
+  await w.until('1500 files are safe', () => a.js(`/All changes saved|Saved on this computer/.test($('#foot').textContent)`), 90000);
   console.log('safe after', Date.now() - t);
   // A computer that stops for a moment just then doesn't make the page wait for minutes afterwards.
   await A.inWorker(`(()=>{const f=call;call=(what,...a)=>{if(what==='view'){call=f;self.held=performance.now();while(performance.now()-held<8000);}return f(what,...a)};return 1})()`);

@@ -1,8 +1,8 @@
 // The first start, as a finger does it. Both tests on the emulator begin with it, with their own ways to press and to look.
-export const PART = /^This is only a part of the code/;
+export const PART = /^Part of the code is missing/;
 export async function begin({ gone = async () => {}, press, type, noKeys, screen, touch, sleep, sees, picture = async () => {} }, code, name, them) {
-  await press(them ? 'Somebody invited me' : 'I want to invite somebody', 900);
-  await press(them ? 'Paste it' : 'Paste the code'); await press(/^The whole message/);
+  await press(them ? 'I have an invitation' : 'I want to invite someone', 900);
+  await press(them ? 'Paste it' : 'Paste the code'); await press(/^Paste the message or the code/);
   // Half of it first. The field stays with what is in it, and says what is wrong until more comes.
   const half = Math.floor(code.length / 2);
   await type(code.slice(0, half)); await press('Use it', 1500);
@@ -13,13 +13,13 @@ export async function begin({ gone = async () => {}, press, type, noKeys, screen
   if (them) { await press('Who invited you?', 700); await type(them); await noKeys(); }
   await picture('names');
   await press('Next', 900); await picture('need');
-  await press('This is my first one', 5500); await sees('it says what a key is', 'An account you own'); await picture('one');
+  await press('I\'m new', 5500); await sees('it says what a key is', 'An account you own'); await picture('one');
   await press('Next', 5500); await sees('and that any website can accept it', 'One key for any website'); await picture('sites');
-  await press('Next', 2500); await sees('and that nobody can reset it', 'You write them on paper, and nobody can reset them.'); await picture('reset');
+  await press('Next', 2500); await sees('and that no one can reset it', 'You write them on paper. No one can reset them.'); await picture('reset');
   await press('On this phone', 4500); await sees('the words are the key', 'These 12 words are your key'); await picture('words');
   const mine = [];
   for (const m of screen().map((n) => /^Word (\d+), (\S+)$/.exec(n.says)).filter(Boolean)) mine[m[1] - 1] = m[2];
-  await press('My key is on paper', 1500); await picture('prove');
+  await press('I wrote it down', 1500); await picture('prove');
   const asked = screen().map((n) => /^Word (\d+)\b/.exec(n.says)).filter(Boolean).map((m) => mine[m[1] - 1]), letters = screen().filter((n) => /^[a-z]$/.test(n.says));
   for (const w of asked) {
     for (const l of w.slice(0, 4)) { const k = letters.find((n) => n.says === l); if (k) touch(k); }

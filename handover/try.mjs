@@ -184,7 +184,7 @@ try {
   const code = await until('the host tells its code', () => /^\s*(allohost1\S+)\s*$/m.exec(said)?.[1]);
   /** Messages from its first page to the one where the key is asked for. */
   const toKey = async () => {
-    await startMessages(); await press('I want to invite somebody'); await press('Paste the code'); await press(/^The whole message/);
+    await startMessages(); await press('I want to invite someone'); await press('Paste the code'); await press(/^Paste the message or the code/);
     // A busy emulator can lose letters that the test types, and then the code is no code.
     for (let k = 0; k < 3; k++) {
       for (let i = 0; i < code.length; i += 100) sh(`input text '${code.slice(i, i + 100)}'`);
@@ -196,7 +196,7 @@ try {
     }
     await press('Use it', 1500); const field = await sees('there is a field for the name', /^(Your name|Ana)$/); sh(`input tap ${field.x} ${field.y}`); await sleep(700); if (!find('Ana')) sh('input text Ana'); await sleep(600);
     if (!find('Next')) await back();
-    await press('Next', 1500); await sees('it needs a key', 'All you need now is a key');
+    await press('Next', 1500); await sees('it needs a key', 'Now you need a key');
   };
 
   adb('root'); await sleep(1500); adb('wait-for-device');
@@ -210,18 +210,18 @@ try {
   console.log('-- without a screen lock');
   await startDrive(); await typeInDrive(WORDS); await sleep(1000);
   check('nothing is kept', kept(DRIVE) + kept(DRIVE, PAY) === 0, kept(DRIVE));
-  install(m); await toKey(); await picture('messages-ask'); await press('Use the key from Allodial Drive', 2000);
-  await sees('Messages says that there is nothing', /^Drive has nothing for Messages/); await picture('messages-none');
+  install(m); await toKey(); await picture('messages-ask'); await press('Use your key from Allodial Drive', 2000);
+  await sees('Messages says that there is nothing', /^Drive couldn’t share your key/); await picture('messages-none');
 
   console.log('-- the part goes over');
   check('there is a screen lock now', /set to/.test(sh(`locksettings set-pin ${PIN}`)));
   clear(DRIVE); clear(MESSAGES);
-  await startDrive(); await sees('Drive offers the key of Messages', /^Use the key from Allodial Messages/); await picture('drive-ask'); await press('Use another key'); await typeInDrive(WORDS);
+  await startDrive(); await sees('Drive offers the key of Messages', /^Use your key from Allodial Messages/); await picture('drive-ask'); await press('Use another key'); await typeInDrive(WORDS);
   await until('a part is kept, with a salt and a seal', () => kept(DRIVE) === LONG(MESSAGES), 8000); await until('and one for Pay', () => kept(DRIVE, PAY) === LONG(PAY), 8000);
-  await toKey(); await press('Use the key from Allodial Drive', 2000);
-  await sees('Drive asks', 'Let Messages use your key?'); check('and it is Drive', front().startsWith(DRIVE), front()); await sees('the page says that the same people can be shown', 'Both show the same people'); await picture('drive-allow');
-  await press('Not now'); check('a no changes nothing', !!(await sees('Messages is back', 'All you need now is a key')) && kept(DRIVE) > 0);
-  await press('Use the key from Allodial Drive', 2000); await press('Allow'); await picture('drive-who'); await pin();
+  await toKey(); await press('Use your key from Allodial Drive', 2000);
+  await sees('Drive asks', 'Let Messages use your key?'); check('and it is Drive', front().startsWith(DRIVE), front()); await sees('the page says that the same people can be shown', 'Sync contacts'); await picture('drive-allow');
+  await press('Not now'); check('a no changes nothing', !!(await sees('Messages is back', 'Now you need a key')) && kept(DRIVE) > 0);
+  await press('Use your key from Allodial Drive', 2000); await press('Allow'); await picture('drive-who'); await pin();
   await sees('Messages has the key', 'Your Allodial Key opens this too'); await sleep(900); await picture('messages-too');
   check('Drive has no part for it any more', kept(DRIVE) === 0, kept(DRIVE)); check('but the one for Pay', kept(DRIVE, PAY) === LONG(PAY)); check('both show the same people', people(DRIVE, MESSAGES) && people(MESSAGES, DRIVE));
   await press('Open Messages', 1500); check('Messages is open', front().startsWith(MESSAGES));
@@ -238,21 +238,21 @@ try {
   clear(MESSAGES);
   await startDrive(); await until('Drive opens', () => drive('S.ready'));
   await keep(); check('there is a part again', kept(DRIVE) > 0);
-  await toKey(); await press('Use the key from Allodial Drive', 2000); await press('Allow'); await pin();
-  await sees('it notices, and doesn\'t begin again', "You've used Messages with this key"); await sees('and asks for the paper', /type the key from your paper/); await picture('messages-before');
+  await toKey(); await press('Use your key from Allodial Drive', 2000); await press('Allow'); await pin();
+  await sees('it notices, and doesn\'t begin again', "You've used Messages with this key"); await sees('and asks for the paper', /enter the key from your paper/); await picture('messages-before');
 
   console.log('-- another key is wanted');
-  clear(MESSAGES); await startDrive(); await drive(`Phone.both.choose('messages',2)`); await toKey(); await press('Use the key from Allodial Drive', 2000);
-  await sees('Messages knows', 'You wanted another key here'); await picture('messages-another');
+  clear(MESSAGES); await startDrive(); await drive(`Phone.both.choose('messages',2)`); await toKey(); await press('Use your key from Allodial Drive', 2000);
+  await sees('Messages knows', 'Choose a key for Drive'); await picture('messages-another');
 
   console.log('-- something kept by another version');
   clear(MESSAGES); await startDrive(); await drive(`(async()=>{await Phone.both.choose('messages',0);const p=await real.keys.forApp('messages',${JSON.stringify(WORDS)});return Phone.both.keep('messages','02'+p.slice(2))})()`);
-  await toKey(); await press('Use the key from Allodial Drive', 2000); await press('Allow'); await pin(); await sees('it says what to do', /Drive kept this for another version of Messages, so type the key from your paper once\./); await picture('messages-old'); await press('Type my key'); await sees('and leads there', 'Type your key'); clear(MESSAGES); await toKey();
+  await toKey(); await press('Use your key from Allodial Drive', 2000); await press('Allow'); await pin(); await sees('it says what to do', /Drive kept this for another version of Messages, so enter the key from your paper\./); await picture('messages-old'); await press('Type my key'); await sees('and leads there', 'Type your key'); clear(MESSAGES); await toKey();
 
   console.log('-- the screen lock is taken away');
   await startDrive(); await keep(); check('there is a part', kept(DRIVE) > 0);
-  sh(`locksettings clear --old ${PIN}`); await startMessages(); await press('Use the key from Allodial Drive', 2000);
-  await sees('nothing is given', /^Drive has nothing for Messages/); check('and the part is gone', kept(DRIVE) === 0);
+  sh(`locksettings clear --old ${PIN}`); await startMessages(); await press('Use your key from Allodial Drive', 2000);
+  await sees('nothing is given', /^Drive couldn’t share your key/); check('and the part is gone', kept(DRIVE) === 0);
 
   console.log('-- apps of somebody else');
   // Drive said yes to the same people further up.
@@ -277,18 +277,18 @@ try {
   await ours2(MESSAGES, '--ez have true'); check('whoever has a key can have its part deleted', kept(DRIVE) === 0, kept(DRIVE)); check('and hears that Drive has one too', told() === 'result -1 nothing', told()); check('and no other one', kept(DRIVE, PAY) === LONG(PAY));
   console.log('-- Pay, made here');
   // Android has thrown away what opens the part from before the screen lock was taken away, so there has to be another one.
-  await keep(); await keep('pay'); install(fake(PAY, 'Allodial Pay', 'one', 'new byte[100]')); await ours2(PAY, ''); await sees('Drive asks for Pay too', 'Let Pay use your key?'); await sees('and says that it can spend', /it can spend what you have in Pay/); await picture('drive-allow-pay');
+  await keep(); await keep('pay'); install(fake(PAY, 'Allodial Pay', 'one', 'new byte[100]')); await ours2(PAY, ''); await sees('Drive asks for Pay too', 'Let Pay use your key?'); await sees('and says that it can spend', /it can spend your money in Pay/); await picture('drive-allow-pay');
   await press('Allow'); await pin(); check('Pay gets an answer', /^result -1 /.test(told()), told()); check('its part is gone, and that of Messages is not', kept(DRIVE, PAY) === 0 && kept(DRIVE) === size); await ours2(PAY, ''); check('there is no second one', told() === 'result 1 nothing', told()); sh(`pm uninstall ${PAY}`);
   await startDrive(); await drive('Phone.both.forget()'); check('what is forgotten is gone', kept(DRIVE) + kept(DRIVE, PAY) === 0);
   }
 
   console.log('-- a Drive that isn\'t ours');
   swap(MESSAGES, m); swap(DRIVE, fake(DRIVE, 'Allodial Drive', 'two', 'new byte[100]')); await toKey();
-  check('Messages doesn\'t even offer it', !find(/^Use the key from Allodial Drive/) && !!find(/^This is my first one/), all());
-  swap(DRIVE, fake(DRIVE, 'Allodial Drive', 'one', 'new byte[100]')); clear(MESSAGES); await toKey(); await press('Use the key from Allodial Drive', 2000);
-  await sees('a wrong answer is noticed', "Drive's answer can't be read"); await picture('messages-wrong');
-  swap(DRIVE, fake(DRIVE, 'Allodial Drive', 'one', 'new byte[5000]')); await back(); await press('Use the key from Allodial Drive', 2000); await sees('and a long one', "Drive's answer can't be read");
-  swap(DRIVE, fake(DRIVE, 'Allodial Drive', 'one', 'new byte[0]', 'RESULT_FIRST_USER + 2')); await back(); await press('Use the key from Allodial Drive', 2000); await sees('and one that needs an update', 'Update both apps first'); await picture('messages-update');
+  check('Messages doesn\'t even offer it', !find(/^Use your key from Allodial Drive/) && !!find(/^I'm new/), all());
+  swap(DRIVE, fake(DRIVE, 'Allodial Drive', 'one', 'new byte[100]')); clear(MESSAGES); await toKey(); await press('Use your key from Allodial Drive', 2000);
+  await sees('a wrong answer is noticed', "Couldn’t get your key from Drive"); await picture('messages-wrong');
+  swap(DRIVE, fake(DRIVE, 'Allodial Drive', 'one', 'new byte[5000]')); await back(); await press('Use your key from Allodial Drive', 2000); await sees('and a long one', "Couldn’t get your key from Drive");
+  swap(DRIVE, fake(DRIVE, 'Allodial Drive', 'one', 'new byte[0]', 'RESULT_FIRST_USER + 2')); await back(); await press('Use your key from Allodial Drive', 2000); await sees('and one that needs an update', 'Update both apps first'); await picture('messages-update');
 
   /** Opens Messages with the words, from the first page on. */
   const typeInMessages = async () => {
@@ -307,7 +307,7 @@ try {
   console.log('-- the other way round');
   clear(DRIVE); clear(MESSAGES); await typeInMessages();
   await until('Messages keeps a part for Drive', () => kept(MESSAGES) === LONG(DRIVE), 30000); check('and one for Pay', kept(MESSAGES, PAY) === LONG(PAY)); await sleep(3000); check('and goes on keeping it, as Drive has no key yet', kept(MESSAGES) === LONG(DRIVE));
-  await startDrive(); await press('Use the key from Allodial Messages', 2000); await sees('Messages asks', 'Let Drive use your key?'); check('and it is Messages', front().startsWith(MESSAGES), front()); await picture('messages-allow');
+  await startDrive(); await press('Use your key from Allodial Messages', 2000); await sees('Messages asks', 'Let Drive use your key?'); check('and it is Messages', front().startsWith(MESSAGES), front()); await picture('messages-allow');
   await press('Allow'); await pin(); await sees('Drive has the key', 'Your Allodial Key opens this too'); await sleep(900); await picture('drive-too'); await press('Open Drive', 1500);
   await until('Drive is open', () => drive('S.ready')); check('Messages has no part for it any more', kept(MESSAGES) === 0);
   await drive(`real.keys.check(${JSON.stringify(WORDS)})`).then(() => check('it is the key of these words', true), (e) => check('it is the key of these words', false, e.message));

@@ -48,7 +48,7 @@ pub enum Worth {
 }
 
 fn away() -> Fail {
-    Fail::Host("can't reach the shop at the moment, so your code wasn't used. Drive tries it again".into())
+    Fail::Host("can't reach the shop right now. Your code wasn't used, and Drive will try again".into())
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -131,7 +131,7 @@ impl Till {
             }
             _ => {
                 let old = l.as_ref().filter(|(at, _)| at.elapsed() < STALE).map(|(_, b)| b.clone());
-                old.ok_or_else(|| Fail::Host("can't reach the shop at the moment. Drive tries it again".into()))
+                old.ok_or_else(|| Fail::Host("can't reach the shop right now. Drive will try again".into()))
             }
         }
     }
@@ -152,7 +152,7 @@ impl Till {
             (409, ..) => {
                 // Nobody gets anywhere by trying codes, and this makes it slow as well.
                 std::thread::sleep(Duration::from_millis(200));
-                Err(Fail::Closed("doesn't take that code. It was used already, or its last day is over".into()))
+                Err(Fail::Closed("didn't accept that code. It was already used or has expired".into()))
             }
             _ => Err(away()),
         }

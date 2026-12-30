@@ -188,7 +188,7 @@ var Slides = globalThis.Slides || { ending: 'alslides' };
       at += long;
     }
     const ids = new Set();
-    if (lines.length > MOST.slides * 2) throw bad('This presentation has too many slides to be opened here.');
+    if (lines.length > MOST.slides * 2) throw bad('This presentation has too many slides to open.');
     for (const o of lines.slice(1)) {
       if (!o || typeof o !== 'object' || Array.isArray(o)) throw bad();
       if (o.id !== undefined) deck.slides.push(readSlide(o, ids));

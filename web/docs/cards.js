@@ -136,7 +136,7 @@
       this.pinned.get(id)?.area.focus({ preventScroll: true });
     },
     inOrder() { const { doc } = this.ed, { by } = E.places(doc), n = (c) => by.get(c.at)?.n ?? -1; return [...doc.cards.values()].sort((a, b) => n(a) - n(b) || a.y - b.y || (a.id < b.id ? -1 : 1)); },
-    cardList() { return this.inOrder().map((c) => ({ name: says(c), group: 'Notes beside the text', icon: 'pin', run: () => this.toCard(c.id) })); },
+    cardList() { return this.inOrder().map((c) => ({ name: says(c), group: 'Side notes', icon: 'pin', run: () => this.toCard(c.id) })); },
     cardText() { return this.inOrder().filter((c) => c.text.trim()).map((c) => { const b = E.get(this.ed.doc, c.at), t = b ? F.plain(b.runs).replaceAll(F.OBJECT, '').trim() : ''; return `${t ? `At “${t.length > 80 ? t.slice(0, 80) + '…' : t}”\n` : ''}${c.text.trim()}\n`; }).join('\n'); },
 
     // ---- one of them -------------------------------------------------------------------------------------------------------------------
@@ -151,7 +151,7 @@
       const b = (name, label, act, o = {}) => h('button', { type: 'button', class: 'knob', 'data-do': name, 'aria-label': label, title: label, onclick: (ev) => act(ev.currentTarget), ...o }, pic(name));
       const area = h('textarea', { rows: 1, 'aria-label': 'Note', placeholder: 'A note to yourself', maxlength: 100000, readonly: ro, spellcheck: String(ed.marks && !!prefs.spelling) });
       const ink = document.createElementNS(SVG, 'svg'); ink.setAttribute('class', 'ink'); ink.setAttribute('aria-hidden', 'true'); ink.setAttribute('viewBox', `0 0 ${4000 * UNIT} ${4000 * UNIT}`);
-      const grip = b('grip', 'Move this note. The arrow keys move it too.', () => {}, { class: 'grip' }), size = h('button', { type: 'button', class: 'corner', 'aria-label': 'Size of this note. The arrow keys change it too.' });
+      const grip = b('grip', 'Move note. You can also use the arrow keys.', () => {}, { class: 'grip' }), size = h('button', { type: 'button', class: 'corner', 'aria-label': 'Resize note. You can also use the arrow keys.' });
       const fold = b('fold', 'Fold', () => { if (!e.only) { set({ fold: card().fold ? undefined : 1 }); return; } this.unfolded.delete(id); ed.focus(); this.pins(); });
       const pens = h('div', { class: 'pens', role: 'toolbar', 'aria-label': 'Pens', hidden: true }), body = h('div', { class: 'body' }, area);
       body.append(ink);
@@ -244,7 +244,7 @@
     },
     cardMenu(near, id) {
       const c = this.ed.doc.cards.get(id), set = (o) => () => { this.setCard(id, o); this.pinned.get(id)?.area.focus({ preventScroll: true }); };
-      this.menu(near, [...Object.entries(TINTS).map(([k, n]) => [n, () => { prefer('tint', k); set({ color: k })(); }, { on: c.color === k, stays: true, class: `tint-${k}` }]), null, ['See through', set({ clear: c.clear ? undefined : 1 }), { on: c.clear, stays: true }], null, ['Delete', () => { this.ed.closeGroup(); this.setCard(id, null); this.ed.closeGroup(); }]], { end: true });
+      this.menu(near, [...Object.entries(TINTS).map(([k, n]) => [n, () => { prefer('tint', k); set({ color: k })(); }, { on: c.color === k, stays: true, class: `tint-${k}` }]), null, ['Transparent', set({ clear: c.clear ? undefined : 1 }), { on: c.clear, stays: true }], null, ['Delete', () => { this.ed.closeGroup(); this.setCard(id, null); this.ed.closeGroup(); }]], { end: true });
     },
   });
 

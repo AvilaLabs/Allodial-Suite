@@ -2,13 +2,13 @@
 import { live, book, sleep } from './live.mjs';
 await live('person', 7852, async (w) => {
   const p = await w.window(), b = book(p); await p.js('page.shown'); await b.fresh();
-  w.check('an empty book says what to do', /Nobody is in this book yet/.test(await b.text('.alc-none'))); await b.button('Add somebody'); await sleep(60);
+  w.check('an empty book says what to do', /No contacts yet/.test(await b.text('.alc-none'))); await b.button('Add contact'); await sleep(60);
   w.same('the first name waits for typing', await b.focus(), 'First name');
   await p.type('Ana María Ruiz'); await p.key('Tab'); await sleep(40); w.same('a whole name is cut into its parts', await p.js(`[...page.app.form.names].map(([k,i])=>[k,i.value])`), [['first', 'Ana'], ['middle', 'María'], ['last', 'Ruiz']]);
   await b.field('Phone'); await p.type('+34 600 123 456'); await p.key('Enter'); w.same('Enter goes on', await b.focus(), 'Email'); await p.type('ana@example.org'); await b.button('Birthday'); await sleep(200);
-  await p.js(`(()=>{const s=document.querySelector('.alc-month');s.value='2';s.dispatchEvent(new Event('input',{bubbles:true}))})()`); await b.field('Day'); await p.type('30'); w.check('a day that doesn’t exist is told', await p.js(`!document.querySelector('.alc-warn').hidden`)); await p.key('Backspace'); await p.key('Backspace'); await p.type('29'); await b.field('Year, if you know it'); await p.type('1992');
+  await p.js(`(()=>{const s=document.querySelector('.alc-month');s.value='2';s.dispatchEvent(new Event('input',{bubbles:true}))})()`); await b.field('Day'); await p.type('30'); w.check('a day that doesn’t exist is told', await p.js(`!document.querySelector('.alc-warn').hidden`)); await p.key('Backspace'); await p.key('Backspace'); await p.type('29'); await b.field('Year (optional)'); await p.type('1992');
   await b.button('Note'); await p.type('Likes tea'); await b.button('Address'); await sleep(200); await b.field('Street'); await p.type('Calle 1'); await b.field('City'); await p.type('Madrid');
-  await p.click(`([...document.querySelectorAll('.alc-add button')].find((x)=>x.textContent==='More'))`); await b.menu('A field of your own'); await sleep(200); await p.type('Shoes'); await b.field('Own field'); await p.type('38');
+  await p.click(`([...document.querySelectorAll('.alc-add button')].find((x)=>x.textContent==='More'))`); await b.menu('Custom field'); await sleep(200); await p.type('Shoes'); await b.field('Custom field'); await p.type('38');
   await p.key('Enter', 2); await sleep(80);
   const ana = await b.person('Ana María Ruiz'), v = (k) => ana[k]?.map((x) => x.slice(1));
   w.same('everything is there', [ana.name, v('tel'), v('mail'), v('date'), v('addr'), v('own'), ana.note], [{ first: 'Ana', middle: 'María', last: 'Ruiz' }, [['mobile', '+34 600 123 456']], [['', 'ana@example.org']], [['birthday', '1992-02-29']], [['home', { street: 'Calle 1', city: 'Madrid' }]], [['Shoes', '38']], 'Likes tea']);
@@ -36,7 +36,7 @@ await live('person', 7852, async (w) => {
   await b.field('First name'); await p.key('a', 2); await p.type('Bosse'); await p.js(`page.app.book.save()`); await sleep(60); await b.button('Done');
   // The other one knew nothing of this change, so both names are kept
   await p.js(`(()=>{const F=Contacts.format,a=page.app,old=a.book.had.at(-2),d=F.read(F.write(old)),x=[...d.people.values()].find((q)=>q.name.last==='Lind');d.people.set(x.id,F.with(x,{name:{...x.name,first:'Bjorn'}}));d.seen={...old.seen,third:1};page.now.program.changed(F.write(d))})()`); await sleep(80);
-  w.check('two names for one person', /First name could also be Bosse/.test(await b.text('.alc-also')), await b.text('.alc-also')); await b.button('Use this'); await sleep(50); w.same('and you choose', await p.js(`(()=>{const x=[...page.app.book.doc.people.values()].find((q)=>q.name.last==='Lind');return [x.name.first,x.also]})()`), ['Bosse', []]);
+  w.check('two names for one person', /First name may also be Bosse/.test(await b.text('.alc-also')), await b.text('.alc-also')); await b.button('Use this'); await sleep(50); w.same('and you choose', await p.js(`(()=>{const x=[...page.app.book.doc.people.values()].find((q)=>q.name.last==='Lind');return [x.name.first,x.also]})()`), ['Bosse', []]);
   // Deleted elsewhere while it is edited here
   await b.go('Bosse Lind'); await p.key('F2'); await sleep(40); await b.field('Phone'); await p.type('9'); await p.js(`(()=>{const F=Contacts.format,a=page.app,old=a.book.had.at(-1),d=F.read(F.write(old));for(const x of d.people.values())if(x.name.last==='Lind')d.people.delete(x.id);d.seen={...old.seen,fourth:1};page.now.program.changed(F.write(d))})()`); await sleep(60); await b.button('Done'); w.check('deleted there and edited here stays', !!(await b.person('Bosse Lind')));
 

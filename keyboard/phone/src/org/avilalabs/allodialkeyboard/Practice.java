@@ -30,10 +30,10 @@ final class Practice {
     private static final String[] SENTENCES = {
         "the bus was late again so I walked home", "can you pick up some milk and bread", "my sister moves to a new flat next week",
         "we should have dinner together on Friday", "please send me the photos from last night", "I left my jacket at your place yesterday",
-        "the quiz was harder than anybody expected", "let me know when you get to the station", "it is going to rain all afternoon",
+        "the quiz was harder than anyone expected", "let me know when you get to the station", "it is going to rain all afternoon",
         "her dog runs along the beach every morning", "do you want to watch the game with us", "the kitchen window does not close properly",
         "I will call you back in five minutes", "they fixed the lazy elevator just in time", "how much does the blue one cost",
-        "my phone was almost empty before lunch", "nobody knows where the extra keys are", "thanks for helping me with the boxes",
+        "my phone was almost empty before lunch", "no one knows where the extra keys are", "thanks for helping me with the boxes",
         "we could meet at the big square tomorrow", "good night and see you on Monday"};
 
     private final MainActivity on;
@@ -54,12 +54,10 @@ final class Practice {
 
     View make() {
         LinearLayout c = page("Twenty sentences");
-        Look.add(c, Look.text(on, "Type each sentence the way you always write, fast and without looking back too much. Leave mistakes that the keyboard "
-            + "corrects by itself.", 16, R.color.mid), 12);
-        Look.add(c, Look.text(on, "Do it with this keyboard first. It learns where your thumbs land, and shows what that changes. Then you can do the same with "
-            + "the keyboard you know, and compare.", 16, R.color.mid), 10);
+        Look.add(c, Look.text(on, "Type each sentence the way you normally would. Don\'t fix mistakes that autocorrect handles.", 16, R.color.mid), 12);
+        Look.add(c, Look.text(on, "Start with this keyboard, so it can learn where you tap. Then try your usual keyboard and compare.", 16, R.color.mid), 10);
         Look.add(c, Look.pill(on, Look.FULL, "With this keyboard", () -> begin(true)), 22);
-        Look.add(c, Look.pill(on, Look.SOFT, "With the one I have chosen in Android", () -> begin(false)), 10);
+        Look.add(c, Look.pill(on, Look.SOFT, "With my current keyboard", () -> begin(false)), 10);
         String old = before();
         if (!old.isEmpty()) {
             Look.heading(c, "Before", 26);
@@ -124,7 +122,7 @@ final class Practice {
         e.setImeOptions(EditorInfo.IME_ACTION_NEXT | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         e.setInputType(InputType.TYPE_CLASS_TEXT);
         Look.add(c, e, 18);
-        Look.add(c, Look.text(on, "Press the green key when you are done.", 14, R.color.dim), 10);
+        Look.add(c, Look.text(on, "Tap the green key when you\'re done.", 14, R.color.dim), 10);
         e.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence t, int a, int b, int n) { }
 
@@ -218,21 +216,21 @@ final class Practice {
             letters += d[2];
         }
         String said = String.format(Locale.US, "%.0f words a minute, %.1f %% of the letters wrong in the end", fast / done.size(), 100 * off / letters);
-        LinearLayout c = page(ours ? "With this keyboard" : "With the other one");
+        LinearLayout c = page(ours ? "With this keyboard" : "With the other keyboard");
         Look.add(c, Look.text(on, said + ".", 17, R.color.ink), 14);
         String name = ours ? "This keyboard" : "The other one";
         if (ours) {
             int[] n = on.core.study(notes.toString());
             Store.write(on, on.core);
             Look.add(c, new Dots(on, dots), 20, LayoutParams.MATCH_PARENT, 0);
-            Look.add(c, Look.text(on, String.format(Locale.US, "Each dot is a touch, and each ring is where it now expects your touches for that letter. %.1f %% of them "
-                + "were outside of the key you meant.", 100.0 * n[1] / Math.max(1, n[0])), 15, R.color.mid), 12);
+            Look.add(c, Look.text(on, String.format(Locale.US, "Each dot is a tap, and each ring is where the keyboard now expects that "
+                + "letter. %.1f %% of your taps landed outside the key.", 100.0 * n[1] / Math.max(1, n[0])), 15, R.color.mid), 12);
             Look.add(c, Look.text(on, "Your last ten sentences had " + n[2] + " words. " + n[3] + " of them would be wrong without any correction, " + n[4]
-                + " with the one for everybody, and " + n[5] + " with what the first ten sentences taught it about your thumbs.", 15, R.color.mid), 10);
-            Look.add(c, Look.text(on, "You can save the touches to a file, for example to send it to somebody who works on the keyboard. It has the twenty sentences, "
-                + "what you wrote for them, where each finger came down and when. It has nothing else you ever typed.", 14, R.color.dim), 24);
+                + " with the one for everyone, and " + n[5] + " with what the first ten sentences taught it about your thumbs.", 15, R.color.mid), 10);
+            Look.add(c, Look.text(on, "You can save your taps to a file, for example to share with the developers. It only contains these "
+                + "twenty sentences, what you typed, and where and when you tapped.", 14, R.color.dim), 24);
             String file = "allodial keyboard practice\nkey width, row height and pixels an inch: " + on.keySize() + "\n" + said + "\n" + notes;
-            Look.add(c, Look.pill(on, Look.SOFT, "Save the touches to a file", () -> on.save("keyboard-practice.txt", file)), 10);
+            Look.add(c, Look.pill(on, Look.SOFT, "Save taps to a file", () -> on.save("keyboard-practice.txt", file)), 10);
         }
         String[] old = before().split("\n");
         StringBuilder keep = new StringBuilder(name + "\t" + said);
@@ -253,7 +251,7 @@ final class Practice {
             this.dots = new ArrayList<>(dots);
             p.setTypeface(getResources().getFont(R.font.inter));
             p.setTextAlign(Paint.Align.CENTER);
-            setContentDescription("A picture of the keys and of your touches");
+            setContentDescription("The keys, with your taps marked");
         }
 
         @Override protected void onMeasure(int w, int h) {

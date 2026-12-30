@@ -79,7 +79,7 @@ function cards(bytes) {
     const head = l.slice(0, 400); base64 = /;\s*(?:ENCODING=)?(?:b|base64)\s*[;:]/i.test(head); soft = isSoft(l);
   }
   flush();
-  if (now) { while (stack.length) now = stack.shift(); if (now.props.length) { out.push(now); problems.push({ line: now.line, card: now, why: 'is cut off before its end, and what was there of it came in' }); } }
+  if (now) { while (stack.length) now = stack.shift(); if (now.props.length) { out.push(now); problems.push({ line: now.line, card: now, why: 'is incomplete, so only part of it was imported' }); } }
   return { cards: out, problems };
 }
 const isSoft = (l) => l.endsWith('=') && /^[^:]*QUOTED-PRINTABLE/i.test(l);
@@ -240,8 +240,8 @@ async function read(bytes, { small = async (p) => (p.data.length < 150000 ? p : 
   for (const [why, l] of left) { const cut = why.startsWith('is cut'); said.push(cut ? `The last card, from line ${l[0][0]}, ${why}.` : `${l.length === 1 ? `Line ${l[0][0]}${l[0][1] ? `, in the card of ${l[0][1]},` : ''}` : `${l.length} lines, the first of them line ${l[0][0]}${l[0][1] ? ` in the card of ${l[0][1]}` : ''},`} ${l.length === 1 ? why : why.replace(/^isn’t/, 'aren’t')}.`); }
   if (list.length > F.LIMIT.people) said.push(`${list.length - F.LIMIT.people} cards are more than one address book can hold.`);
   if (count.empty) said.push(`${count.empty === 1 ? 'One card was' : `${count.empty} cards were`} empty.`);
-  if (count.pictures) said.push(`${count.pictures === 1 ? 'One picture' : `${count.pictures} pictures`} couldn’t be read.`);
-  if (count.links) said.push(`${count.links === 1 ? 'One picture is' : `${count.links} pictures are`} only a link to the net. The link is kept, and nothing was fetched.`);
+  if (count.pictures) said.push(`${count.pictures === 1 ? 'One photo' : `${count.pictures} photos`} couldn’t be read.`);
+  if (count.links) said.push(`${count.links === 1 ? 'One picture is' : `${count.links} pictures are`} only a web link. The link was saved, but the image wasn’t downloaded.`);
   if (count.large) said.push(`${count.large === 1 ? 'One field was' : `${count.large} fields were`} too large to keep.`);
   return { people: out, problems: said, all: list.length - groups.length };
 }

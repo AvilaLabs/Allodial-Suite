@@ -11,5 +11,5 @@ await live('longest', 7422, async (w) => {
   await w.until('the newest is offered', () => m.js(`$('dialog h2')?.textContent==='There is a new key'`)); await m.click(m.text('Use the new key', 'dialog')); await w.until(`and used (${Date.now() - t} ms)`, () => m.js(`!$('dialog')&&S.number===299&&!S.over`), 15000);
   // none of them was ever used
   const O = await w.browser(), o = await O.window(); await w.until('it asks', () => o.js(`!!$('dialog.start')`)); O.given = { nobody: many('nobody') }; t = Date.now();
-  await give(O, o, 'Use Allodial Key', 'nobody', 299); await sure(o); await w.until('300 that nobody used', opened(o)); t = Date.now() - t; w.check(`open as well, ${t} ms`, t < 25000, t);
+  await give(O, o, 'Use Allodial Key', 'nobody', 299); await sure(o); await w.until('300 that no one used', opened(o)); t = Date.now() - t; w.check(`open as well, ${t} ms`, t < 25000, t);
 });

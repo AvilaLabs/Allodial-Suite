@@ -24,7 +24,7 @@ function still(blob) {
   const v = document.createElement('video'), url = URL.createObjectURL(new Blob([blob], { type: 'video/mp4' }));
   Object.assign(v, { muted: true, preload: 'auto', playsInline: true });
   const done = new Promise((ok, no) => {
-    const t = setTimeout(() => no(new Error('It takes too long.')), 12000);
+    const t = setTimeout(() => no(new Error('It took too long to load.')), 12000);
     v.onerror = () => { clearTimeout(t); no(new Error('This browser can’t play it.')); };
     v.onloadeddata = () => { const to = Number.isFinite(v.duration) ? Math.min(1, v.duration / 3) : 0; v.onseeked = () => { clearTimeout(t); ok(v); }; v.currentTime = to || 0.001; };
   });

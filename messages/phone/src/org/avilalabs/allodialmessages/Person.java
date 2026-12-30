@@ -121,7 +121,7 @@ final class Person extends Page {
         LinearLayout in = plain("Now let " + who + " scan this");
         steps(in, 1, "You scanned " + who, who + " scans you");
         code(in, p.optString("confirm"));
-        TextView t = say(in, who + "'s phone asks for it by itself.", 18);
+        TextView t = say(in, who + "'s phone will open the scanner.", 18);
         t.setGravity(Gravity.CENTER);
         Look.add(in, Look.pill(on, Look.FULL, "Done", () -> on.swap(new Talk(on, n))), 20);
         return in;
@@ -135,7 +135,7 @@ final class Person extends Page {
         q.gravity = Gravity.CENTER_HORIZONTAL;
         q.topMargin = Look.dp(on, 56);
         in.addView(d, q);
-        TextView t = say(in, "You and " + who + " scanned each other's codes, so nobody is in between.", 30);
+        TextView t = say(in, "You and " + who + " are now verified.", 30);
         t.setGravity(Gravity.CENTER);
         Look.add(in, Look.pill(on, Look.FULL, "Write to " + who, () -> on.swap(new Talk(on, n))), 28);
         return in;
@@ -216,20 +216,20 @@ final class Person extends Page {
         switch (st) {
             case "invited" -> invited(in, p);
             case "answered" -> {
-                LinearLayout k = note(in, R.drawable.i_clock, "Almost there", "Your answer is on its way to " + who + ". If you're together, let them scan this now.");
+                LinearLayout k = note(in, R.drawable.i_clock, "Almost there", "Your answer is on its way to " + who + ". If you're "
+                    + "together, let them scan this.");
                 if (p.has("confirm")) code(k, p.optString("confirm"));
             }
-            case "used" -> note(in, R.drawable.i_info, "This invitation was used", "Someone answered it before you did. Tell " + who + ", and ask for a new one. Better "
-                + "yet, meet and scan each other's codes.");
-            case "expired" -> note(in, R.drawable.i_clock, "This invitation has expired", "Nobody answered it in 14 days. Delete it and make a new one.");
+            case "used" -> note(in, R.drawable.i_info, "This invitation was used", "Someone else already used it. Ask " + who + " for a new one, or scan each other's codes in person.");
+            case "expired" -> note(in, R.drawable.i_clock, "This invitation has expired", "Invitations last 14 days. Delete this one and "
+                + "send a new one.");
             case "copied" -> {
-                LinearLayout k = note(in, R.drawable.i_info, "Someone else is using your key", "Something was written with your key for " + who + ", and not by this phone. "
-                    + "Either an old copy of the app's data was put back, or somebody copied your phone. Their phone could do it too, if it isn't as it should be. "
-                    + "Nothing is sent until you decide.");
-                Look.add(k, Look.pill(on, Look.FULL, "It was me, continue", () -> on.command("go-on", n)), 16);
-                say(k, "If it wasn't you, set up a new phone with your key. Your contacts then drop this one.", 14);
+                LinearLayout k = note(in, R.drawable.i_info, "Someone else is using your key", "Someone sent a message to " + who + " with your key from another device. This can happen if you restored an old backup, or if someone copied your phone. Sending "
+                    + "is paused.");
+                Look.add(k, Look.pill(on, Look.FULL, "It was me", () -> on.command("go-on", n)), 16);
+                say(k, "If it wasn't you, set up Messages on another phone with your key. That disconnects this one.", 14);
             }
-            case "needs-device" -> note(in, R.drawable.i_shield, "Your key has to sign", "It tells " + who + " that this is your phone now.");
+            case "needs-device" -> note(in, R.drawable.i_shield, "Confirm with your key", "This tells " + who + " that this is your phone now.");
             default -> trust(in, p);
         }
         if (known) more(in, p);
@@ -239,7 +239,7 @@ final class Person extends Page {
         ((TextView) ((LinearLayout) out.getChildAt(1)).getChildAt(0)).setTextColor(on.getColor(R.color.red));
         ((android.widget.ImageView) out.getChildAt(0)).setImageDrawable(Look.icon(on, R.drawable.i_trash, on.getColor(R.color.red)));
         if (known) {
-            TextView t = say(in, "Your key knows them as " + p.optString("context") + ". They can see this name.", 18);
+            TextView t = say(in, "Your ID with them is " + p.optString("context") + ". They can see this name.", 18);
             t.setTextSize(13.5f);
             t.setTextColor(on.getColor(R.color.dim));
             t.setPadding(Look.dp(on, 4), 0, Look.dp(on, 4), 0);
@@ -321,18 +321,20 @@ final class Person extends Page {
     private void trust(LinearLayout in, JSONObject p) {
         String who = People.name(p);
         boolean met = p.optBoolean("met"), compared = p.optBoolean("compared");
-        if (p.optBoolean("second") && !met && !compared) note(in, R.drawable.i_info, "Two people answered", "Your invitation was answered twice. Compare the words before you "
-            + "write anything.");
-        if (p.optBoolean("strange")) note(in, R.drawable.i_info, "Other keys than on the day you met", who + "'s app has sent other keys for Pay and Drive than back then. "
-            + "The ones from that day stay in use. Ask " + who + " about it when you meet.");
-        if (p.optBoolean("newer")) note(in, R.drawable.i_info, "This app needs an update", who + " has a new phone with a newer version. Update this app, so that it can check that it's really "
+        if (p.optBoolean("second") && !met && !compared) note(in, R.drawable.i_info, "Used twice", "Two people used your "
+            + "invitation. Compare the words before you send anything.");
+        if (p.optBoolean("strange")) note(in, R.drawable.i_info, "Their keys for other apps changed", who + " sent different keys for Pay "
+            + "and Drive than when you added them. The original keys are still used. Ask " + who + " about it.");
+        if (p.optBoolean("newer")) note(in, R.drawable.i_info, "Update needed", who + " is using a newer version. Update this "
+            + "app to verify that it's really "
             + who + "'s.");
-        if (p.optBoolean("many")) note(in, R.drawable.i_info, "Several keys together", who + " keeps their key on several devices. This version can't follow them to a new phone yet. "
-            + "If they get one, you add each other again.");
+        if (p.optBoolean("many")) note(in, R.drawable.i_info, "Uses several keys", who + " uses several keys together, which this "
+            + "version doesn't fully support. If they get a new phone, you'll have to add each other again.");
         if (met || compared) {
-            LinearLayout k = note(in, R.drawable.i_shield, met ? "Checked in person" : "Checked by phone", met ? "You scanned the code on " + who + "'s phone, so nobody is in between."
-                : "You both had the same four words, so nobody is in between.");
-            say(k, "Your messages are only on your two phones. If you lose this one, your key brings back your contacts for up to 90 days, and not the messages.", 9)
+            LinearLayout k = note(in, R.drawable.i_shield, met ? "Verified in person" : "Verified by phone", met ? "You scanned the code on " + who + "'s phone."
+                : "You compared the same four words.");
+            say(k, "Messages are stored only on your two phones. If you lose yours, your key can restore your contacts for up to 90 days, "
+                + "but not your messages.", 9)
                 .setTextSize(13.5f);
             if (met && p.has("confirm")) Look.add(k, Look.pill(on, Look.SOFT, "Let " + who + " scan you too", () -> {
                 Sheet s = new Sheet(on, "Let " + who + " scan this");
@@ -341,23 +343,22 @@ final class Person extends Page {
             if (!met) Look.add(k, Look.pill(on, Look.SOFT, "Show the words again", () -> {
                 Sheet s = new Sheet(on, "Your four words");
                 words(s.in, p.optString("words"));
-                Look.add(s.in, Look.pill(on, Look.PLAIN, "Mark as not checked", () -> {
+                Look.add(s.in, Look.pill(on, Look.PLAIN, "Mark as not verified", () -> {
                     s.close();
                     on.command("compared", n, 0);
                 }), 8);
             }), 14);
         } else if (!p.optString("words").isEmpty()) {
-            LinearLayout k = note(in, R.drawable.i_shield, "Is it really " + who + "?", "Call " + who + " and read these four words to each other. If yours are the same, nobody "
-                + "is in between.");
+            LinearLayout k = note(in, R.drawable.i_shield, "Is it really " + who + "?", "Call " + who + " and read these four words to "
+                + "each other. If they match, you’re talking privately.");
             words(k, p.optString("words"));
             Look.add(k, Look.pill(on, Look.FULL, "They're the same", () -> {
                 Look.thump(view);
                 on.command("compared", n, 1);
             }), 16);
             Look.add(k, Look.pill(on, Look.PLAIN, "They're different", () -> {
-                Sheet s = new Sheet(on, "Someone is in between");
-                Look.add(s.in, Look.text(on, "They can read along and change what you write. Delete this contact and add each other again, if you can while "
-                    + "you're together.", 16, R.color.mid), 10);
+                Sheet s = new Sheet(on, "Someone may be intercepting your messages");
+                Look.add(s.in, Look.text(on, "Delete this contact and add each other again, in person if you can.", 16, R.color.mid), 10);
                 Look.add(s.in, Look.pill(on, Look.FULL, "Delete contact", () -> gone(on, s, n)), 18);
                 Look.add(s.in, Look.pill(on, Look.PLAIN, "Cancel", s::close), 4);
             }), 2);
@@ -392,12 +393,12 @@ final class Person extends Page {
     private void more(LinearLayout in, JSONObject p) {
         String who = People.name(p);
         LinearLayout k = Look.card(in, 12);
-        Look.line(k, R.drawable.i_spark, "Check that it's really " + who, who + " confirms it with their key. Somebody who only has " + who + "'s phone can't.",
+        Look.line(k, R.drawable.i_spark, "Check that it's really " + who, who + " confirms with their key. Someone who only has " + who + "'s phone can't.",
             Look.small(on, R.drawable.i_next, R.color.dim), () -> Prove.ask(on, n, who));
         kept(k, p);
         if (p.has("kept_at")) {
-            TextView t = say(in, who + " isn't in your address book at the host yet. If you lose this phone before " + Talk.clock(on, p.optLong("kept_at"))
-                + ", you have to add each other again.", 14);
+            TextView t = say(in, who + " isn't backed up yet. If you lose this phone before " + Talk.clock(on, p.optLong("kept_at"))
+                + ", you’ll have to add each other again.", 14);
             t.setTextSize(13.5f);
             t.setPadding(Look.dp(on, 4), 0, Look.dp(on, 4), 0);
         }
@@ -426,7 +427,7 @@ final class Person extends Page {
                     f.draw(k);
                     f.setPadding(0, 0, 0, 0);
                     f.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
-                    f.setContentDescription("A drawn face");
+                    f.setContentDescription("Avatar");
                     f.setAccessibilityDelegate(Look.BUTTON);
                     f.setOnClickListener(v -> {
                         s.close();
@@ -451,7 +452,7 @@ final class Person extends Page {
             s.close();
             Pictures.choose(on, u -> Pictures.setFace(on, n, u));
         }), 8);
-        if (p.optInt("drawn") > 0 || p.has("face")) Look.add(s.in, Look.pill(on, Look.PLAIN, "Use the letter", () -> {
+        if (p.optInt("drawn") > 0 || p.has("face")) Look.add(s.in, Look.pill(on, Look.PLAIN, "Use letter", () -> {
             s.close();
             on.command("set-face", n, 0, new byte[0]);
         }), 4);
@@ -459,8 +460,8 @@ final class Person extends Page {
 
     private void invited(LinearLayout in, JSONObject p) {
         String l = p.optString("letters"), who = People.name(p);
-        LinearLayout k = note(in, R.drawable.i_forward, "Send " + who + " the invitation", "It works once, and for 14 days. When " + who + " has used it, you compare four words "
-            + "on a call. Somebody who sees it on the way could be faster.");
+        LinearLayout k = note(in, R.drawable.i_forward, "Send " + who + " the invitation", "It works once and expires in 14 days. When " + who + " has used it, compare four words on a call to make sure no one else got it "
+            + "first.");
         LinearLayout r = Look.row(on);
         Look.add(r, Look.pill(on, Look.FULL, "Send", () -> on.startActivity(Intent.createChooser(
             new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Draft.message(l)), null))), 0, 0, 1);
@@ -479,7 +480,7 @@ final class Person extends Page {
 
     private void scan() {
         String who = People.name(find(on.state(), n));
-        on.camera(() -> on.push(new Scan<>(on, "Scan " + who + "'s code", "It's on " + who + "'s phone, right after they scanned yours.", t ->
+        on.camera(() -> on.push(new Scan<>(on, "Scan " + who + "'s code", "It's on " + who + "'s phone after they scan yours.", t ->
             Core.json("confirm", n, t), r -> {
                 way = NEAR;
                 if (!r.optBoolean("met")) on.tell("Got it. Waiting for " + who + "'s phone.");
@@ -492,7 +493,7 @@ final class Person extends Page {
         EditText e = Look.add(s.in, Look.field(on, "Name", false), 14);
         e.setSingleLine();
         e.setText(p.optString("name"));
-        Look.add(s.in, Look.text(on, "Your key keeps using the first name.", 14, R.color.dim), 8);
+        Look.add(s.in, Look.text(on, "Your ID doesn\'t change.", 14, R.color.dim), 8);
         Look.add(s.in, Look.pill(on, Look.FULL, "Save", () -> {
             s.close();
             on.command("rename", n, e.getText());
@@ -501,7 +502,8 @@ final class Person extends Page {
 
     static void remove(MainActivity on, JSONObject p) {
         Sheet s = new Sheet(on, People.alone(p) ? "Delete all notes?" : "Delete " + People.name(p) + "?");
-        Look.add(s.in, Look.text(on, People.alone(p) ? "There is no other copy." : "The contact and all messages are deleted from this phone. " + People.name(p) + " keeps a copy.", 16, R.color.mid), 10);
+        Look.add(s.in, Look.text(on, People.alone(p) ? "This can’t be undone." : "The contact and all messages will be deleted from this "
+            + "phone. " + People.name(p) + " keeps a copy.", 16, R.color.mid), 10);
         Look.add(s.in, Look.pill(on, Look.FULL, "Delete", () -> gone(on, s, p.optInt("n"))), 18);
         Look.add(s.in, Look.pill(on, Look.PLAIN, "Cancel", s::close), 4);
     }
@@ -529,7 +531,7 @@ final class Person extends Page {
         Code(MainActivity on) {
             super(on);
             setBackground(Look.round(-1, Look.dp(on, 20)));
-            setContentDescription("A code to scan");
+            setContentDescription("QR code");
             ink.setColor(0xff0d0d0d);
         }
 

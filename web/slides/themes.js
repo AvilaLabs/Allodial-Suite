@@ -13,7 +13,7 @@
   const draw = (x, y, w, h, path, fill, a) => art('shape', [x, y, w, h], { form: 'path', path, fill, ...a });
   const role = (x, y, w, h, size, o = {}) => ({ box: [x, y, w, h], size, ...o });
   const layout = (kind, fill, roles, objects = []) => ({ id: kind, a: { kind, ...(fill ? { fill } : {}) }, roles, objects });
-  const LAYOUTS = [['title', 'Title'], ['section', 'Section'], ['content', 'Title and text'], ['two', 'Two columns'], ['picture', 'Picture and text'], ['blank', 'Blank']];
+  const LAYOUTS = [['title', 'Title'], ['section', 'Section'], ['content', 'Title and text'], ['two', 'Two columns'], ['picture', 'Image and text'], ['blank', 'Blank']];
 
   /** A row of hills, from the heights along the way. */
   const hills = (...y) => { let d = `M0 1000L0 ${y[0]}`; const step = 1000 / (y.length - 1); for (let i = 1; i < y.length; i++) d += `C${Math.round((i - 0.5) * step)} ${y[i - 1]} ${Math.round((i - 0.5) * step)} ${y[i]} ${Math.round(i * step)} ${y[i]}`; return d + 'L1000 1000Z'; };
@@ -42,7 +42,7 @@
   { // The title stands in the margin, as in a book with notes beside the text.
     const T = { line: 1.18, track: -0.008 }, B = { line: 1.42, below: 9, dot: 'a1' }, f = { number: role(56, 502, 60, 18, 11, { ink: 'dim', across: 'middle' }), footer: role(336, 502, 568, 18, 11, { ink: 'dim', across: 'middle' }) };
     const rule = (c) => art('line', [310, 62, 0, 416], { stroke: c, thick: 0.75 });
-    theme('margin', 'Margin', 'The title beside the text, like a book', {
+    theme('margin', 'Margin', 'Title next to the text', {
       head: 'serif', body: 'serif',
       colours: colours('#eef1f4', '#1b2632', '#dde4eb', '#5b6977', '#274b78', '#8a3f5c', '#4a7a69', '#b8963e', '#6467a0', '#8c9bab'),
       palettes: [['Navy', {}], ['Moss', { bg: '#f0f3ee', ink: '#20291f', soft: '#dfe6da', dim: '#60705c', a1: '#3f6141' }], ['Wine', { bg: '#f4f0f2', ink: '#2c1c24', soft: '#e8dee3', dim: '#75616b', a1: '#7a2a47', a2: '#2f5a80' }], ['White', { bg: '#ffffff', ink: '#111417', soft: '#eef0f2', dim: '#666c72', a1: '#111417' }]],
@@ -58,7 +58,7 @@
 
   { // Large and loud, for a big room. One flat colour with black on it.
     const T = { weight: 800, track: -0.04, line: 0.98, across: 'middle' }, B = { weight: 500, line: 1.32, below: 10, dot: 'ink' }, f = foot(44, 872, { ink: 'ink', weight: 600 }), band = rect(0, 0, 960, 128, 'a1');
-    theme('poster', 'Poster', 'Heavy type that reads from the last row', {
+    theme('poster', 'Poster', 'Bold type, easy to read from afar', {
       colours: colours('#ffffff', '#0f0f0f', '#f1f1f1', '#5c5c5c', '#ffd400', '#e5322d', '#1d4ed8', '#0f8f62', '#8e44ad', '#8c8c8c'),
       palettes: [['Yellow', {}], ['Pink', { a1: '#ff9ac6', a2: '#c2185b' }], ['Sky', { a1: '#86cdff', a3: '#0b3aa8' }], ['Mint', { a1: '#7be3b2', a4: '#0b7a52' }]],
       layouts: [

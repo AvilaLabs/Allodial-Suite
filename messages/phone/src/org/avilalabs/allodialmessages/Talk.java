@@ -194,12 +194,12 @@ final class Talk extends Page {
         r.addView(who, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
         LinearLayout.LayoutParams one = new LinearLayout.LayoutParams(dp(48), dp(48)), two = new LinearLayout.LayoutParams(dp(48), dp(48)), three = new LinearLayout.LayoutParams(dp(48), dp(48));
         // Three buttons are all that a narrow screen has room for next to a name. The search is on the person's page as well.
-        if (alone() || group()) r.addView(Look.button(on, R.drawable.i_search, ink.ink, "Search in this conversation", () -> on.push(new Find(on, n))), one);
+        if (alone() || group()) r.addView(Look.button(on, R.drawable.i_search, ink.ink, "Search in this chat", () -> on.push(new Find(on, n))), one);
         else {
             r.addView(Look.button(on, R.drawable.i_call, ink.ink, "Call", () -> Calls.start(on, n, false)), one);
             r.addView(Look.button(on, R.drawable.i_video, ink.ink, "Video call", () -> Calls.start(on, n, true)), two);
             // With large text the name needs its place. The person's page, behind the name, offers the same.
-            if (on.getResources().getConfiguration().fontScale < 1.35f) r.addView(Look.button(on, R.drawable.i_shield, ink.ink, "Check who it is", this::ask), three);
+            if (on.getResources().getConfiguration().fontScale < 1.35f) r.addView(Look.button(on, R.drawable.i_shield, ink.ink, "Verify", this::ask), three);
         }
         top.addView(r);
         bar = Look.text(on, "", 14, R.color.red);
@@ -349,10 +349,13 @@ final class Talk extends Page {
         int people = p.optInt("people");
         under.setText(gone > 0 ? "Messages disappear after " + timeName(gone) : group() && people > 0 ? people == 1 ? "1 person" : people + " people" : People.standing(p));
         String st = p.optString("standing");
-        String trouble = alone() ? "" : !s.optBoolean("online") && !s.optString("trouble").equals("not connected yet") ? "No connection. What you write is sent when it's back."
+        String trouble = alone() ? "" : !s.optBoolean("online") && !s.optString("trouble").equals("not connected yet") ? "No connection. "
+            + "Messages will send when you're back online."
             : st.equals("copied") ? "Someone else is using your key. Tap the name." : p.optBoolean("second") && !p.optBoolean("compared")
-            && !p.optBoolean("met") ? "Two people answered your invitation. Tap the name." : st.equals("waiting") ? p.optBoolean("asked") ? "You asked to join. You're in once an admin lets you in." : "You're in once the phone of whoever invited you has heard from yours."
-            : st.equals("out") ? "You aren't in this group." : closed() ? "Only admins can write here." : Later.waits(n) ? "What you sent goes out when it's ready." : "";
+            && !p.optBoolean("met") ? "Two people answered your invitation. Tap the name." : st.equals("waiting") ? p.optBoolean("asked") ? "Request sent. An admin has to let you "
+                + "in." : "Waiting for the person who invited you to come online."
+            : st.equals("out") ? "You're not in this group." : closed() ? "Only admins can write here." : Later.waits(n) ? "Your messages "
+                + "will send when it's ready." : "";
         if (!trouble.contentEquals(bar.getText())) bar.setText(trouble);
         // Red is for what is wrong, and to wait or to be out isn't.
         bar.setTextColor(on.getColor(st.equals("waiting") || st.equals("out") || closed() ? R.color.dim : R.color.red));
@@ -432,8 +435,9 @@ final class Talk extends Page {
     }
 
     void deleteForAll(Note x) {
-        Sheet s = new Sheet(on, "Delete for everybody?");
-        Look.add(s.in, Look.text(on, "It goes away on everybody's phone, and a line says that you deleted it. Somebody may have seen it already.", 15, R.color.mid), 8);
+        Sheet s = new Sheet(on, "Delete for everyone?");
+        Look.add(s.in, Look.text(on, "It will be deleted for everyone, and they'll see that you deleted a message. They may have already "
+            + "read it.", 15, R.color.mid), 8);
         Look.add(s.in, Look.pill(on, Look.FULL, "Delete", () -> {
             s.close();
             on.command("remove-message", n, x.id);
@@ -445,7 +449,7 @@ final class Talk extends Page {
     void remove(Note x) {
         String id = x.e.optString("who"), who = names.getOrDefault(id, "them");
         Sheet s = new Sheet(on, "Remove " + who + "?");
-        Look.add(s.in, Look.text(on, who + " can't read what is written from now on, as soon as each phone has heard of it.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.text(on, who + " won't get new messages.", 15, R.color.mid), 8);
         Look.add(s.in, Look.pill(on, Look.FULL, "Remove", () -> {
             s.close();
             on.command("group-act", n, "remove", id);
@@ -468,7 +472,8 @@ final class Talk extends Page {
             && !p.optString("words").isEmpty() && !on.kept(key, false);
         // Said until somebody has read it, and before the first note is lost.
         boolean only = alone() && !on.kept(key, false);
-        String words = only ? "Notes are only on this phone. If you lose it, they're gone." : waits ? "Waiting for " + who + "'s phone. You can write already." : check ? "Make sure it's really " + who + ". Compare four words on a call." : "";
+        String words = only ? "Notes are only on this phone. If you lose it, they're gone." : waits ? "Waiting for " + who + "'s phone. "
+            + "You can already send messages." : check ? "Make sure it's really " + who + ". Compare four words on a call." : "";
         if (words.equals(offered)) return;
         offered = words;
         offer.removeAllViews();
@@ -809,7 +814,7 @@ final class Talk extends Page {
             there.go(roll.count() > 0 && !roll.atEnd() ? 1 : 0);
             if (count == missed) return;
             count = missed;
-            setContentDescription(count == 0 ? "Go to the newest" : count + " new. Go to the newest");
+            setContentDescription(count == 0 ? "Go to the latest" : count + " new. Go to the latest");
             invalidate();
         }
 
@@ -1070,7 +1075,7 @@ final class Talk extends Page {
     }
 
     void speak() {
-        on.allow(android.Manifest.permission.RECORD_AUDIO, write::speak, "Voice messages need the microphone.");
+        on.allow(android.Manifest.permission.RECORD_AUDIO, write::speak, "Allow microphone access to send voice messages.");
     }
 
     /** The one after this one, if it is spoken as well and right behind it. Whoever listens to several doesn't have to tap each of them. */
@@ -1253,8 +1258,9 @@ final class Talk extends Page {
 
     void takeBack(Note x) {
         Sheet s = new Sheet(on, "Unsend this message?");
-        Look.add(s.in, Look.text(on, group() ? "It goes away on everybody's phone, and a line says that something was there. Somebody may have seen it already."
-            : "It goes away on both phones, and a line says that something was there. " + name() + " may have seen it already.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.text(on, group() ? "It will be deleted for everyone, and they'll see that a message was unsent. They may have "
+            + "already read it."
+            : "It will be removed from both phones, with a note that a message was unsent. " + name() + " may have seen it already.", 15, R.color.mid), 8);
         Look.add(s.in, Look.pill(on, Look.FULL, "Unsend", () -> {
             s.close();
             on.command("take-back", n, x.id);
@@ -1275,7 +1281,7 @@ final class Talk extends Page {
                 JSONObject m = all.optJSONObject(i), known = m.has("n") ? Person.find(on.state(), m.optInt("n")) : null;
                 GroupNew.person(k, known != null ? known : m, m.optString("name"), m.has("at") ? full(on, m.optLong("at")) : "Not yet", null, null);
             }
-            TextView t = Look.add(s.in, Look.text(on, "This says which phones have it, and not who has looked at it.", 13.5f, R.color.dim), 12);
+            TextView t = Look.add(s.in, Look.text(on, "Shows which phones received it, not who read it.", 13.5f, R.color.dim), 12);
             t.setGravity(Gravity.CENTER);
         });
     }
@@ -1306,7 +1312,7 @@ final class Talk extends Page {
         TextView t = Look.add(s.in, Look.text(on, where, 16, R.color.mid), 10);
         t.setTextIsSelectable(true);
         if (!where.contains("@")) Look.add(s.in, Look.text(on,
-            "The website will see your internet address when you open it.", 14, R.color.dim), 8);
+            "The website will see your IP address when you open it.", 14, R.color.dim), 8);
         Look.add(s.in, Look.pill(on, Look.FULL, where.contains("@") ? "Write an email" : "Open in browser", () -> {
             s.close();
             Line.open(on, Note.address(where));
@@ -1386,8 +1392,8 @@ final class Talk extends Page {
     private void fetch(Note x) {
         if (x.mine || x.e.optBoolean("coming")) return;
         Sheet s = new Sheet(on, "Download this?");
-        Look.add(s.in, Look.text(on, "It's too large to come by itself. If you download it, the server can see that you want what " + name()
-            + " put there.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.text(on, "Too large to download automatically. If you download it, the server can see that you're getting "
+            + "something from " + name() + ".", 15, R.color.mid), 8);
         Look.add(s.in, Look.pill(on, Look.FULL, "Download", () -> {
             s.close();
             on.command("want", n, x.id);
@@ -1396,7 +1402,7 @@ final class Talk extends Page {
 
     void delete(java.util.Collection<Note> all) {
         Sheet s = new Sheet(on, all.size() == 1 ? alone() ? "Delete this note?" : "Delete for you?" : "Delete " + all.size() + (alone() ? " notes?" : " messages for you?"));
-        Look.add(s.in, Look.text(on, alone() ? "There is no other copy." : "Only this phone forgets " + (all.size() == 1 ? "it. " : "them. ") + (group() ? "The others keep a copy." : name() + " keeps a copy."), 15, R.color.mid), 8);
+        Look.add(s.in, Look.text(on, alone() ? "This can’t be undone." : (all.size() == 1 ? "This only deletes it from your phone. " : "This only deletes them from your phone. ") + (group() ? "The others keep a copy." : name() + " keeps a copy."), 15, R.color.mid), 8);
         ArrayList<Note> l = new ArrayList<>(all);
         Look.add(s.in, Look.pill(on, Look.FULL, "Delete", () -> {
             s.close();
@@ -1410,7 +1416,7 @@ final class Talk extends Page {
         ArrayList<Note> l = new ArrayList<>(all);
         l.sort(Talk::order);
         for (Note x : l) if (!x.is("text") && !x.e.optBoolean("whole")) {
-            on.tell("Not all of it has arrived yet.");
+            on.tell("It hasn\'t fully arrived yet.");
             return;
         }
         People.choose(on, l.size() == 1 ? "Forward to" : "Forward " + l.size() + " messages to", p -> {
@@ -1582,7 +1588,7 @@ final class Talk extends Page {
         on.allow(android.Manifest.permission.CAMERA, () -> {
             on.dropKeys();
             new Camera(on, this::taken, () -> { if (wrote && !panel.open()) on.showKeys(write.field); });
-        }, "The camera needs your permission.");
+        }, "Allow camera access first.");
     }
 
     /** From the camera it goes out right away, with what was written there and without what is attached here. If that fails, it is attached. */
@@ -1647,8 +1653,8 @@ final class Talk extends Page {
 
     static void times(MainActivity on, int n, int gone) {
         Sheet s = new Sheet(on, "Disappearing messages");
-        Look.add(s.in, Look.text(on, n == People.SELF ? "New notes are deleted this long after you write them." : "New messages are deleted from both phones this long after they arrive. Nothing stops anybody from taking a picture of the "
-            + "screen first.", 15, R.color.mid), 6);
+        Look.add(s.in, Look.text(on, n == People.SELF ? "New notes are deleted after this time." : "New messages are "
+            + "deleted from both phones after this time. The other person can still take a screenshot.", 15, R.color.mid), 6);
         for (int i = 0; i < TIMES.length; i++) {
             int t = TIMES[i];
             s.choice(i == 0 ? "Off" : "After " + TIME_NAMES[i], t == gone, () -> on.command("gone", n, t));

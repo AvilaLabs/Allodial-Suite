@@ -129,12 +129,12 @@ try {
   const button = (t) => `[...document.querySelectorAll('dialog.start button')].find((b) => b.textContent.startsWith(${JSON.stringify(t)}))`, keyboard = () => /mInputShown=true/.test(sh('dumpsys input_method'));
   const fits = () => js(`(() => { const d = document.querySelector('dialog.start'); return d.scrollHeight <= d.clientHeight + 1 && [...d.querySelectorAll('button')].every((b) => { const r = b.getBoundingClientRect(); return !r.width || r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }); })()`);
   await sleep(800); shot('start');
-  await touch(button('This is my first one')); await until('it says what a key is', async () => await title() === 'An account you own'); await sleep(4500); shot('one'); check('it fits', await fits()); check('the bars are as dark as the page', plain(), plain.saw);
+  await touch(button('I’m new')); await until('it says what a key is', async () => await title() === 'An account you own'); await sleep(4500); shot('one'); check('it fits', await fits()); check('the bars are as dark as the page', plain(), plain.saw);
   await touch(button('Next')); await until('and that any website can accept it', async () => await title() === 'One key for any website'); await sleep(4500); shot('sites'); check('it fits', await fits());
-  await touch(button('Next')); await until('it says that nobody can reset it', async () => await title() === 'Your key is 12 words'); await sleep(1500); shot('where'); check('it fits', await fits(), await js(`(() => { const d = document.querySelector('dialog.start'); return [d.scrollHeight, d.clientHeight, innerHeight, ...[...d.querySelectorAll('button')].map((b) => [b.textContent.slice(0, 12), Math.round(b.getBoundingClientRect().bottom)])]; })()`));
+  await touch(button('Next')); await until('it says that no one can reset it', async () => await title() === 'Your key is 12 words'); await sleep(1500); shot('where'); check('it fits', await fits(), await js(`(() => { const d = document.querySelector('dialog.start'); return [d.scrollHeight, d.clientHeight, innerHeight, ...[...d.querySelectorAll('button')].map((b) => [b.textContent.slice(0, 12), Math.round(b.getBoundingClientRect().bottom)])]; })()`));
   await touch(button('On this phone')); await until('the points become the words', async () => await title() === 'These 12 words are your key' && await js(`!document.querySelector('.waits')`)); await sleep(1500); shot('words'); check('it fits', await fits());
   const made = await js(`[...document.querySelectorAll('.words li')].map((l) => l.textContent)`);
-  await touch(button('My key is on paper')); await until('three are asked for', async () => await title() === 'Type three words of your key'); check('it fits', await fits());
+  await touch(button('I wrote it down')); await until('three are asked for', async () => await title() === 'Check your key'); check('it fits', await fits());
   for (const n of await js(`[...document.querySelectorAll('.typed i')].map((e) => +e.textContent)`)) {
     const w = made[n - 1];
     for (const c of w.slice(0, 4)) await touch(`[...document.querySelectorAll('.letters button')].find((b) => b.textContent === '${c}')`);
@@ -147,7 +147,7 @@ try {
   await until('it goes on by itself, and says what a hot seed is', async () => await title() === 'This is a hot seed'); await sleep(700); shot('hot'); check('it fits', await fits());
   await touch(button('Continue')); await until('the key opens Drive', async () => await title() === 'Your key now opens Drive'); await sleep(3000); shot('opens'); check('the bars are as light as the page', plain(), plain.saw); check('the drawing of the key is there', await js(`document.querySelector('.opened .mark svg')?.getBoundingClientRect().width > 60`)); check('and no word any more', await js(`!document.querySelector('.words') && !document.querySelector('.pad')`)); check('it fits', await fits());
   await touch(button('Open Drive')); await ready('Drive opens with the new key'); await until('and its first page is gone', () => js(`!document.querySelector('dialog.start')`));
-  await js(`real.keys.leave()`); await sleep(1500); await until('that key is thrown away', async () => { await attach(); return await title() === 'Your files, and only yours'; });
+  await js(`real.keys.leave()`); await sleep(1500); await until('that key is thrown away', async () => { await attach(); return await title() === 'Private file storage'; });
   await js(`[...document.querySelectorAll('dialog button')].find((b) => /^I’ve used/.test(b.textContent)).click()`);
   await until('it asks where the key is', () => js(`!![...document.querySelectorAll('dialog button')].find((b) => /^On paper/.test(b.textContent))`));
   await js(`[...document.querySelectorAll('dialog button')].find((b) => /^On paper/.test(b.textContent)).click()`);
@@ -227,7 +227,7 @@ try {
   await ready('it opens again');
   await js(`newFile('contacts')`);
   await until('the address book is open', () => js(`!!document.querySelector('.viewer .alc-listbox, .viewer .alc-scroll')`));
-  await js(`[...document.querySelectorAll('.viewer button')].find((b) => /^Add somebody/.test(b.ariaLabel || b.textContent)).click()`);
+  await js(`[...document.querySelectorAll('.viewer button')].find((b) => /^Add someone/.test(b.ariaLabel || b.textContent)).click()`);
   await sleep(800);
   await until('there is a form in it', () => js(`!!document.querySelector('.alc-form')`));
   await js('document.activeElement.blur()');
@@ -244,7 +244,7 @@ try {
   const allowed = () => /permission\.CAMERA: granted=true/.test(sh(`dumpsys package ${APP}`));
   check('it isn\'t allowed at first', !allowed());
   await js(film);
-  await press('Android asks, and somebody says no', /don.t allow/i);
+  await press('Android asks, and someone says no', /don.t allow/i);
   await until('the page hears about it', () => js(`said === 'Drive may not use the camera.true'`));
   await js(film);
   await press('it asks once more, and now it is allowed', /while using/i);
