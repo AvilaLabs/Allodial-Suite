@@ -179,7 +179,7 @@ fn files_make_room() {
     let back = start.elapsed() - there;
     let start = std::time::Instant::now();
     for i in 0..50 {
-        h.put_block([7; 32], [8; 32], i, &[0x5a; BLOCK]).unwrap();
+        h.put_block([7; 32], By { secret: [8; 32], goes: [6; 32] }, i, &[0x5a; BLOCK]).unwrap();
     }
     let small = start.elapsed();
     guard::pace(None);
