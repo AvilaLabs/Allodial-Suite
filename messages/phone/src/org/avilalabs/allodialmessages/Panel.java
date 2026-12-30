@@ -17,11 +17,11 @@ import android.widget.TextView;
  * the place of the other, nothing above them moves.
  */
 final class Panel {
-    static final int NONE = 0, PHOTOS = 1, CAMERA = 2, GAMES = 3, VOICE = 4, EFFECTS = 5, FILE = 6, TIMER = 7;
+    static final int NONE = 0, PHOTOS = 1, CAMERA = 2, GAMES = 3, VOICE = 4, EFFECTS = 5, FILE = 6, TIMER = 7, POLL = 8;
     private static final int[] ICONS = {0, R.drawable.i_picture, R.drawable.i_camera, R.drawable.i_game, R.drawable.i_mic, R.drawable.i_spark, R.drawable.i_file,
-        R.drawable.i_clock};
-    private static final String[] NAMES = {"", "Photos", "Camera", "Games", "Voice", "Effects", "File", "Timer"},
-        SAYS = {"", "Photos and videos", "Camera", "Games", "Voice message", "Send with an effect", "File", "Disappearing messages"};
+        R.drawable.i_clock, R.drawable.i_poll};
+    private static final String[] NAMES = {"", "Photos", "Camera", "Games", "Voice", "Effects", "File", "Timer", "Poll"},
+        SAYS = {"", "Photos and videos", "Camera", "Games", "Voice message", "Send with an effect", "File", "Disappearing messages", "Poll"};
 
     private final MainActivity on;
     private final Talk talk;
@@ -53,6 +53,8 @@ final class Panel {
             if (talk.alone() && (i == GAMES || i == EFFECTS)) continue;
             // A game is for two, and how long messages stay is said on the group's page.
             if (talk.group() && (i == GAMES || i == TIMER)) continue;
+            // Who chose what says something only where there are several.
+            if (!talk.group() && i == POLL) continue;
             LinearLayout one = Look.column(on);
             one.setGravity(Gravity.CENTER);
             round[i] = new ImageView(on);
@@ -155,6 +157,7 @@ final class Panel {
             case VOICE -> talk.speak();
             case EFFECTS -> talk.effects();
             case FILE -> talk.files();
+            case POLL -> talk.poll();
             default -> {
                 if (what == k && !yields) {
                     if (k == PHOTOS && !Gallery.may(on)) picker();

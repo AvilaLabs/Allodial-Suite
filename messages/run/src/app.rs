@@ -544,6 +544,10 @@ impl App {
                             j.flag("mine", e.mine);
                             let said = e.text().map(|_| p.spoken(n, &line(e)));
                             j.put("text", &said.unwrap_or_else(|| line(e)));
+                            // In a group, who of them wrote it.
+                            if let Some(a) = e.among.as_ref().filter(|_| !e.mine) {
+                                j.put("writer", &groups::name(&p, n, &a.by));
+                            }
                         });
                     }
                 };
@@ -976,7 +980,12 @@ impl App {
                 Ok(object(|j| j.num("n", n)).into_bytes())
             }
             "group-let-in" => {
-                let (n, key, yes) = (a.num()?, groups::unhexed(a.text()?)?, a.text()? == "yes");
+                let (n, key) = (a.num()?, groups::unhexed(a.text()?)?);
+                let yes = match a.text()? {
+                    "yes" => true,
+                    "no" => false,
+                    _ => return Err("This is neither yes nor no.".into()),
+                };
                 change(&s, |p, now| p.let_in(n, &key, yes, now)).map(ok)
             }
             "group-hide" => {
@@ -985,6 +994,10 @@ impl App {
                     p.note_group(n, |w| _ = if on { w.hidden.insert(who) } else { w.hidden.remove(&who) })
                 })
                 .map(ok)
+            }
+            "group-seen" => {
+                let n = a.num()?;
+                change(&s, |p, _| p.note_group(n, |w| w.fresh.clear())).map(ok)
             }
             "group-notify" => {
                 let (n, level) = (a.num()?, a.num::<u8>()?.min(2));
@@ -1288,6 +1301,7 @@ fn state(i: &Inner) -> String {
                     j.flag("muted", a.muted);
                     j.num("gone", a.gone);
                     j.put("draft", &a.draft);
+                    groups::draft(j, &p, c.n, &a.draft);
                     j.put("draft_reply", &a.reply.map(|r| hexed(&r)).unwrap_or_default());
                     j.num("drawn", a.drawn);
                     j.list("tray", |j| {
@@ -1443,6 +1457,7 @@ pub(crate) fn short(e: &Entry) -> String {
         // Something hidden stays hidden in the list too.
         Body::Said(What::Text { effect: 4, .. } | What::File { effect: 4, .. }) => "Hidden message".into(),
         Body::Said(_) if e.text().is_some() => e.text().unwrap_or_default().chars().take(120).collect(),
+        Body::Said(What::Poll { question, .. }) => question.clone(),
         Body::Said(What::Taken) => if e.mine { "You unsent a message" } else { "They unsent a message" }.into(),
         Body::Said(What::File { file, .. }) if file.voice.is_some() => "Voice message".into(),
         Body::Said(What::File { file, .. }) if video(file) => "Video".into(),

@@ -5,7 +5,7 @@ import { keyapp } from './keyapp.mjs';
 import { readdirSync } from 'node:fs';
 await live('forged', 7421, async (w) => {
   const { toApp, asked, bring, reply, earlier, says, give, sure, start, opened } = keyapp(w);
-  const me = 'me', forger = 'forger', stored = () => readdirSync(w.dir + '/drive', { recursive: true }).length;
+  const me = 'me', forger = 'forger', stored = () => readdirSync(w.dir + '/drive', { recursive: true }).filter((f) => !/(^|\/)age$/.test(f)).length;
   const notes = (p) => p.js(`(async()=>{let n=0;for(const d of await indexedDB.databases()){const db=await new Promise((ok,no)=>{const r=indexedDB.open(d.name);r.onsuccess=()=>ok(r.result);r.onerror=no});for(const s of db.objectStoreNames)n+=await new Promise((ok)=>{db.transaction(s).objectStore(s).count().onsuccess=(e)=>ok(e.target.result)});db.close()}return n})()`);
   const fails = (p, x) => p.js(`${x}.then(()=>'',(e)=>e.message)`);
   let url, before = stored();

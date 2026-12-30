@@ -44,6 +44,18 @@ final class Talk extends Page {
     private LinearLayout top;
     private Face face;
     private TextView name, under, bar, day;
+    /** In a group: what its page has, such as who is in it and what is pinned. Null until it is known. */
+    JSONObject info;
+    /** The names that its members go by, for what is written with an @. */
+    final HashMap<String, String> names = new HashMap<>();
+    /** The line with what is pinned, and which of them it shows. */
+    private LinearLayout pinned;
+    private TextView pinnedText;
+    private int shownPin;
+    /** Whose messages aren't shown here. */
+    private String hidden;
+    private boolean shut;
+    private String pins = "";
     /** Something that would be good to do, and that nobody has to. */
     private LinearLayout offer;
     private String offered = "";
@@ -114,6 +126,15 @@ final class Talk extends Page {
 
     /** These are notes to oneself, and nobody else is there. */
     boolean alone() { return n == People.SELF; }
+
+    /** The card of a poll, kept so that its bars grow from where they were when a vote comes. */
+    Poll.Card ballot(String id) {
+        Poll.Card c = polls.computeIfAbsent(id, k -> new Poll.Card(this, k));
+        if (c.getParent() instanceof ViewGroup g) g.removeView(c);
+        return c;
+    }
+
+    private final HashMap<String, Poll.Card> polls = new HashMap<>();
 
     /** The card of a game. Those that were shown last are kept, so their boards aren't painted again when one scrolls. */
     GameCard card(String id) {
@@ -186,6 +207,23 @@ final class Talk extends Page {
         bar.setPadding(dp(16), dp(2), dp(16), dp(10));
         bar.setVisibility(View.GONE);
         top.addView(bar);
+        pinned = Look.row(on);
+        pinned.setPadding(dp(12), 0, dp(12), 0);
+        pinned.setMinimumHeight(dp(36));
+        android.widget.ImageView pin = new android.widget.ImageView(on);
+        pin.setImageDrawable(Look.icon(on, R.drawable.i_pin, ink.accent));
+        pinned.addView(pin, new LinearLayout.LayoutParams(dp(17), dp(17)));
+        pinnedText = Look.text(on, "", 14, R.color.ink);
+        pinnedText.setSingleLine();
+        pinnedText.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        pinnedText.setPadding(dp(9), 0, 0, 0);
+        Look.add(pinned, pinnedText, 0, 0, 1);
+        pinned.setVisibility(View.GONE);
+        pinned.setAccessibilityDelegate(Look.BUTTON);
+        Look.press(pinned, Look.round(on.getColor(R.color.side), dp(12)), dp(12), this::nextPin);
+        LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        at.setMargins(dp(12), 0, dp(12), dp(6));
+        top.addView(pinned, at);
         offer = new LinearLayout(on);
         offer.setOrientation(LinearLayout.VERTICAL);
         offer.setPadding(dp(16), dp(6), dp(6), dp(6));
@@ -207,6 +245,7 @@ final class Talk extends Page {
         all.addView(day, new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
         jump = new Jump();
         all.addView(jump, new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM | Gravity.END));
+        named(person.optJSONArray("draft_named"));
         write = new Write(this, ink, this::drafted);
         write.setBackground(new Edge(ink.main, false));
         write.put(Later.waits(n, person.optString("draft")) ? "" : person.optString("draft"));
@@ -312,15 +351,115 @@ final class Talk extends Page {
         String st = p.optString("standing");
         String trouble = alone() ? "" : !s.optBoolean("online") && !s.optString("trouble").equals("not connected yet") ? "No connection. What you write is sent when it's back."
             : st.equals("copied") ? "Someone else is using your key. Tap the name." : p.optBoolean("second") && !p.optBoolean("compared")
-            && !p.optBoolean("met") ? "Two people answered your invitation. Tap the name." : st.equals("waiting") ? "You're in once the phone of whoever invited you has heard from yours."
-            : st.equals("out") ? "You aren't in this group." : Later.waits(n) ? "What you sent goes out when it's ready." : "";
+            && !p.optBoolean("met") ? "Two people answered your invitation. Tap the name." : st.equals("waiting") ? p.optBoolean("asked") ? "You asked to join. You're in once an admin lets you in." : "You're in once the phone of whoever invited you has heard from yours."
+            : st.equals("out") ? "You aren't in this group." : closed() ? "Only admins can write here." : Later.waits(n) ? "What you sent goes out when it's ready." : "";
         if (!trouble.contentEquals(bar.getText())) bar.setText(trouble);
+        // Red is for what is wrong, and to wait or to be out isn't.
+        bar.setTextColor(on.getColor(st.equals("waiting") || st.equals("out") || closed() ? R.color.dim : R.color.red));
         bar.setVisibility(trouble.isEmpty() ? View.GONE : View.VISIBLE);
         offer(p, st);
         // Nobody can write who isn't in it.
-        write.setVisibility(chosen == null && !st.equals("out") && !st.equals("waiting") ? View.VISIBLE : View.INVISIBLE);
+        write.setVisibility(chosen == null && !st.equals("out") && !st.equals("waiting") && !closed() ? View.VISIBLE : View.INVISIBLE);
         write.tray.keep(p.optJSONArray("tray"));
         pull();
+        if (group()) Group.fetch(on, n, g -> {
+            info = g;
+            grouped();
+        });
+    }
+
+    private void named(JSONArray all) {
+        for (int i = 0; all != null && i < all.length(); i++) names.put(all.optJSONObject(i).optString("id"), all.optJSONObject(i).optString("name"));
+    }
+
+    private void grouped() {
+        // Only now it is known whether there is a field to write in.
+        if (closed() != shut) {
+            shut = !shut;
+            update(on.state());
+        }
+        named(info.optJSONArray("members"));
+        JSONArray members = info.optJSONArray("members");
+        StringBuilder unwanted = new StringBuilder();
+        for (int i = 0; members != null && i < members.length(); i++) {
+            if (members.optJSONObject(i).optBoolean("hidden")) unwanted.append(members.optJSONObject(i).optString("id"));
+        }
+        // What they wrote didn't change, so it is all read again.
+        if (hidden != null && !hidden.contentEquals(unwanted)) {
+            version = 0;
+            pull();
+        }
+        hidden = unwanted.toString();
+        write.knows();
+        write.newcomers(info.optJSONArray("fresh"));
+        JSONArray all = info.optJSONArray("pinned");
+        String now = String.valueOf(all);
+        if (now.equals(pins)) return;
+        pins = now;
+        shownPin = 0;
+        showPin();
+    }
+
+    private void showPin() {
+        JSONArray all = info.optJSONArray("pinned");
+        boolean any = all != null && all.length() > 0;
+        pinned.setVisibility(any ? View.VISIBLE : View.GONE);
+        if (!any) return;
+        JSONObject x = all.optJSONObject(shownPin % all.length());
+        String who = x.optString("writer"), words = (who.isEmpty() ? "" : who + ": ") + x.optString("text").replace('\n', ' ');
+        pinnedText.setText(words);
+        pinned.setContentDescription("Pinned message. " + words);
+    }
+
+    /** Goes to the one that is shown, and shows the one before it. */
+    private void nextPin() {
+        JSONArray all = info.optJSONArray("pinned");
+        if (all == null || all.length() == 0) return;
+        jump(all.optJSONObject(shownPin % all.length()).optString("id"));
+        shownPin = (shownPin + 1) % all.length();
+        showPin();
+    }
+
+    /** Whether the group lets us do this, and whether this message is pinned there. */
+    boolean may(String what) {
+        return info != null && info.optJSONObject("buttons") != null && info.optJSONObject("buttons").optBoolean(what);
+    }
+
+    boolean admin() {
+        JSONArray all = info == null ? null : info.optJSONArray("members");
+        for (int i = 0; all != null && i < all.length(); i++) if (all.optJSONObject(i).optBoolean("me")) return all.optJSONObject(i).optBoolean("admin");
+        return false;
+    }
+
+    void deleteForAll(Note x) {
+        Sheet s = new Sheet(on, "Delete for everybody?");
+        Look.add(s.in, Look.text(on, "It goes away on everybody's phone, and a line says that you deleted it. Somebody may have seen it already.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.pill(on, Look.FULL, "Delete", () -> {
+            s.close();
+            on.command("remove-message", n, x.id);
+        }), 18);
+        Look.add(s.in, Look.pill(on, Look.PLAIN, "Cancel", s::close), 4);
+    }
+
+    /** Removes again somebody whose removal didn't count. */
+    void remove(Note x) {
+        String id = x.e.optString("who"), who = names.getOrDefault(id, "them");
+        Sheet s = new Sheet(on, "Remove " + who + "?");
+        Look.add(s.in, Look.text(on, who + " can't read what is written from now on, as soon as each phone has heard of it.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.pill(on, Look.FULL, "Remove", () -> {
+            s.close();
+            on.command("group-act", n, "remove", id);
+        }), 18);
+        Look.add(s.in, Look.pill(on, Look.PLAIN, "Cancel", s::close), 4);
+    }
+
+    /** Whether the group lets only others write. */
+    boolean closed() { return info != null && info.optBoolean("in") && !may("write"); }
+
+    boolean isPinned(String id) {
+        JSONArray all = info == null ? null : info.optJSONArray("pinned");
+        for (int i = 0; all != null && i < all.length(); i++) if (all.optJSONObject(i).optString("id").equals(id)) return true;
+        return false;
     }
 
     private void offer(JSONObject p, String st) {
@@ -587,7 +726,7 @@ final class Talk extends Page {
             if (!quiet && (line.u.n.effect == 0 || line.u.n.effect == Sky.HIDDEN || line.u.n.mine)) line.enter();
         });
         String st = person.optString("standing");
-        write.setVisibility(chosen == null && !st.equals("out") && !st.equals("waiting") ? View.VISIBLE : View.INVISIBLE);
+        write.setVisibility(chosen == null && !st.equals("out") && !st.equals("waiting") && !closed() ? View.VISIBLE : View.INVISIBLE);
     }
 
     private int stateOf(Note x) { return x.no <= there ? Note.THERE : x.no <= host ? Note.HOST : Note.WAY; }
@@ -779,7 +918,7 @@ final class Talk extends Page {
     }
 
     void send(int effect) {
-        String text = write.text().trim();
+        String text = write.text().trim(), plain = write.plain().trim();
         if (write.edit != null) {
             Note e = write.edit;
             if (text.isEmpty() && !e.is("file")) return;
@@ -796,13 +935,13 @@ final class Talk extends Page {
         int with = effect;
         String to = write.reply == null ? "" : write.reply.id, key = "new" + counter++ + System.nanoTime();
         RectF from = this.write.where();
-        StaticLayout words = Ink.lay(text, ink.theirs, write.field.getWidth() - write.field.getPaddingLeft() - write.field.getPaddingRight(), 0);
+        StaticLayout words = Ink.lay(plain, ink.theirs, write.field.getWidth() - write.field.getPaddingLeft() - write.field.getPaddingRight(), 0);
         write.put("");
         write.leave();
         // It stands there at once. The program gives it back a moment later, and then only its number changes.
         Note x;
         try {
-            x = new Note(new JSONObject().put("id", key).put("key", key).put("kind", "text").put("text", text).put("mine", true)
+            x = new Note(new JSONObject().put("id", key).put("key", key).put("kind", "text").put("text", plain).put("mine", true)
                 .put("at", System.currentTimeMillis() / 1000).put("clock", Long.MAX_VALUE).put("no", Long.MAX_VALUE).put("effect", with)
                 .put("reply", to).put("played", true));
         } catch (JSONException e) {
@@ -1062,7 +1201,7 @@ final class Talk extends Page {
 
     void effects() {
         if (alone()) return;
-        String t = write.text().trim();
+        String t = write.plain().trim();
         boolean wrote = keys > 0;
         on.number("hints", 0, 3);
         unhint();
@@ -1426,6 +1565,11 @@ final class Talk extends Page {
     void lower() {
         on.hideKeys();
         panel.close();
+    }
+
+    void poll() {
+        lower();
+        on.push(new Poll(on, n));
     }
 
     void files() {

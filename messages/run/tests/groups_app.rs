@@ -117,3 +117,32 @@ fn three_people_in_a_group() {
     a.until(&["talk", &g], |s| s.contains("Ben left"));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Two people come in with the link, one after the other, and neither of them is a contact.
+#[test]
+fn two_come_with_the_link() {
+    let root = std::env::temp_dir().join(format!("groups-link-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = l.local_addr().unwrap().to_string();
+    let host = suite_host::disk::DiskHost::open(&root.join("host")).unwrap();
+    std::thread::spawn(move || suite_host::server::serve(l, Arc::new(host), None));
+    let [a, b, c] = [("0", "Ana"), ("1", "Ben"), ("2", "Cara")].map(|(n, name)| {
+        std::fs::create_dir_all(root.join(name)).unwrap();
+        let o = One(App::open(&root.join(name), [7; 32]).unwrap());
+        o.call(&["setup", n, &at, "1", name]);
+        (0..5).for_each(|_| drop(o.call(&["approve"])));
+        o
+    });
+    let g = field(&a.call(&["group-new", "Chess", "Ana"]), "n")[0].to_string();
+    a.call(&["group-link", &g]);
+    let link = field(&a.until(&["group-page", &g], |s| s.contains("allogroup1")), "link")[0].to_string();
+    for (o, name, people) in [(&b, "Ben", "2"), (&c, "Cara", "3")] {
+        let n = field(&o.call(&["group-ask", &link, name]), "n")[0].to_string();
+        let s = a.until(&["group-page", &g], |s| s.contains("\"asking\":[{"));
+        a.call(&["group-let-in", &g, field(&s[s.find("\"asking\":[{").unwrap()..], "key")[0], "yes"]);
+        a.until(&["group-page", &g], |s| field(s, "people") == [people]);
+        o.until(&["group-page", &n], |s| s.contains("\"in\":true"));
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
