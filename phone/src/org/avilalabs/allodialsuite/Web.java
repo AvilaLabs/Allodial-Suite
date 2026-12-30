@@ -71,10 +71,11 @@ final class Web extends WebView {
     }
 
     /** The viewport of the page. With large letters it is narrower than the screen and scaled up to fill it, as a browser does when it
-     *  zooms. The layouts hold down to 320, so it isn't narrower than that. */
+     *  zooms. The layouts hold down to 320, so the short side of the screen isn't less than that, however the phone is held. */
     String viewport() {
         android.content.res.Configuration c = on.getResources().getConfiguration();
-        int w = Math.max(320, Math.round(c.screenWidthDp / Math.max(1, Math.min(2, c.fontScale))));
+        float by = Math.max(1, Math.min(Math.min(2, c.fontScale), c.smallestScreenWidthDp / 320f));
+        int w = Math.round(c.screenWidthDp / by);
         return (w < c.screenWidthDp ? "width=" + w : "width=device-width, initial-scale=1") + ", interactive-widget=resizes-content";
     }
 
