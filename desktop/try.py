@@ -201,7 +201,7 @@ def own_key(at: pathlib.Path):
     a.until('the password is asked for', f"{h1}==='Welcome back'")
     a.picture('password')
     a.js("real.keys.password('something else 1').catch(e=>{window.said=e.message})")
-    a.until('another one doesn’t do', "/isn't the password/.test(window.said)")
+    a.until('another one doesn’t do', "/Wrong password/.test(window.said)")
     a.js("real.keys.password('four quiet hedgehogs')")
     a.until('the right one does', f"S.ready&&!!{FILE % '`Password.txt`'}")
     a.js("loaded('form').then(()=>Forms.exports.html(Forms.write(Forms.sample()),'x')).then(b=>b.text()).then(t=>{window.sent=t})")

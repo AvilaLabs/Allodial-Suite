@@ -11,12 +11,12 @@ await live('device', 7464, async (w) => {
   w.check('the first code is a version and a point', first.length === 34 && first[0] === 1 && [2, 3].includes(first[1]), first);
   // the open one asks for its password first
   await add(a, null); await is(a, 'Add a device'); await w.until('it asks for the password', () => a.js(`!!$('dialog.device-box .secret')`)); await a.shot('device-old-password');
-  await fill(a, 'four quiet hedgehog'); await press(a, 'Continue'); await w.until('a wrong one doesn’t do', async () => /isn't the password/.test(await hint(a)));
+  await fill(a, 'four quiet hedgehog'); await press(a, 'Continue'); await w.until('a wrong one doesn’t do', async () => /Wrong password/.test(await hint(a)));
   for (const [step, value] of [['look', first], ['give', []]]) w.check(`nor is there a way around it with ${step}`, /expired or was already used|Start again/.test(await a.js(`real.keys.device('${step}',Uint8Array.from(${JSON.stringify(value)})).then(()=>'',(e)=>e.message)`)));
   await fill(a, 'four quiet hedgehogs'); await press(a, 'Continue'); await is(a, 'Scan the code on the new device'); await a.shot('device-old-1');
   // codes that aren't one
   const off = [1, 2, ...Array(31).fill(0), 5];
-  for (const [what, bytes, re] of [['something else', [1, 2, 3], /isn’t a code for signing in/], ['a link', [...Buffer.from('https://example.org/')], /isn’t a code/], ['a cut one', first.slice(0, 33), /isn’t a code/], ['one that is no point', off, /isn’t a code/], ['another version', [0, ...first.slice(1)], /another version/]]) await says(a, bytes, re), w.check(`${what} changes nothing`, await title(a) === 'Scan the code on the new device');
+  for (const [what, bytes, re] of [['something else', [1, 2, 3], /isn’t a sign-in code/], ['a link', [...Buffer.from('https://example.org/')], /isn’t a sign-in code/], ['a cut one', first.slice(0, 33), /isn’t a sign-in code/], ['one that is no point', off, /isn’t a sign-in code/], ['another version', [0, ...first.slice(1)], /another version/]]) await says(a, bytes, re), w.check(`${what} changes nothing`, await title(a) === 'Scan the code on the new device');
   // the letters differ
   await see(a, first); await is(a, 'Do both devices show the same letters?'); await a.shot('device-old-2');
   w.check('they are those of the new one', await letters(a) === await letters(b), [await letters(a), await letters(b)]); w.check('and nothing else is shown yet', await shown(a) === null);
@@ -27,7 +27,7 @@ await live('device', 7464, async (w) => {
   // the new one reads
   await press(b, 'Read its code'); await is(b, 'Scan the code on the other device'); await b.shot('device-new-2');
   const spoiled = [...second]; spoiled[60] ^= 1;
-  for (const [bytes, re] of [[first, /the code of a new device/], [spoiled, /for another device, or a part of it is damaged/], [second.slice(0, -1), /damaged/], [[9, 9], /isn’t a code/]]) await says(b, bytes, re);
+  for (const [bytes, re] of [[first, /code is from a new device/], [spoiled, /for a different device/], [second.slice(0, -1), /damaged/], [[9, 9], /isn’t a sign-in code/]]) await says(b, bytes, re);
   await see(b, second); await is(b, 'Do both devices show the same letters?'); await b.shot('device-new-3'); w.check('the letters of the second code', await letters(a) === await letters(b));
   await sleep(1500); w.check('nothing is written down or sent before someone says yes', await notes(b) === 0 && await B.inWorker('self.sent') === 0 && !(await b.js('S.ready')), [await notes(b), await B.inWorker('self.sent')]);
   await press(b, 'No'); await is(b, 'Nothing was opened'); await b.shot('device-new-no');

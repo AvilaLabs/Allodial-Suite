@@ -282,7 +282,7 @@ impl Storage {
                     return wrong("Drive is already switching to another server. Cancel that first.");
                 }
                 if known.begun && known.next.as_ref().is_some_and(|n| n.at() != new.at()) {
-                    return wrong("Your files are already being moved. Stop that first.");
+                    return wrong("Your files are already being moved. Cancel that first.");
                 }
                 drop(known);
                 reach(&new)?;
@@ -305,12 +305,12 @@ impl Storage {
                     return wrong("Your files are already on this computer.");
                 }
                 if known.begun {
-                    return wrong("Your files are already being moved. Stop that first.");
+                    return wrong("Your files are already being moved. Cancel that first.");
                 }
                 known.next = Some(Goal::Here);
             }
             "read" => {
-                let Some(code) = Invitation::read(more) else { return wrong("This isn’t the code of a server.") };
+                let Some(code) = Invitation::read(more) else { return wrong("That isn’t a server code.") };
                 let (at, address) = (hex(&code.way.which()), quoted(&code.way.address));
                 return Ok(format!("{{\"at\":\"{at}\",\"address\":{address}}}"));
             }
@@ -367,7 +367,7 @@ impl Storage {
                 };
                 let in_use = |known: &Known| known.server.as_ref().is_some_and(|s| s.at() == old.at());
                 if known.begun && in_use(&known) {
-                    return wrong("Your files are already being moved. Stop that first.");
+                    return wrong("Your files are already being moved. Cancel that first.");
                 }
                 drop(known);
                 // Asked anew and not taken from what was heard last. Another server at the same address isn't this one.
@@ -377,7 +377,7 @@ impl Storage {
                 }
                 let mut known = self.known();
                 if known.begun && in_use(&known) {
-                    return wrong("Your files are already being moved. Stop that first.");
+                    return wrong("Your files are already being moved. Cancel that first.");
                 }
                 if !known.gone.contains(&old.at()) {
                     let gone: Vec<Name> = known.gone.iter().copied().chain([old.at()]).collect();
@@ -411,7 +411,7 @@ impl Storage {
                 };
                 let way = Way { address: whole, ..old.code.way };
                 if Way::read(&way.letters()).is_none() {
-                    return wrong("This isn’t an address. Write it like 192.168.1.20 or home.example.");
+                    return wrong("Enter an address like 192.168.1.20 or home.example.");
                 }
                 let new = Server::new(Invitation { way, ..old.code }, &self.dial);
                 reach(&new)?;
@@ -447,7 +447,7 @@ impl Storage {
     pub fn beside(self: &Arc<Self>) -> Beside {
         let s = self.clone();
         let answer = move |b: &[u8]| {
-            let what = std::str::from_utf8(b).map_err(|_| "This can’t be read.".to_string())?;
+            let what = std::str::from_utf8(b).map_err(|_| "This file can’t be read.".to_string())?;
             s.ask(what).map(String::into_bytes).map_err(|e| match e {
                 Fail::Disk(m) => m,
                 e => e.to_string(),

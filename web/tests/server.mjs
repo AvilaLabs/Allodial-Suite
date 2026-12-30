@@ -17,7 +17,7 @@ await live('server', 7470, async (w) => {
     await a.click(a.text('Not now', 'dialog')); w.check('a no is a no', !(await box(a)));
     const connect = async (p, c) => { await p.js(`(()=>{const f=[...document.querySelectorAll('textarea.server-code')].at(-1);f.value=${JSON.stringify(c)}})()`); await p.click(p.text('Connect', 'dialog')); };
     const choose = async () => { await a.click(a.text('Save to a server')); await a.click(a.text('Use my own server', 'dialog')); };
-    await choose(); await connect(a, 'allodrive1nonsense'); await w.until('a wrong code is noticed', async () => /isn’t the code of a server/.test(await box(a))); await a.shot('server-code');
+    await choose(); await connect(a, 'allodrive1nonsense'); await w.until('a wrong code is noticed', async () => /isn’t a server code/.test(await box(a))); await a.shot('server-code');
     await connect(a, code); await w.until('the right one connects', async () => /Connected to 127/.test(await box(a)) && /no files of yours yet/.test(await box(a)) && /32 files, .* will be will be uploaded, encrypted/.test(await box(a))); await a.shot('server-yes');
     const places = () => (existsSync(folder + '/places') ? readdirSync(folder + '/places').length : 0);
     await a.click(a.text('Not now', 'dialog')); await sleep(1500); w.check('nothing went there', places() === 0 && /Saved on this computer/.test(await foot(a)), [places(), await foot(a)]);

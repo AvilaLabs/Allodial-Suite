@@ -942,7 +942,7 @@ impl Engine {
                         let same = key.iter().zip(&p.key).fold(0, |n, (a, b)| n | (a ^ b)) == 0;
                         device::wipe(&mut key);
                         if !same {
-                            return Err(no("That isn't the password."));
+                            return Err(no("Wrong password."));
                         }
                         ("", true)
                     }
@@ -1007,7 +1007,7 @@ impl Engine {
         }
         let key = keys::from_password(password, &salt, rounds);
         let root = open_note(&key, b"pass", r.0).and_then(|b| b.try_into().ok());
-        let root = root.ok_or_else(|| Fail::Disk("That isn't the password.".into()))?;
+        let root = root.ok_or_else(|| Fail::Disk("Wrong password.".into()))?;
         self.password = Some(Password { salt, rounds, key });
         Ok(root)
     }

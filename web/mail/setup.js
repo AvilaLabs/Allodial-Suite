@@ -33,7 +33,7 @@ Mail.Setup = {
       const go = button('Connect', () => run(), 'solid'), back = button('Back', () => (had ? box.close() : choose()));
       const run = async () => {
         const a = Mail.address(addr.input.value), pw = pass.input.value;
-        if (!a) { said.textContent = 'This isn’t an address.'; addr.input.focus(); return; }
+        if (!a) { said.textContent = 'Enter a valid email address.'; addr.input.focus(); return; }
         if (Mail.providerOf(a) === 'outlook' && k !== 'other') { said.textContent = 'Outlook.com isn’t supported yet.'; return; }
         if (!pw) { said.textContent = 'Enter your password.'; pass.input.focus(); return; }
         const ports = [993, 143], sends = [465, 587];
