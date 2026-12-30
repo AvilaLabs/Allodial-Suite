@@ -248,7 +248,7 @@ final class People extends Page {
     @Override Layer layer() { return pulled == null ? null : () -> pulled.shut(); }
 
     /** An invitation that has no answer yet stands in the list like a conversation of its own. */
-    private static JSONObject invitation(JSONObject i) {
+    static JSONObject invitation(JSONObject i) {
         try {
             return new JSONObject().put("n", i.optInt("n")).put("invite", i.optString("id")).put("name", i.optString("title"))
                 .put("group", true).put("faces", i.optJSONArray("people")).put("at", i.optLong("at")).put("unread", 1)

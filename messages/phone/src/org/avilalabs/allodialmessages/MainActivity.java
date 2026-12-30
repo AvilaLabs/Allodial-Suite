@@ -66,7 +66,8 @@ public final class MainActivity extends Activity {
     private Page leaving;
     /** 0 when the page in front covers all, and 1 when it is out of sight at the side. */
     private final Spring slide = new Spring(0, .0006f, this::slid);
-    private final Map<Integer, Integer> unread = new HashMap<>();
+    private final Map<Integer, Integer> unread = new HashMap<>(), mentions = new HashMap<>();
+    private final java.util.Set<String> asked = new java.util.HashSet<>();
     private Object backs;
     private android.content.SharedPreferences kept;
     private Guard guard;
@@ -162,8 +163,10 @@ public final class MainActivity extends Activity {
         return switch (t[0]) {
             case "talk" -> new Talk(this, n, t.length > 2 ? t[2] : "");
             case "person" -> new Person(this, n);
+            case "group" -> new Group(this, n);
             case "find" -> new Find(this, n);
             case "add" -> new Add(this);
+            case "new-group" -> new GroupNew(this);
             case "settings" -> new Settings(this);
             case "keyboard" -> new Keyboard(this);
             case "storage" -> new Storage(this, n);
@@ -345,8 +348,8 @@ public final class MainActivity extends Activity {
         for (int i = 0; all != null && i < all.length(); i++) {
             JSONObject p = all.optJSONObject(i);
             int n = p.optInt("n"), now = p.optInt("unread");
-            Integer was = unread.put(n, now);
-            if (first || was == null || now <= was || p.optBoolean("muted") || p.optBoolean("mine")) continue;
+            Integer was = unread.put(n, now), named = mentions.put(n, p.optInt("mentions"));
+            if (first || was == null || now <= was || Stay.silent(p, named) || p.optBoolean("mine")) continue;
             boolean open = false;
             Page x = pages.peek();
             open |= x instanceof Talk t && t.n == n || x instanceof GamePage g && g.shows(n, p.optString("last_id"));
@@ -358,6 +361,13 @@ public final class MainActivity extends Activity {
             if (banner != null && banner.say(p)) continue;
             if (banner != null) banner.close();
             banner = new Banner(this, p);
+        }
+        JSONArray invited = s.optJSONArray("invitations");
+        for (int i = 0; invited != null && i < invited.length(); i++) {
+            JSONObject x = invited.optJSONObject(i);
+            if (!asked.add(x.optString("id")) || first || pages.peek() instanceof People && layers.isEmpty() || device != null || guard != null) continue;
+            if (banner != null) banner.close();
+            banner = new Banner(this, People.invitation(x));
         }
         if (first) unread.put(-1, 0);
     }

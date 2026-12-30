@@ -16,6 +16,7 @@ final class Banner extends FrameLayout {
     private final int n;
     private final Spring down = new Spring(0, .003f, this::moved);
     private final TextView words;
+    private TextView title;
     private final Runnable late = this::late;
     private boolean closed, pulled;
     private float from, last;
@@ -36,8 +37,9 @@ final class Banner extends FrameLayout {
         f.set(p);
         r.addView(f, new LinearLayout.LayoutParams(Look.dp(on, 42), Look.dp(on, 42)));
         LinearLayout c = Look.column(on);
-        TextView a = Look.weight(Look.text(on, People.name(p), 15.5f, R.color.ink), 600), b = Look.text(on, "", 15, R.color.mid);
+        TextView a = Look.weight(Look.text(on, Stay.title(p), 15.5f, R.color.ink), 600), b = Look.text(on, "", 15, R.color.mid);
         words = b;
+        title = a;
         for (TextView t : new TextView[] {a, b}) {
             t.setSingleLine();
             t.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -55,7 +57,7 @@ final class Banner extends FrameLayout {
         setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
         setOnClickListener(v -> {
             close();
-            JSONObject now = Person.find(on.state(), n);
+            JSONObject now = p.has("invite") ? p : Person.find(on.state(), n);
             if (now != null) People.open(on, now);
         });
         on.over().addView(this, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP));
@@ -69,8 +71,10 @@ final class Banner extends FrameLayout {
     /** One more from the same person changes the words and stays a little longer. False if this is about somebody else. */
     boolean say(JSONObject p) {
         if (closed || p.optInt("n") != n) return false;
-        words.setText(p.optString("last").replace('\n', ' '));
-        setContentDescription(People.name(p) + ": " + p.optString("last"));
+        String last = p.has("invite") ? p.optString("from") + " invites you to this group" : p.optString("last");
+        words.setText(last.replace('\n', ' '));
+        title.setText(Stay.title(p));
+        setContentDescription(Stay.title(p) + ": " + last);
         removeCallbacks(late);
         postDelayed(late, 4200);
         return true;

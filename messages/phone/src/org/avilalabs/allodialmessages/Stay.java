@@ -249,8 +249,9 @@ public final class Stay extends Service {
     }
 
     private void watch() {
-        Map<Integer, Integer> unread = new HashMap<>();
+        Map<Integer, Integer> unread = new HashMap<>(), mentions = new HashMap<>();
         Set<Integer> coming = new HashSet<>();
+        Set<String> asked = new HashSet<>();
         long version = Long.MAX_VALUE;
         try {
             Core.open(this);
@@ -273,7 +274,7 @@ public final class Stay extends Service {
                 }
                 if (s.optLong("version") == version) continue;
                 version = s.optLong("version");
-                tell(s, unread, coming);
+                tell(s, unread, mentions, coming, asked);
             } catch (Core.Problem e) {
                 SystemClock.sleep(2000);
             }
@@ -281,10 +282,11 @@ public final class Stay extends Service {
     }
 
     /** `coming` are those of whom the phone only knows that they sent something, which it reads when it looks the next time. */
-    private void tell(JSONObject s, Map<Integer, Integer> unread, Set<Integer> coming) {
+    private void tell(JSONObject s, Map<Integer, Integer> unread, Map<Integer, Integer> mentions, Set<Integer> coming, Set<String> asked) {
         JSONArray all = s.optJSONArray("contacts");
         boolean first = unread.isEmpty();
         unread.put(0, 0);
+        invitations(s, asked, first);
         NotificationManager m = getSystemService(NotificationManager.class);
         for (int i = 0; all != null && i < all.length(); i++) {
             JSONObject p = all.optJSONObject(i);
@@ -293,7 +295,7 @@ public final class Stay extends Service {
             if (comes) coming.add(n);
             else coming.remove(n);
             int now = there + (comes ? 1 : 0);
-            Integer was = unread.put(n, now);
+            Integer was = unread.put(n, now), named = mentions.put(n, p.optInt("mentions"));
             if (now == 0) {
                 if (was == null || was > 0) m.cancel(NEWS, n);
                 continue;
@@ -301,10 +303,47 @@ public final class Stay extends Service {
             // After a start, what nobody has looked at yet is told once more, without a sound.
             boolean more = was != null ? now > was : !first;
             // One that was told of already and is here now is shown without a sound.
-            if (front || p.optBoolean("muted") || p.optBoolean("mine") && !comes || !more && !first && !came) continue;
+            if (front || silent(p, named) || p.optBoolean("mine") && !comes || !more && !first && !came) continue;
             // A missed call that rang here has a notification of its own.
             if (!comes && p.optString("missed").equals("rang") && now == (was == null ? 0 : was) + 1) continue;
             m.notify(NEWS, n, says(p, now, !more));
+        }
+    }
+
+    /** Whether what came in this chat is not to be told of. A muted group still does when somebody names us. */
+    static boolean silent(JSONObject p, Integer named) {
+        if (!p.optBoolean("group")) return p.optBoolean("muted");
+        int level = p.optInt("notify");
+        return level == 2 || (level == 1 || p.optBoolean("muted")) && p.optInt("mentions") <= (named == null ? 0 : named);
+    }
+
+    /** Who it is from, and for a group also in which one. */
+    static String title(JSONObject p) {
+        String writer = p.optString("writer");
+        return p.optBoolean("group") && !writer.isEmpty() ? writer + " in " + People.name(p) : People.name(p);
+    }
+
+    /** An invitation stands by itself and counts in no chat, so it is told of here. */
+    private void invitations(JSONObject s, Set<String> asked, boolean first) {
+        NotificationManager m = getSystemService(NotificationManager.class);
+        JSONArray all = s.optJSONArray("invitations");
+        Set<String> now = new HashSet<>();
+        for (int i = 0; all != null && i < all.length(); i++) {
+            JSONObject x = all.optJSONObject(i);
+            String id = x.optString("id");
+            now.add(id);
+            if (!asked.add(id) || front) continue;
+            int says = kept(this).getBoolean("lock", false) ? THAT : kept(this).getInt("says", WHO);
+            String words = x.optString("from") + " invites you to a group";
+            Notification bare = build("Messages", "New message", x, first).build();
+            m.notify("invite:" + id, 0, says == THAT ? bare : build(x.optString("title"), words, x, first).setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setPublicVersion(bare).build());
+        }
+        for (java.util.Iterator<String> i = asked.iterator(); i.hasNext();) {
+            String id = i.next();
+            if (now.contains(id)) continue;
+            m.cancel("invite:" + id, 0);
+            i.remove();
         }
     }
 
@@ -319,7 +358,7 @@ public final class Stay extends Service {
         much = much.isEmpty() || rang.isEmpty() ? much + rang : much + ", " + rang.toLowerCase(java.util.Locale.ROOT);
         Notification bare = build("Messages", much, p, quiet).build();
         if (says == THAT) return bare;
-        return build(People.name(p), says == ALL && !comes ? p.optString("last") : much, p, quiet).setVisibility(Notification.VISIBILITY_PRIVATE)
+        return build(title(p), says == ALL && !comes ? p.optString("last") : much, p, quiet).setVisibility(Notification.VISIBILITY_PRIVATE)
             .setPublicVersion(bare).build();
     }
 
