@@ -70,6 +70,7 @@ public final class MainActivity extends Activity {
     private Object backs;
     private android.content.SharedPreferences kept;
     private Guard guard;
+    private CallStrip strip;
     /** When the app was left, in milliseconds since the phone began. 0 if it is only starting. */
     private long left;
 
@@ -87,7 +88,7 @@ public final class MainActivity extends Activity {
         root.setBackgroundColor(getColor(R.color.main));
         root.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         root.setOnApplyWindowInsetsListener((v, in) -> {
-            bars = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            bars = strip.under(in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()));
             board.bars(bars);
             if (!theirsMove) theirs = in.getInsets(WindowInsets.Type.ime()).bottom;
             moved(true);
@@ -115,6 +116,8 @@ public final class MainActivity extends Activity {
         });
         root.addView(shade);
         root.addView(over);
+        strip = new CallStrip(this);
+        root.addView(strip);
         board = new Board(this);
         root.addView(board.box, board.place());
         setContentView(root);
@@ -164,6 +167,7 @@ public final class MainActivity extends Activity {
             case "settings" -> new Settings(this);
             case "keyboard" -> new Keyboard(this);
             case "storage" -> new Storage(this, n);
+            case "calls" -> new Recent(this);
             default -> null;
         };
     }
@@ -235,6 +239,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         super.onDestroy();
+        Calls.leave(strip);
         board.end();
     }
 
@@ -259,10 +264,13 @@ public final class MainActivity extends Activity {
         }
         int n = i.getIntExtra("n", 0);
         i.removeExtra("n");
-        if (n == 0 || Person.find(state, n) == null || front() instanceof Talk t && t.n == n) return;
-        while (!layers.isEmpty()) layers.peek().back();
-        only(new People(this));
-        push(new Talk(this, n));
+        if (n == 0 || Person.find(state, n) == null) return;
+        if (!(front() instanceof Talk t && t.n == n)) {
+            while (!layers.isEmpty()) layers.peek().back();
+            only(new People(this));
+            push(new Talk(this, n));
+        }
+        if (Calls.speaks(n) && front() instanceof Talk t) main.postDelayed(() -> { if (front() == t) t.speak(); }, 400);
     }
 
     @Override protected void onResume() {
@@ -270,6 +278,7 @@ public final class MainActivity extends Activity {
         Stay.front = true;
         board.resume();
         Stay.begin(this);
+        Ask.back(this);
         if (left > 0) act(() -> {
             Talk.hands(this);
             return 0;
@@ -312,6 +321,8 @@ public final class MainActivity extends Activity {
         state = s;
         if (s.optBoolean("ready") && pages.peek() instanceof Start) {
             keep("ready", true);
+            // From now on somebody can call, also if the app is put away now and not opened again.
+            Stay.begin(this);
             only(new People(this));
         }
         else for (Page p : pages) p.update(s);

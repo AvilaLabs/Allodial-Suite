@@ -3,16 +3,16 @@
 //! A request goes over it as it is, without HTTP, and the answer is a byte that says how it went and what `server::reply` gives.
 //! There are no pages here.
 
-use crate::calls::{Calls, Guest, Packets, STREAM};
+use crate::calls::{is_for_calls, Calls, Guest, Packets, STREAM};
 use crate::server::reply;
 use crate::{from_within, is_piece, refused, Ask, Carry, Far, LARGEST, PUT_COMMON};
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use suite_core::crypto::sha256;
 use suite_core::host::Host;
 use suite_core::tunnel::{answer, knock, Door, Ends, Way, HEAD, HELLO};
@@ -20,7 +20,8 @@ use suite_core::{Fail, Result};
 
 /// More than any answer can be, so a host can't fill the memory of a program.
 const LONGEST: usize = 8 << 20;
-/// Connections of those who have the pass, and of those who haven't shown it yet, in all and from one address.
+/// Connections of those who have the pass, and of those who haven't shown it yet, in all and from one address. The first number holds twice,
+/// for files and messages and for calls, so neither can take the room of the other.
 const AT_ONCE: usize = 512;
 const KNOCKING: usize = 512;
 const FROM_ONE: usize = 8;
@@ -84,7 +85,8 @@ pub fn listen_at(address: &str) -> std::result::Result<IpAddr, String> {
 
 #[derive(Default)]
 struct Guests {
-    inside: usize,
+    /// For everything else, and for calls.
+    inside: [usize; 2],
     knocking: usize,
     from: HashMap<IpAddr, usize>,
     /// By the id of a place.
@@ -118,7 +120,8 @@ impl Guests {
 struct Place {
     guests: Arc<Mutex<Guests>>,
     from: IpAddr,
-    inside: bool,
+    /// Which of the two it counts for, once it is inside.
+    inside: Option<usize>,
     /// The place it is about, once it has asked for something in one.
     about: Option<[u8; 32]>,
 }
@@ -132,7 +135,7 @@ impl Place {
         }
         g.knocking += 1;
         *g.from.entry(from).or_default() += 1;
-        Some(Place { guests: guests.clone(), from, inside: false, about: None })
+        Some(Place { guests: guests.clone(), from, inside: None, about: None })
     }
 
     fn leave_the_door(g: &mut Guests, from: &IpAddr) {
@@ -163,14 +166,21 @@ impl Place {
         true
     }
 
-    fn enter(&mut self) -> bool {
+    /// Lets it in, or counts it for the other of the two from now on. It stays where it is if there is no room.
+    fn enter(&mut self, calls: bool) -> bool {
+        let to = usize::from(calls);
+        if self.inside == Some(to) {
+            return true;
+        }
         let mut g = self.guests.lock().unwrap_or_else(|e| e.into_inner());
-        if g.inside >= AT_ONCE {
+        if g.inside[to] >= AT_ONCE {
             return false;
         }
-        g.inside += 1;
-        Place::leave_the_door(&mut g, &self.from);
-        self.inside = true;
+        g.inside[to] += 1;
+        match self.inside.replace(to) {
+            Some(was) => g.inside[was] -= 1,
+            None => Place::leave_the_door(&mut g, &self.from),
+        }
         true
     }
 }
@@ -182,10 +192,9 @@ impl Drop for Place {
             *n -= 1;
             g.places.retain(|_, n| *n > 0);
         }
-        if self.inside {
-            g.inside -= 1;
-        } else {
-            Place::leave_the_door(&mut g, &self.from);
+        match self.inside {
+            Some(which) => g.inside[which] -= 1,
+            None => Place::leave_the_door(&mut g, &self.from),
         }
     }
 }
@@ -206,7 +215,7 @@ pub fn serve_all(listener: TcpListener, host: Arc<dyn Host>, calls: Option<Arc<C
         let Some(place) = s.peer_addr().ok().and_then(|a| Place::new(&guests, a.ip())) else { continue };
         let (host, calls, door) = (host.clone(), calls.clone(), door.clone());
         std::thread::spawn(move || {
-            let _ = talk(s, &*host, calls.as_deref(), &door, place);
+            let _ = talk(s, &*host, calls.as_ref(), &door, place);
         });
     }
 }
@@ -214,7 +223,7 @@ pub fn serve_all(listener: TcpListener, host: Arc<dyn Host>, calls: Option<Arc<C
 fn talk(
     mut s: TcpStream,
     host: &dyn Host,
-    calls: Option<&Calls>,
+    calls: Option<&Arc<Calls>>,
     door: &Door,
     mut place: Place,
 ) -> std::io::Result<()> {
@@ -243,12 +252,15 @@ fn talk(
     // The first words can be repeated by somebody who recorded them. Whoever can write a message after the answer is a
     // real one.
     let mut first = read(&mut s, &mut ends, LARGEST)?;
-    if !place.enter() {
-        return Ok(());
-    }
     s.set_read_timeout(Some(QUIET))?;
-    let mut guest = Guest::default();
+    let mut guest = Guest::on(&s);
     while let Some(body) = first.take() {
+        // Calling takes a moment and can go over any connection. Waiting for a call and carrying one takes long.
+        let about = calls.and_then(|_| is_for_calls(&body)).unwrap_or(place.inside == Some(1));
+        if !place.enter(about) {
+            s.write_all(&ends.write(&[&[4], &b"has too many connections"[..]].concat()))?;
+            break;
+        }
         if let (Some(c), [STREAM]) = (calls, &body[..]) {
             s.write_all(&ends.write(&[0]))?;
             return c.stream(s, ends);
@@ -290,8 +302,7 @@ fn read(s: &mut TcpStream, ends: &mut Ends, most: usize) -> std::io::Result<Opti
     }
     s.read_exact(&mut head[1..])?;
     let coming = ends.head(&head, most).ok_or_else(bad)?;
-    let mut sealed = Vec::new();
-    s.take(coming.sealed as u64).read_to_end(&mut sealed)?;
+    let sealed = read_slowly(s, coming.sealed)?;
     ends.body(&coming, &sealed).map(Some).ok_or_else(bad)
 }
 
@@ -309,6 +320,56 @@ pub(crate) fn read_shared(s: &mut TcpStream, ends: &Mutex<Ends>, most: usize) ->
     s.take(coming.sealed as u64).read_to_end(&mut sealed)?;
     let b = keys().body(&coming, &sealed);
     b.map(Some).ok_or_else(bad)
+}
+
+/// How many bytes a second large messages of this program may take, or 0 for as many as there is room for.
+static PACE: AtomicU64 = AtomicU64::new(0);
+/// Everything a conversation needs is smaller than this and isn't slowed down.
+const SMALL: usize = 16 << 10;
+const STEP: usize = 8 << 10;
+
+/// Slows down files while something else needs the network more, like a call. `None` ends it.
+pub fn pace(bytes: Option<u64>) {
+    PACE.store(bytes.unwrap_or(0), Ordering::Relaxed);
+}
+
+pub fn is_paced() -> bool {
+    PACE.load(Ordering::Relaxed) > 0
+}
+
+/// Waits as long as so many bytes should take.
+fn rest(bytes: usize) {
+    let pace = PACE.load(Ordering::Relaxed);
+    if pace > 0 {
+        std::thread::sleep(Duration::from_secs_f64(bytes as f64 / pace as f64).min(Duration::from_secs(2)));
+    }
+}
+
+fn write_slowly(s: &mut TcpStream, b: &[u8]) -> std::io::Result<()> {
+    if b.len() <= SMALL {
+        return s.write_all(b);
+    }
+    for part in b.chunks(STEP) {
+        s.write_all(part)?;
+        rest(part.len());
+    }
+    Ok(())
+}
+
+/// If this reads slowly, the other side can only send slowly.
+fn read_slowly(s: &mut TcpStream, sealed: usize) -> std::io::Result<Vec<u8>> {
+    let mut all = Vec::new();
+    while all.len() < sealed {
+        let some = if sealed <= SMALL { sealed } else { STEP.min(sealed - all.len()) };
+        let got = s.take(some as u64).read_to_end(&mut all)?;
+        if got < some {
+            break;
+        }
+        if sealed > SMALL {
+            rest(got);
+        }
+    }
+    Ok(all)
 }
 
 // ---- the program's end --------------------------------------------------------------------------------
@@ -337,12 +398,18 @@ pub fn dial(address: &str) -> std::io::Result<TcpStream> {
 pub struct Line {
     way: Way,
     dial: Dial,
-    open: Mutex<Option<(TcpStream, Ends)>>,
+    /// The connection, and when it was last used.
+    open: Mutex<Option<(TcpStream, Ends, SystemTime)>>,
     /// How long an answer can take.
     patience: Duration,
     /// The same connection once more, to end it while somebody waits for an answer.
     end: Mutex<Option<TcpStream>>,
+    fresh: Duration,
 }
+
+/// A connection that was quiet for longer than this isn't used again. A network in between may have forgotten it without a word, and then the
+/// question would wait in vain.
+const FRESH: Duration = Duration::from_secs(45);
 
 /// The same for the place of a key. Large pieces have connections of their own, so nothing else waits for them.
 pub fn places_at(way: Way) -> Far<Arc<dyn Carry>> {
@@ -505,7 +572,19 @@ pub fn trouble(e: std::io::Error) -> Fail {
 
 impl Line {
     pub fn new(way: Way, patience: Duration) -> Line {
-        Line { way, dial: Arc::new(dial), open: Mutex::new(None), patience, end: Mutex::new(None) }
+        Line::quick(way, patience, FRESH)
+    }
+
+    /// The same with another time for being quiet, to try it.
+    pub fn quick(way: Way, patience: Duration, fresh: Duration) -> Line {
+        Line { way, dial: Arc::new(dial), open: Mutex::new(None), patience, end: Mutex::new(None), fresh }
+    }
+
+    /// The connection there is, unless it is too old. This goes by the time of day, since the other clock stands still while a phone sleeps. If
+    /// somebody has changed the time, there is only one connection more.
+    fn fresh(&self, open: &mut Option<(TcpStream, Ends, SystemTime)>) -> Option<(TcpStream, Ends)> {
+        let (s, ends, then) = open.take()?;
+        then.elapsed().is_ok_and(|t| t < self.fresh).then_some((s, ends))
     }
 
     /// Ends the connection, since the network under it is gone. The next question makes a new one.
@@ -551,30 +630,50 @@ impl Line {
         Ok((Packets::new(c.0, c.1, all).map_err(trouble)?, send))
     }
 
+    /// A question whose answer can take long. If the connection breaks, it isn't asked again, so whoever asks learns of it. `asked` is done as
+    /// soon as the question has gone out.
+    pub fn ask(&self, body: &[u8], patience: Duration, asked: impl FnOnce()) -> Result<Vec<u8>> {
+        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
+        let mut c = match self.fresh(&mut open) {
+            Some(c) => c,
+            None => self.connect().map_err(trouble)?,
+        };
+        c.0.set_read_timeout(Some(patience)).map_err(trouble)?;
+        c.0.write_all(&c.1.write(body)).map_err(trouble)?;
+        asked();
+        let a = read(&mut c.0, &mut c.1, LONGEST).and_then(|a| a.ok_or_else(|| ErrorKind::UnexpectedEof.into()));
+        let a = a.map_err(trouble)?;
+        *open = Some((c.0, c.1, SystemTime::now()));
+        judge(a)
+    }
+
     fn once((s, ends): &mut (TcpStream, Ends), body: &[u8]) -> std::io::Result<Vec<u8>> {
-        s.write_all(&ends.write(body))?;
+        write_slowly(s, &ends.write(body))?;
         read(s, ends, LONGEST)?.ok_or_else(|| ErrorKind::UnexpectedEof.into())
+    }
+}
+
+fn judge(a: Vec<u8>) -> Result<Vec<u8>> {
+    match a.split_first() {
+        Some((0, rest)) => Ok(rest.to_vec()),
+        Some((how, rest)) => Err(refused((*how).into(), rest)),
+        None => Err(Fail::Host("gave an answer that makes no sense".into())),
     }
 }
 
 impl Carry for Line {
     fn carry(&self, body: &[u8]) -> Result<Vec<u8>> {
-        let judge = |a: Vec<u8>| match a.split_first() {
-            Some((0, rest)) => Ok(rest.to_vec()),
-            Some((how, rest)) => Err(refused((*how).into(), rest)),
-            None => Err(Fail::Host("gave an answer that makes no sense".into())),
-        };
         let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
         // The host may have closed a connection that was quiet for long. Everything can be asked twice.
-        if let Some(mut c) = open.take() {
+        if let Some(mut c) = self.fresh(&mut open) {
             if let Ok(a) = Self::once(&mut c, body) {
-                *open = Some(c);
+                *open = Some((c.0, c.1, SystemTime::now()));
                 return judge(a);
             }
         }
         let mut c = self.connect().map_err(trouble)?;
         let a = Self::once(&mut c, body).map_err(trouble)?;
-        *open = Some(c);
+        *open = Some((c.0, c.1, SystemTime::now()));
         judge(a)
     }
 }
@@ -582,6 +681,37 @@ impl Carry for Line {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_and_calls_leave_each_other_room() {
+        let guests = Arc::new(Mutex::new(Guests::default()));
+        let come = |n: usize, calls: bool| {
+            let mut p = Place::new(&guests, IpAddr::from([10, 0, (n >> 8) as u8, n as u8])).unwrap();
+            p.enter(calls).then_some(p)
+        };
+        let count = || guests.lock().unwrap().inside;
+        let mut files: Vec<_> = (0..AT_ONCE).map(|n| come(n, false).unwrap()).collect();
+        assert!(come(1, false).is_none());
+        // Every connection for files is taken, and all phones can still wait for calls.
+        let mut calls: Vec<_> = (0..AT_ONCE).map(|n| come(n, true).unwrap()).collect();
+        assert!(come(1, true).is_none());
+        assert_eq!(count(), [AT_ONCE; 2]);
+        // One that begins to wait for calls makes room for files, if there is room for it there.
+        assert!(!files[0].enter(true) && files[0].enter(false));
+        assert_eq!(count(), [AT_ONCE; 2]);
+        calls.pop();
+        assert!(files[0].enter(true) && files[0].enter(true));
+        assert_eq!(count(), [AT_ONCE - 1, AT_ONCE]);
+        assert!(come(1, false).is_some());
+        // Those for calls don't count for the key either.
+        let ask = |secret| crate::within(&[1; 32], &[secret; 32], &Ask::Now.write());
+        assert!(files[1..=FOR_ONE].iter_mut().all(|p| p.asks(&ask(5))));
+        assert!(!files[FOR_ONE + 1].asks(&ask(5)) && files[FOR_ONE + 1].asks(&ask(6)));
+        assert!(calls.iter_mut().all(|p| p.asks(&[crate::calls::STREAM])));
+        drop((files, calls));
+        let g = guests.lock().unwrap();
+        assert_eq!((g.inside, g.knocking, g.from.len(), g.places.len()), ([0; 2], 0, 0, 0));
+    }
 
     #[test]
     fn a_phone_never_waits_and_who_fills_the_lane_does() {

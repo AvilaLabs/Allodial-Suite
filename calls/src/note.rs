@@ -3,6 +3,17 @@
 use std::net::{IpAddr, SocketAddr};
 use suite_core::wire::{Reader, Writer};
 
+/// Why somebody sends no picture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Blank {
+    #[default]
+    Chosen,
+    /// Their phone has too much to do, and the voice goes first.
+    Busy,
+    /// Their network has no room for it.
+    Narrow,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Codec {
     H264 = 1,
@@ -38,16 +49,27 @@ pub enum Note {
     Picture {
         on: bool,
         turn: u8,
+        /// If none comes although the camera is on.
+        blank: Blank,
     },
     Muted(bool),
     /// Data shall be saved.
     Thrifty(bool),
     /// Where one could be reached directly.
     Places(Vec<SocketAddr>),
+    /// This call waits here, and nobody listens.
+    Held(bool),
+    /// How many lines of the picture somebody here looks at, and 0 for none, and how many pictures in a second are enough. Until something is said,
+    /// it is all of them. An older app doesn't say the second, and doesn't read it.
+    Sees(u16, u8),
+    /// The voice from the other side arrives badly.
+    Weak(bool),
     Unknown,
 }
 
 const PLACES: usize = 8;
+/// As many pictures in a second as there are.
+pub const ALL: u8 = 30;
 
 impl Note {
     pub fn write(&self) -> Vec<u8> {
@@ -66,13 +88,20 @@ impl Note {
                     w.raw(&c.decode.to_be_bytes());
                 }
             }
-            Note::Picture { on, turn } => w.raw(&[7, (*on).into(), *turn]),
+            Note::Picture { on, turn, blank } => w.raw(&[7, (*on).into(), *turn | (*blank as u8) << 2]),
             Note::Muted(on) => w.raw(&[8, (*on).into()]),
             Note::Thrifty(on) => w.raw(&[9, (*on).into()]),
             Note::Places(all) => {
                 w.byte(10);
                 all.iter().take(PLACES).for_each(|a| put_address(&mut w, a));
             }
+            Note::Held(on) => w.raw(&[11, (*on).into()]),
+            Note::Sees(lines, each) => {
+                w.byte(12);
+                w.raw(&lines.to_be_bytes());
+                w.byte(*each);
+            }
+            Note::Weak(on) => w.raw(&[13, (*on).into()]),
             Note::Unknown => w.byte(0),
         }
         w.0
@@ -95,7 +124,11 @@ impl Note {
                 }
                 Some(Note::Can(all))
             }
-            Some(7) => flag(&mut r).zip(r.byte()).map(|(on, turn)| Note::Picture { on, turn: turn % 4 }),
+            Some(7) => flag(&mut r).zip(r.byte()).map(|(on, b)| {
+                let blank =
+                    [Blank::Chosen, Blank::Busy, Blank::Narrow].get(usize::from(b >> 2)).copied().unwrap_or_default();
+                Note::Picture { on, turn: b % 4, blank }
+            }),
             Some(8) => flag(&mut r).map(Note::Muted),
             Some(9) => flag(&mut r).map(Note::Thrifty),
             Some(10) => {
@@ -105,6 +138,9 @@ impl Note {
                 }
                 Some(Note::Places(all))
             }
+            Some(11) => flag(&mut r).map(Note::Held),
+            Some(12) => r.array().map(|b| Note::Sees(u16::from_be_bytes(b), r.byte().unwrap_or(ALL).clamp(1, ALL))),
+            Some(13) => flag(&mut r).map(Note::Weak),
             _ => None,
         };
         note.unwrap_or(Note::Unknown)
@@ -161,13 +197,22 @@ mod tests {
                 Can { codec: Codec::Av1, encode: 1080, decode: 2160 },
                 Can { codec: Codec::H264, encode: 1080, decode: 0 },
             ]),
-            Note::Picture { on: true, turn: 3 },
+            Note::Picture { on: true, turn: 3, blank: Blank::Chosen },
+            Note::Picture { on: false, turn: 2, blank: Blank::Busy },
+            Note::Picture { on: false, turn: 0, blank: Blank::Narrow },
             Note::Muted(true),
             Note::Thrifty(false),
             Note::Places(places),
+            Note::Held(true),
+            Note::Sees(540, 10),
+            Note::Weak(false),
         ] {
             assert_eq!(Note::read(&n.write()), n);
         }
+        // From an older app, and from somebody who sends nonsense.
+        assert_eq!(Note::read(&[12, 2, 28]), Note::Sees(540, 30));
+        assert_eq!(Note::read(&[12, 2, 28, 0]), Note::Sees(540, 1));
+        assert_eq!(Note::read(&[12, 2, 28, 255]), Note::Sees(540, 30));
         assert_eq!(Note::read(&[]), Note::Unknown);
         assert_eq!(Note::read(&[99, 1, 2]), Note::Unknown);
         assert_eq!(Note::read(&[7, 1]), Note::Unknown);

@@ -226,6 +226,11 @@ struct World {
     count: usize,
     games: Games,
     asked: Arc<Mutex<[u8; 32]>>,
+    /// If messages ring. It has dice of its own, so the storms without it stay what they were.
+    bell: Option<Dice>,
+    /// All that has rung, and how many messages were there because of it.
+    rang: Vec<Vec<u8>>,
+    early: usize,
 }
 
 /// Which games they play. A seed only means the same storm again as long as this stays the same.
@@ -301,7 +306,19 @@ impl World {
                 }
             })
             .collect();
-        World { real, trouble, people, sent: vec![], arrived: HashMap::new(), count: 0, games: ALL, asked }
+        World {
+            real,
+            trouble,
+            people,
+            sent: vec![],
+            arrived: HashMap::new(),
+            count: 0,
+            games: ALL,
+            asked,
+            bell: None,
+            rang: vec![],
+            early: 0,
+        }
     }
 
     fn now(&self) -> u64 {
@@ -355,6 +372,67 @@ impl World {
             self.pass(1);
             for i in 0..self.people.len() {
                 self.turn(i);
+            }
+            if let Some(mut d) = self.bell.take() {
+                self.knocks(&mut d);
+                self.bell = Some(d);
+            }
+        }
+    }
+
+    /// The program writes down that it rings, or stops there. The host loses some, repeats others later, also in the lane, and hands them to
+    /// everybody whose phone is on.
+    fn knocks(&mut self, d: &mut Dice) {
+        let (now, t) = (self.now(), *self.trouble.lock().unwrap());
+        for i in 0..self.people.len() {
+            if self.people[i].off_until > now {
+                continue;
+            }
+            if d.chance(1) && d.chance(30) {
+                let quiet = d.chance(40);
+                self.with(i, |p, now, r| p.set_quiet(quiet, now, r));
+            }
+            while let Some((n, block)) = self.with(i, |p, now, r| p.knock(now, r)) {
+                self.people[i].host.hears(format_args!("ring"), &block);
+                if d.chance(t.crash) {
+                    *self.people[i].phone.lock().unwrap() = open(&self.people[i].notes);
+                    self.with(i, |p, now, _| p.wake_knocks(now));
+                    break;
+                }
+                let (there, known) = (!d.chance(t.fail), !d.chance(t.fail));
+                self.with(i, |p, now, _| p.knocked(n, there && known, now));
+                if there {
+                    self.rang.push(block);
+                }
+                if !there || d.chance(t.lose) {
+                    continue;
+                }
+                let again = (d.chance(t.swap)).then(|| self.rang[d.below(self.rang.len())].clone());
+                for b in again.into_iter().chain(self.rang.last().cloned()) {
+                    if d.chance(t.swap) {
+                        // Into the lane, where it doesn't belong.
+                        let lane =
+                            self.real.lanes.lock().unwrap().iter().max_by_key(|l| l.1.blocks.len()).map(|l| *l.0);
+                        if let Some(l) = lane {
+                            let mut lanes = self.real.lanes.lock().unwrap();
+                            let blocks = &mut lanes.get_mut(&l).unwrap().blocks;
+                            if let Some(x) = blocks.values_mut().next_back() {
+                                *x = b.clone();
+                            }
+                        }
+                    }
+                    for k in 0..self.people.len() {
+                        if self.people[k].off_until <= now && !d.chance(t.hide) {
+                            let has = |w: &World| {
+                                let p = w.people[k].phone.lock().unwrap();
+                                p.contacts.iter().map(|c| c.log.len()).sum::<usize>()
+                            };
+                            let before = has(self);
+                            self.with(k, |p, now, r| p.bell(&b, now, r));
+                            self.early += has(self) - before;
+                        }
+                    }
+                }
             }
         }
     }
@@ -708,12 +786,12 @@ const ALL: Games = Games { kinds: 21, toss: false };
 
 /// Gives how many games couldn't be finished.
 fn storm(seed: u64, breaks: bool, games: Games) -> usize {
-    storm_with(seed, breaks, games, None).0
+    storm_with(seed, breaks, games, None, false).0
 }
 
 /// And everything that the host was asked. `alone` says whether they write to themselves meanwhile.
-fn storm_with(seed: u64, breaks: bool, games: Games, alone: Option<bool>) -> (usize, [u8; 32]) {
-    let mut w = World { games, ..World::new(seed, 4) };
+fn storm_with(seed: u64, breaks: bool, games: Games, alone: Option<bool>, rings: bool) -> (usize, [u8; 32]) {
+    let mut w = World { games, bell: rings.then_some(Dice(seed ^ 0xbe11)), ..World::new(seed, 4) };
     let mut d = Dice(seed ^ 0xabcdef);
     let mut own = Dice(seed ^ 0x5e1f);
     let mut beside = |w: &mut World| {
@@ -788,6 +866,10 @@ fn storm_with(seed: u64, breaks: bool, games: Games, alone: Option<bool>) -> (us
         let there = |p: &Person| p.phone.lock().unwrap().contact(SELF).is_some_and(|c| !c.log.is_empty());
         assert!(w.people.iter().any(there), "{seed}: nobody has written to themselves");
     }
+    if rings {
+        println!("{seed}: {} rings brought {} messages", w.rang.len(), w.early);
+        assert!(w.early > 0);
+    }
     let asked = *w.asked.lock().unwrap();
     (apart, asked)
 }
@@ -796,8 +878,9 @@ fn storm_with(seed: u64, breaks: bool, games: Games, alone: Option<bool>) -> (us
 /// not to when. The storm goes the same way too.
 #[test]
 fn nobody_can_see_notes_to_oneself() {
-    for (seed, breaks) in [(1, false), (2, false), (103, true), (107, true)] {
-        assert_eq!(storm_with(seed, breaks, ALL, Some(false)), storm_with(seed, breaks, ALL, Some(true)), "{seed}");
+    for (seed, breaks, rings) in [(1, false, false), (2, false, true), (103, true, false), (107, true, true)] {
+        let [no, yes] = [false, true].map(|alone| storm_with(seed, breaks, ALL, Some(alone), rings));
+        assert_eq!(no, yes, "{seed}");
     }
 }
 
@@ -805,6 +888,14 @@ fn nobody_can_see_notes_to_oneself() {
 fn weather() {
     let apart: usize = (0..12).map(|s| storm(s, false, ALL)).sum();
     assert_eq!(apart, 0, "nobody has lost anything");
+}
+
+/// The same while messages ring at once, and some ask that they don't.
+#[test]
+fn storms_with_a_bell() {
+    let apart: usize = (0..8).map(|s| storm_with(s, false, ALL, None, true).0).sum();
+    assert_eq!(apart, 0, "nobody has lost anything");
+    (100..110).for_each(|s| _ = storm_with(s, true, ALL, None, true));
 }
 
 #[test]

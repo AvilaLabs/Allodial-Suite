@@ -9,41 +9,73 @@ import android.app.Service;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.view.View;
+import android.widget.TextView;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
  * Keeps the app receiving when nobody looks at it, and says when something came. Nobody else is asked to wake the phone, since they would learn
- * when somebody gets a message. While the phone sleeps it looks every few minutes, or all the time for those who want that.
+ * when somebody gets a message or a call.
+ *
+ * The phone may sleep. A quiet connection to the server stays open, and what comes in on it wakes the phone, so a call rings right away. The server
+ * also sends a few bytes now and then, before the networks in between forget the connection, and the app uses that moment to read the messages. If
+ * those bytes don't come, an alarm wakes the app and it connects again.
  */
 public final class Stay extends Service {
     /** What `stay` in the settings can be. */
-    static final int OFF = 0, NOW_AND_THEN = 1, ALWAYS = 2;
+    static final int OFF = 0, NORMAL = 1, ALWAYS = 2;
     /** What `says` can be: that something came, from whom, and what it is. */
     static final int THAT = 0, WHO = 1, ALL = 2;
     private static final int HERE = 1;
-    private static final long REST = 10 * 60_000;
+    /** Messages are read this often at most while the phone sleeps, and an app that Android hasn't exempted wakes by itself this often. */
+    private static final long READS = 9 * 60_000, REST = 10 * 60_000, MINUTE = 60_000;
     private static final String NEWS = "news", QUIET = "stay";
 
     /** The app is in front, and tells by itself what is new. */
     static volatile boolean front;
-    private volatile Thread watch;
+    private static Stay runs;
+    private volatile Thread watch, bell;
+    /** For those who want everything right away, and for the moments in which there is something to do. */
     private PowerManager.WakeLock always, moment;
+    private volatile boolean asleep;
+    private volatile long read;
+    private final ExecutorService work = Executors.newSingleThreadExecutor(), quick = Executors.newSingleThreadExecutor();
+    private final BroadcastReceiver screen = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            boolean off = !getSystemService(PowerManager.class).isInteractive();
+            awake(off ? 45_000 : 5_000);
+            quick.execute(() -> {
+                sleeps(off);
+                if (!off) quietly("call-check");
+            });
+            // What was just written still goes out before the phone sleeps.
+            if (off && Stay.mode(c) != ALWAYS) readSoon();
+        }
+    };
 
     static SharedPreferences kept(Context c) { return c.getSharedPreferences("settings", MODE_PRIVATE); }
 
-    static int mode(Context c) { return kept(c).getInt("stay", OFF); }
+    static int mode(Context c) { return kept(c).getInt("stay", NORMAL); }
 
     static void set(Context c, int mode) {
-        kept(c).edit().putInt("stay", mode).apply();
+        // Then a phone that never slept has said by now what it wants of the server.
+        kept(c).edit().putInt("stay", mode).putBoolean("wished", true).apply();
         c.stopService(new Intent(c, Stay.class));
         begin(c);
     }
@@ -56,6 +88,12 @@ public final class Stay extends Service {
         } catch (IllegalStateException e) {
             // Android doesn't allow it at this moment. It begins when the app is opened the next time.
         }
+    }
+
+    /** The network has changed, so there is something to do. */
+    static void stir() {
+        Stay s = runs;
+        if (s != null) s.awake(15_000);
     }
 
     @Override public IBinder onBind(Intent i) { return null; }
@@ -73,11 +111,22 @@ public final class Stay extends Service {
         always = p.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "messages:always");
         moment = p.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "messages:moment");
         moment.setReferenceCounted(false);
+        IntentFilter f = new IntentFilter(Intent.ACTION_SCREEN_ON);
+        f.addAction(Intent.ACTION_SCREEN_OFF);
+        // The end of the time in which Android has cut the network of an app that isn't exempt.
+        f.addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED);
+        registerReceiver(screen, f);
+        runs = this;
+        if (Made.TO_FAIL) {
+            CallFaults.read(this);
+            if (CallFaults.now("stopped")) quick.execute(() -> quietly("call-stopped", 1));
+        }
     }
 
     @Override public int onStartCommand(Intent i, int flags, int id) {
-        Notification n = new Notification.Builder(this, QUIET).setSmallIcon(R.drawable.i_chat).setContentTitle("Receiving messages")
-            .setContentIntent(open(0)).setOngoing(true).setShowWhen(false).build();
+        // By itself Android folds it together with a missed call, and then the buttons of that are gone.
+        Notification n = new Notification.Builder(this, QUIET).setSmallIcon(R.drawable.i_chat).setContentTitle("Calls and messages can reach you")
+            .setContentIntent(open(0)).setGroup("stay").setOngoing(true).setShowWhen(false).build();
         if (Build.VERSION.SDK_INT >= 34) startForeground(HERE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(HERE, n);
         int mode = mode(this);
@@ -86,23 +135,28 @@ public final class Stay extends Service {
             return START_NOT_STICKY;
         }
         if (mode == ALWAYS && !always.isHeld()) always.acquire();
-        if (mode == NOW_AND_THEN) {
-            // Long enough to read what came in the meantime. It is let go as soon as that is done.
-            moment.acquire(45_000);
-            again();
-        }
+        // This may be the alarm. The next one is set first, so whatever happens now, the app comes back.
+        awake(20_000);
+        Ask.alarm(this, REST, wake());
         if (watch == null) {
-            Thread t = new Thread(this::watch, "stay");
-            watch = t;
-            t.start();
+            watch = new Thread(this::watch, "stay");
+            bell = new Thread(this::bell, "bell");
+            watch.start();
+        } else {
+            // Not on the thread that reads. That can take most of a minute, and until then no call would ring if the connection has died.
+            quick.execute(() -> quietly("call-check"));
+            if (asleep && SystemClock.elapsedRealtime() - read > READS) readSoon();
         }
         return START_STICKY;
     }
 
     @Override public void onDestroy() {
-        Thread t = watch;
-        watch = null;
-        if (t != null) t.interrupt();
+        runs = null;
+        unregisterReceiver(screen);
+        watch = bell = null;
+        quick.execute(() -> quietly("asleep", 0));
+        quick.shutdown();
+        work.shutdown();
         if (always.isHeld()) always.release();
         if (moment.isHeld()) moment.release();
         getSystemService(AlarmManager.class).cancel(wake());
@@ -112,45 +166,133 @@ public final class Stay extends Service {
         return PendingIntent.getForegroundService(this, 1, new Intent(this, Stay.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
-    private void again() {
-        getSystemService(AlarmManager.class).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + REST, wake());
+    /** Keeps the processor on for so long from now, and never for less than was asked before. The main thread comes here, so nothing may hold this
+     * lock for longer than a moment. */
+    private synchronized void awake(long ms) {
+        long to = SystemClock.elapsedRealtime() + ms;
+        if (runs != this || to <= until) return;
+        until = to;
+        moment.acquire(ms);
+    }
+
+    private long until;
+
+    private static void quietly(Object... args) {
+        try {
+            Core.run(args);
+        } catch (Core.Problem e) {
+            // It isn't set up yet, or the server is an old one.
+        }
+    }
+
+    private void sleeps(boolean is) {
+        asleep = is && mode(this) != ALWAYS;
+        quietly("asleep", asleep ? 1 : 0);
+    }
+
+    /** Reads all that came, and sends what waits. This can take most of a minute, so it has a thread of its own, and nothing else may wait for it. */
+    private void read() {
+        waits.set(false);
+        reads = true;
+        awake(45_000);
+        read = SystemClock.elapsedRealtime();
+        quietly("turn");
+        quietly("rested", 40_000);
+        // Enough to tell about it.
+        awake(2_000);
+        reads = false;
+    }
+
+    /** After the one that is reading now, if there is one. More than one needn't wait. */
+    private void readSoon() {
+        if (!waits.compareAndSet(false, true)) return;
+        try {
+            work.execute(this::read);
+        } catch (RejectedExecutionException e) {
+            // It has just been turned off.
+        }
+    }
+
+    private final AtomicBoolean waits = new AtomicBoolean();
+    private volatile boolean reads;
+
+    /** Looks after the connection that rings. Each time the server has said something, the time for the alarm begins again. */
+    private void bell() {
+        // It sets the next alarm, so it does nothing here that takes long.
+        long version = -1, gaps = 0;
+        while (bell == Thread.currentThread()) {
+            JSONObject s;
+            try {
+                s = Core.json("call-bell", Math.max(0, version), 600_000);
+            } catch (Core.Problem e) {
+                // A server without calls. The alarm goes on every few minutes, for the messages.
+                SystemClock.sleep(MINUTE);
+                continue;
+            }
+            if (s.optLong("version") == version) continue;
+            version = s.optLong("version");
+            // The question to the server has gone out by now, and what rang has been read. A call or a message asks for more by itself.
+            awake(1_000);
+            boolean hears = s.optBoolean("hears");
+            // Without a network this waits longer each time, and a new network begins at once by itself.
+            long next = hears ? s.optLong("due") * 1000 : Math.min(15, 1L << Math.min(4, s.optInt("tries"))) * MINUTE;
+            Ask.alarm(this, Ask.exempt(this) ? next : Math.min(next, REST), wake());
+            // After a time without the server, there may be a call that was missed.
+            if (hears && asleep && (s.optLong("gaps") != gaps || SystemClock.elapsedRealtime() - read > READS)) {
+                // One that began without a network pauses longer after each try. The server is there now, so it tries again at once. Without a server
+                // this never comes here, and the pauses stay as long as they are.
+                if (reads) quietly("turn");
+                readSoon();
+            }
+            if (hears) gaps = s.optLong("gaps");
+        }
     }
 
     private void watch() {
         Map<Integer, Integer> unread = new HashMap<>();
-        long version = Long.MAX_VALUE, turns = 0;
+        Set<Integer> coming = new HashSet<>();
+        long version = Long.MAX_VALUE;
         try {
             Core.open(this);
         } catch (Core.Problem e) {
             stopSelf();
             return;
         }
+        // Whoever chose this before messages could ring didn't show the server when they write, and goes on like that.
+        if (mode(this) == ALWAYS && !kept(this).getBoolean("wished", false)) quietly("quiet", 1);
+        kept(this).edit().putBoolean("wished", true).apply();
+        Thread b = bell;
+        if (b != null) b.start();
+        sleeps(!getSystemService(PowerManager.class).isInteractive());
         while (watch == Thread.currentThread()) {
             try {
-                JSONObject s = Core.json("wait", version, 20_000);
+                JSONObject s = Core.json("wait", version, 60_000);
                 if (!s.optBoolean("ready")) {
                     stopSelf();
                     return;
                 }
+                if (s.optLong("version") == version) continue;
                 version = s.optLong("version");
-                // A few turns after waking, and nothing is left to read.
-                if (!moment.isHeld()) turns = s.optLong("turns");
-                else if (s.optBoolean("online") && s.optBoolean("caught") && s.optLong("turns") > turns + 2) moment.release();
-                tell(s, unread);
+                tell(s, unread, coming);
             } catch (Core.Problem e) {
                 SystemClock.sleep(2000);
             }
         }
     }
 
-    private void tell(JSONObject s, Map<Integer, Integer> unread) {
+    /** `coming` are those of whom the phone only knows that they sent something, which it reads when it looks the next time. */
+    private void tell(JSONObject s, Map<Integer, Integer> unread, Set<Integer> coming) {
         JSONArray all = s.optJSONArray("contacts");
         boolean first = unread.isEmpty();
         unread.put(0, 0);
         NotificationManager m = getSystemService(NotificationManager.class);
         for (int i = 0; all != null && i < all.length(); i++) {
             JSONObject p = all.optJSONObject(i);
-            int n = p.optInt("n"), now = p.optInt("unread");
+            int n = p.optInt("n"), there = p.optInt("unread");
+            boolean comes = p.optBoolean("coming"), came = !comes && coming.contains(n);
+            if (comes) coming.add(n);
+            else coming.remove(n);
+            int now = there + (comes ? 1 : 0);
             Integer was = unread.put(n, now);
             if (now == 0) {
                 if (was == null || was > 0) m.cancel(NEWS, n);
@@ -158,19 +300,26 @@ public final class Stay extends Service {
             }
             // After a start, what nobody has looked at yet is told once more, without a sound.
             boolean more = was != null ? now > was : !first;
-            if (front || p.optBoolean("muted") || p.optBoolean("mine") || !more && !first) continue;
+            // One that was told of already and is here now is shown without a sound.
+            if (front || p.optBoolean("muted") || p.optBoolean("mine") && !comes || !more && !first && !came) continue;
             // A missed call that rang here has a notification of its own.
-            if (p.optString("missed").equals("rang") && now == (was == null ? 0 : was) + 1) continue;
+            if (!comes && p.optString("missed").equals("rang") && now == (was == null ? 0 : was) + 1) continue;
             m.notify(NEWS, n, says(p, now, !more));
         }
     }
 
     private Notification says(JSONObject p, int unread, boolean quiet) {
         int says = kept(this).getBoolean("lock", false) ? THAT : kept(this).getInt("says", WHO);
-        String much = unread == 1 ? p.optString("missed").equals("late") ? p.optString("last") : "New message" : unread + " new messages";
+        boolean comes = p.optBoolean("coming");
+        int calls = Math.min(unread, p.optInt("unread_calls")), words = unread - calls;
+        // A single one that came too late says also whether it had a picture.
+        boolean late = !comes && words == 0 && p.optString("missed").equals("late");
+        String much = words == 0 ? "" : words > 1 ? words + " new messages" : "New message",
+            rang = calls == 0 ? "" : calls > 1 ? calls + " missed calls" : late ? p.optString("last") : "Missed call";
+        much = much.isEmpty() || rang.isEmpty() ? much + rang : much + ", " + rang.toLowerCase(java.util.Locale.ROOT);
         Notification bare = build("Messages", much, p, quiet).build();
         if (says == THAT) return bare;
-        return build(People.name(p), says == ALL ? p.optString("last") : much, p, quiet).setVisibility(Notification.VISIBILITY_PRIVATE)
+        return build(People.name(p), says == ALL && !comes ? p.optString("last") : much, p, quiet).setVisibility(Notification.VISIBILITY_PRIVATE)
             .setPublicVersion(bare).build();
     }
 
@@ -195,29 +344,40 @@ public final class Stay extends Service {
 
     // -- what can be chosen
 
-    static String name(int mode) {
+    static String name(MainActivity on) { return name(mode(on), on.state().optBoolean("quiet")); }
+
+    private static String name(int mode, boolean quiet) {
         return switch (mode) {
-            case NOW_AND_THEN -> "Every few minutes";
-            case ALWAYS -> "Right away";
+            case NORMAL -> quiet ? "Now and then" : "Right away";
+            case ALWAYS -> "Now and then, and this phone stays awake";
             default -> "Only while it is open";
         };
     }
 
     static void choose(MainActivity on) {
         Sheet s = new Sheet(on, "Receive messages");
-        Look.add(s.in, Look.text(on, "The app fetches messages by itself, so no company learns when you get one. While you use the phone they come right "
-            + "away. \"Every few minutes\" is about the time when the phone lies there asleep. \"Right away\" keeps it from sleeping, which takes more "
-            + "of the battery.", 15, R.color.mid), 8);
-        int now = mode(on);
-        for (int k : new int[] {ALWAYS, NOW_AND_THEN, OFF}) s.choice(name(k), k == now, () -> {
-            Runnable set = () -> {
-                set(on, k);
-                on.fresh(on.state());
-            };
-            if (k == OFF || Build.VERSION.SDK_INT < 33) set.run();
-            else on.allow(android.Manifest.permission.POST_NOTIFICATIONS, set, "Android doesn't let the app tell you about messages. You can allow it in "
-                + "Android's settings.");
+        Look.add(s.in, Look.text(on, "This is about the time when a phone lies there asleep. A call rings at once with the first three.", 15, R.color.mid), 8);
+        way(on, s, NORMAL, false, "The server sees when you write to somebody, but not to whom or what.");
+        way(on, s, NORMAL, true, "The server doesn't see when you write. Messages wait up to a quarter of an hour while a phone sleeps.");
+        way(on, s, ALWAYS, true, "The server doesn't see when you write. Messages reach this phone at once, and it takes much more of the battery.");
+        way(on, s, OFF, false, "Nothing reaches you while the app is closed, and nobody can call you. The server sees when you write to somebody.");
+    }
+
+    /** `quiet` goes for both directions: this phone rings nobody for a message, and asks the others not to ring it. */
+    private static void way(MainActivity on, Sheet s, int mode, boolean quiet, String what) {
+        boolean is = mode == mode(on) && (mode != NORMAL || quiet == on.state().optBoolean("quiet"));
+        View name = s.choice(name(mode, quiet), is, () -> {
+            on.command("quiet", quiet ? 1 : 0);
+            if (mode != mode(on)) set(on, mode);
+            on.fresh(on.state());
+            if (mode != OFF && Ask.tells(on) != null) Ask.show(on);
         });
+        // It is read out together with the name.
+        name.setContentDescription(name(mode, quiet) + ". " + what);
+        TextView t = Look.text(on, what, 14, R.color.mid);
+        t.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        t.setOnClickListener(v -> name.performClick());
+        Look.add(s.in, t, 0);
     }
 
     static String says(Context c) {

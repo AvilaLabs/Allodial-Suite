@@ -11,6 +11,17 @@ use suite_messages_run::app::App;
 
 static APP: OnceLock<App> = OnceLock::new();
 
+/// The thread that calls this goes before the camera and the pages, like the ones for the microphone and the speaker. The packets of a call
+/// are of no use if they wait behind the pictures.
+fn goes_first() {
+    extern "C" {
+        fn setpriority(which: i32, who: u32, to: i32) -> i32;
+    }
+    const THREAD: i32 = 0;
+    // The number that Android calls THREAD_PRIORITY_URGENT_AUDIO. If it doesn't work, the thread is like any other.
+    unsafe { setpriority(THREAD, 0, -19) };
+}
+
 fn parts(mut b: &[u8]) -> Option<Vec<Vec<u8>>> {
     let mut out = vec![];
     while !b.is_empty() {
@@ -28,6 +39,7 @@ fn answer(args: &[Vec<u8>]) -> Result<Vec<u8>, String> {
         "open" => {
             let key = args.get(2).and_then(|k| k[..].try_into().ok()).ok_or("The key store gave no key.")?;
             if APP.get().is_none() {
+                suite_messages_run::calls::first(goes_first);
                 let app = App::open(Path::new(word(1)), key)?;
                 let _ = APP.set(app);
             }

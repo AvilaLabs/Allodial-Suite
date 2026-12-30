@@ -3,33 +3,40 @@
 //!
 //! A thread waits for the host to ring. Each call has one more that sends when it is time, and one that receives.
 
+use crate::bell::{millis, Bell};
 use crate::json::{object, Json};
+use crate::knock::Knocks;
 use crate::random;
+use crate::rough::Rough;
 use crate::runner::Shared;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::SyncSender;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 use suite_calls::call::{Call, State, Way, Why};
 use suite_calls::ear::RATE;
 use suite_calls::keys::{Once, Ring};
-use suite_calls::note::{Can, Codec};
+use suite_calls::note::{Blank, Can, Codec};
 use suite_calls::MS;
+use suite_core::crypto::{sha256, BLOCK};
 use suite_core::tunnel;
 use suite_host::calls as desk;
-use suite_host::guard::Line;
+use suite_host::guard::{self, Line};
 use suite_messages::bell::{Ended, Rang};
 use suite_messages::turn::Keep;
 use suite_messages::what::Id;
 
 type Out = Result<Vec<u8>, String>;
 
-/// How long the host may take to say that nobody called. A connection that is quiet for longer is cut off by many networks.
-const WAIT: u8 = 100;
 const SETTINGS: &str = "calls";
 /// Always through the server, and saving data.
 const RELAYED: u8 = 1;
 const THRIFTY: u8 = 2;
+/// What is known about networks (`nap`).
+const NAPS: &str = "naps";
+/// How long a call for trying rings, in seconds.
+const TRIES: u64 = 30;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -39,10 +46,21 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 struct Desk {
     way: tunnel::Way,
     shared: Arc<Shared>,
-    bell: Line,
+    bell: Arc<Bell>,
     line: Line,
-    over: Mutex<bool>,
-    stop: Condvar,
+    /// When this device last rang somewhere.
+    rang: Mutex<Option<Instant>>,
+    knocks: Arc<Knocks>,
+}
+
+/// A call from the phone to itself, to see whether it rings. The host rings with this block after some time.
+struct Trial {
+    block: Vec<u8>,
+    /// When it is due, and how much later it came, in milliseconds.
+    due: u64,
+    late: u64,
+    state: &'static str,
+    why: &'static str,
 }
 
 #[derive(Default)]
@@ -64,10 +82,13 @@ struct Live {
     /// Whether they want to see each other from the beginning.
     video: bool,
     caller: bool,
+    muted: bool,
     /// There was nobody at the host to help, and why.
     trouble: String,
     /// It is written down how it ended.
     told: bool,
+    /// The person has seen how it ended.
+    seen: bool,
     socket: Option<Arc<UdpSocket>>,
     /// When the host was first shown a ticket in this network, and the connection that is used if no UDP comes through.
     asked: u64,
@@ -77,12 +98,69 @@ struct Live {
 #[derive(Default)]
 struct Room {
     live: Option<Live>,
+    /// A second call beside it, which rings or waits.
+    side: Option<Live>,
+    trial: Option<Trial>,
     desk: Option<Arc<Desk>>,
     can: Vec<Can>,
     flags: u8,
     /// Goes up when something changes that can be seen.
     version: u64,
     last: String,
+}
+
+impl Live {
+    fn is_over(&self) -> bool {
+        matches!(self.call.state(), State::Over(_))
+    }
+}
+
+impl Room {
+    fn find(&mut self, id: &Id) -> Option<&mut Live> {
+        [&mut self.live, &mut self.side].into_iter().flatten().find(|l| l.id == *id)
+    }
+
+    fn busy(&self) -> bool {
+        [&self.live, &self.side].into_iter().flatten().any(|l| !l.is_over())
+    }
+
+    /// The first call is gone, and the other one takes its place.
+    fn next(&mut self) {
+        self.live = self.side.take().filter(|l| !l.is_over());
+        if let Some(l) = &mut self.live {
+            l.call.hold(false);
+        }
+    }
+
+    /// Files are fetched and sent at a part of what the call has found room for, so that they don't push it aside. If it is going badly, they
+    /// nearly stop.
+    fn pace_files(&self, now: u64) {
+        let talks = self.live.as_ref().filter(|l| l.call.state() == State::Talking);
+        guard::pace(talks.map(|l| {
+            let n = l.call.numbers(now);
+            let room = (n.rate * 0.4 / 8.0) as u64;
+            if n.weak || n.queue > 100 * MS {
+                10_000
+            } else {
+                room.clamp(40_000, 500_000)
+            }
+        }));
+    }
+
+    /// The two change places, and the one that was in front waits.
+    fn swap(&mut self) {
+        let muted = self.live.as_ref().is_some_and(|l| l.call.muted);
+        std::mem::swap(&mut self.live, &mut self.side);
+        if let Some(l) = &mut self.side {
+            l.call.hold(true);
+            // The camera is off until somebody turns it on in the other call.
+            l.call.show_picture(false, 0);
+        }
+        if let Some(l) = &mut self.live {
+            l.call.hold(false);
+            l.call.mute(muted);
+        }
+    }
 }
 
 /// Where packets of a call may come in.
@@ -106,12 +184,24 @@ pub struct Calls {
     sight: Condvar,
     start: Instant,
     at: Mutex<Listen>,
+    rough: Mutex<Rough>,
+    /// The longest time that a packet had to wait for the room since somebody asked, in microseconds.
+    waited: AtomicU64,
 }
 
 impl Default for Calls {
     fn default() -> Calls {
         let (room, work, news, sight) = Default::default();
-        Calls { room, work, news, sight, start: Instant::now(), at: Default::default() }
+        Calls {
+            room,
+            work,
+            news,
+            sight,
+            start: Instant::now(),
+            at: Default::default(),
+            rough: Default::default(),
+            waited: Default::default(),
+        }
     }
 }
 
@@ -184,9 +274,31 @@ fn mapped(s: &UdpSocket, a: SocketAddr) -> SocketAddr {
     }
 }
 
-fn ended(why: Why, talked: bool, caller: bool) -> Ended {
+/// What lets a thread go before others, where a program may do that.
+static FIRST: OnceLock<fn()> = OnceLock::new();
+
+pub fn first(f: fn()) {
+    let _ = FIRST.set(f);
+}
+
+fn go_first() {
+    if let Some(f) = FIRST.get() {
+        f();
+    }
+}
+
+/// The calls that go on now. The conversation has a line for each of them already, without an end.
+static GOING: Mutex<Vec<Id>> = Mutex::new(Vec::new());
+
+pub fn goes_on(id: &Id) -> bool {
+    lock(&GOING).contains(id)
+}
+
+fn ended(why: Why, talked: bool, caller: bool, rang: bool) -> Ended {
     match why {
         _ if talked => Ended::Talked,
+        // Nobody there had a chance to answer.
+        Why::Ended | Why::NoAnswer if caller && !rang => Ended::Failed,
         Why::Ended if caller => Ended::Missed,
         Why::Ended | Why::Declined => Ended::Declined,
         Why::Busy => Ended::Busy,
@@ -206,6 +318,16 @@ impl Calls {
         *lock(&self.at) = at.map_or(Listen::Host, Listen::At);
     }
 
+    /// Makes the line worse on purpose (`rough`): so many of a thousand packets are lost, bits per second, and for how long nothing passes.
+    pub fn make_worse(&self, loss: u64, rate: u64, hold: u64) {
+        let now = self.now();
+        lock(&self.rough).set(now, loss, rate, hold);
+        let _ = self.live(|l, _| {
+            l.call.eye.log.add('h', &[now, loss, rate, hold]);
+            Ok(())
+        });
+    }
+
     // ---- the host ---------------------------------------------------------------------------------------
 
     /// From now on calls can come in. A host without a code is on this computer and has no calls.
@@ -213,53 +335,39 @@ impl Calls {
         self.close();
         let flags = shared.keep.get(SETTINGS).ok().flatten().and_then(|b| b.first().copied()).unwrap_or(0);
         let Some(way) = tunnel::Way::read(host) else { return };
-        let line = |s| Line::new(way.clone(), Duration::from_secs(s));
-        let d = Arc::new(Desk {
-            bell: line(u64::from(WAIT) + 20),
-            line: line(15),
-            way: way.clone(),
-            shared,
-            over: Mutex::new(false),
-            stop: Condvar::new(),
-        });
+        let naps = shared.keep.get(NAPS).ok().flatten().unwrap_or_default();
+        let s = shared.clone();
+        let keep = move |b| drop(s.keep.write(&[(NAPS.into(), Some(b))]));
+        let bell = Arc::new(Bell::new(way.clone(), &naps, Box::new(keep)));
+        let line = Line::new(way.clone(), Duration::from_secs(6));
+        let d = Arc::new(Desk { bell, line, way, shared, rang: Mutex::default(), knocks: Arc::default() });
         let mut r = lock(&self.room);
         (r.desk, r.flags) = (Some(d.clone()), flags);
         drop(r);
+        d.knocks.run(&d.shared, &d.way);
         let calls = Arc::downgrade(self);
         std::thread::spawn(move || {
-            // Only what rings after this, or within the last moments before it.
-            let (mut since, mut pause) = (0, 1);
-            while !*lock(&d.over) {
-                let got = desk::wait(&d.bell, since, WAIT);
+            d.bell.run(&|blocks| {
                 let Some(calls) = calls.upgrade() else { return };
-                match got {
-                    Ok((last, blocks)) => {
-                        (since, pause) = (last, 1);
-                        for b in blocks {
-                            let _ = d.shared.change(|p, now| {
-                                p.bell(&b, now, &mut random);
-                                Ok(())
-                            });
-                        }
-                        calls.look(&d);
+                for b in blocks {
+                    if calls.tried(&b) {
+                        continue;
                     }
-                    Err(_) => {
-                        drop(calls);
-                        let g = lock(&d.over);
-                        drop(d.stop.wait_timeout_while(g, Duration::from_secs(pause), |o| !*o));
-                        pause = (pause * 2).min(30);
-                    }
+                    let _ = d.shared.change(|p, now| {
+                        p.bell(&b, now, &mut random);
+                        Ok(())
+                    });
                 }
-            }
+                calls.look(&d);
+            });
         });
     }
 
     pub fn close(&self) {
         let d = lock(&self.room).desk.take();
         if let Some(d) = d {
-            *lock(&d.over) = true;
-            d.stop.notify_all();
-            d.bell.cut();
+            d.bell.close();
+            d.knocks.close(&d.shared);
         }
     }
 
@@ -283,8 +391,29 @@ impl Calls {
         let ring = Ring::read(&rang.ring);
         let mut r = lock(&self.room);
         let mut answer = false;
+        let gone = |l: &Live| l.call.state() == State::Incoming || l.call.silent(self.now()) > 2000 * MS;
+        if let Some(l) = r.side.take_if(|l| l.n == rang.n && !l.is_over() && gone(l)) {
+            // They call anew, and the call that waited here is left.
+            self.written(d, &l);
+        }
+        let free = r.side.as_ref().is_none_or(|l| l.is_over() && l.told);
+        let talks = r.live.as_ref().is_some_and(|l| l.call.state() == State::Talking && l.n != rang.n);
+        if talks && free {
+            return self.incoming_now(r, d, rang, ring, false, true);
+        }
         if let Some(l) = r.live.as_ref().filter(|l| !matches!(l.call.state(), State::Over(_))) {
             let waits = l.caller && matches!(l.call.state(), State::Calling | State::Rings);
+            // Whoever calls anew has left the last call, also if that hasn't been heard here yet.
+            let left = match l.call.state() {
+                State::Incoming => true,
+                State::Talking => l.call.silent(self.now()) > 2000 * MS,
+                _ => false,
+            };
+            if l.n == rang.n && left {
+                self.written(d, l);
+                r.live = None;
+                return self.incoming_now(r, d, rang, ring, false, false);
+            }
             if l.n != rang.n || !waits {
                 drop(r);
                 let (calls, d) = (self.clone(), d.clone());
@@ -301,9 +430,29 @@ impl Calls {
             r.live = None;
             answer = true;
         }
+        self.incoming_now(r, d, rang, ring, answer, false);
+    }
+
+    /// Writes down a call that the other one has left without a word.
+    fn written(&self, d: &Desk, l: &Live) {
+        let (n, id, how) = (l.n, l.id, if l.call.began().is_some() { Ended::Talked } else { Ended::Missed });
+        let long = l.call.began().map_or(0, |b| (self.now().saturating_sub(b) / (1000 * MS)) as u32);
+        let _ = d.shared.change(|p, _| p.ended(n, &id, how, long));
+    }
+
+    fn incoming_now(
+        self: &Arc<Calls>,
+        mut r: MutexGuard<Room>,
+        d: &Arc<Desk>,
+        rang: Rang,
+        ring: Ring,
+        answer: bool,
+        aside: bool,
+    ) {
+        r.trial = None;
         let name = lock(&d.shared.phone).contact(rang.n).map(|c| c.name.clone()).unwrap_or_default();
         let once = Once::new(&mut random);
-        self.begin(r, d, rang.n, name, ring, once, rang.video, answer);
+        self.begin(r, d, rang.n, name, ring, once, rang.video, answer, aside);
     }
 
     /// Tells somebody else that we are in a call.
@@ -336,12 +485,85 @@ impl Calls {
         let _ = d.shared.change(|p, _| p.ended(n, &ring.call, Ended::Missed, 0));
     }
 
+    // ---- trying whether it rings --------------------------------------------------------------------------
+
+    fn try_out(self: &Arc<Calls>, after: u8) -> Result<(), String> {
+        let mut block = vec![0; BLOCK];
+        random(&mut block);
+        let d = {
+            let mut r = lock(&self.room);
+            if r.busy() {
+                return Err("You are in a call already.".into());
+            }
+            (r.live, r.side) = (None, None);
+            let due = millis() + u64::from(after) * 1000;
+            r.trial = Some(Trial { block: block.clone(), due, late: 0, state: "", why: "" });
+            self.changed(&mut r);
+            r.desk.clone().ok_or("This server can't connect calls.")?
+        };
+        *lock(&d.rang) = Some(Instant::now());
+        desk::ring_later(&d.line, &block, after).map_err(|e| e.to_string())
+    }
+
+    /// Whether this is the block for trying. Then it rings.
+    fn tried(self: &Arc<Calls>, block: &[u8]) -> bool {
+        let mut r = lock(&self.room);
+        let Some(t) = r.trial.as_mut().filter(|t| t.block == block && t.state.is_empty()) else { return false };
+        (t.state, t.late) = ("incoming", millis().saturating_sub(t.due));
+        self.changed(&mut r);
+        let (calls, block) = (self.clone(), block.to_vec());
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(TRIES));
+            let mut r = lock(&calls.room);
+            if let Some(t) = r.trial.as_mut().filter(|t| t.block == block && t.state == "incoming") {
+                (t.state, t.why) = ("over", "missed");
+                calls.changed(&mut r);
+            }
+        });
+        true
+    }
+
+    /// The buttons do the same as in a real call, as far as that makes sense.
+    fn try_ends(&self, what: &str) -> bool {
+        let mut r = lock(&self.room);
+        if r.live.is_some() {
+            return false;
+        }
+        let Some(t) = r.trial.as_mut().filter(|t| !t.state.is_empty()) else { return false };
+        match what {
+            "call-answer" | "call-end" => (t.state, t.why) = ("over", "talked"),
+            "call-seen" => r.trial = None,
+            _ => {}
+        }
+        self.changed(&mut r);
+        true
+    }
+
+    /// Whether nobody looks at this phone now.
+    pub fn asleep(&self, is: bool) {
+        let d = lock(&self.room).desk.clone();
+        d.iter().for_each(|d| d.bell.asleep(is));
+    }
+
     // ---- one call -----------------------------------------------------------------------------------------
 
     fn call(self: &Arc<Calls>, n: u32, video: bool) -> Result<(), String> {
-        let r = lock(&self.room);
-        if r.live.as_ref().is_some_and(|l| !matches!(l.call.state(), State::Over(_))) {
-            return Err("You are in a call already.".into());
+        let mut r = lock(&self.room);
+        let free = r.side.as_ref().is_none_or(|l| l.is_over() && l.told);
+        let mut second = false;
+        if let Some(l) = r.live.as_mut().filter(|l| !l.is_over()) {
+            second = l.n != n && l.call.state() == State::Talking && free;
+            if !second && (l.n != n || l.call.state() != State::Incoming) {
+                return Err("You are in a call already.".into());
+            }
+            if !second {
+                // They are calling at this moment, perhaps without a sound here yet. So both want the same.
+                l.call.answer(self.now());
+                self.changed(&mut r);
+                drop(r);
+                self.work.notify_all();
+                return Ok(());
+            }
         }
         let d = r.desk.clone().ok_or("This server can't connect calls.")?;
         let once = Once::new(&mut random);
@@ -349,10 +571,33 @@ impl Calls {
         // It is written down before anything is sent, like all that uses the keys of the conversation.
         let (_, block) = d.shared.change(|p, now| p.ring(n, &ring.write(), video, now, &mut random))?;
         let name = lock(&d.shared.phone).contact(n).map(|c| c.name.clone()).unwrap_or_default();
-        self.begin(r, &d, n, name, ring.clone(), once, video, false);
+        if second {
+            // The one in front waits while this one is called.
+            r.side = None;
+            r.swap();
+        }
+        self.begin(r, &d, n, name, ring.clone(), once, video, false, false);
         let (calls, id) = (self.clone(), ring.call);
         std::thread::spawn(move || {
-            if let Err(e) = desk::ring(&d.line, &block) {
+            // After the question for a room the host counts this as a call, and the rings for messages don't matter to it.
+            let until = Instant::now() + Duration::from_secs(3);
+            let waits = |l: &mut Live, _| l.socket.is_none() && !matches!(l.call.state(), State::Over(_));
+            while Instant::now() < until && calls.with(&id, waits) == Some(true) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            // The host lets nobody ring twice in a row. Whoever has just hung up and calls again only waits a little longer.
+            let mut last = lock(&d.rang);
+            if let Some(rest) = last.and_then(|t| (desk::EACH + Duration::from_millis(200)).checked_sub(t.elapsed())) {
+                std::thread::sleep(rest);
+            }
+            // They may have changed their mind by then.
+            if calls.with(&id, |l, _| matches!(l.call.state(), State::Over(_))).unwrap_or(true) {
+                return;
+            }
+            *last = Some(Instant::now());
+            let rang = desk::ring(&d.line, &block);
+            drop(last);
+            if let Err(e) = rang {
                 calls.failed(&id, &e.to_string());
             }
         });
@@ -370,9 +615,11 @@ impl Calls {
         once: Once,
         video: bool,
         answer: bool,
+        aside: bool,
     ) {
         // Somebody who wasn't checked doesn't learn where this device is.
         let checked = lock(&d.shared.phone).contact(n).is_some_and(|c| c.met || c.compared);
+        let muted = lock(&d.shared.phone).aside(n).muted;
         let caller = once.point == ring.point;
         let now = self.now();
         let mut call = Call::new(
@@ -388,19 +635,22 @@ impl Calls {
         }
         let id = ring.call;
         let trouble = String::new();
-        r.live = Some(Live {
+        let one = Some(Live {
             call,
             n,
             id,
             name,
             video,
             caller,
+            muted,
             trouble,
             told: false,
+            seen: false,
             socket: None,
             asked: 0,
             stream: Stream::No,
         });
+        *(if aside { &mut r.side } else { &mut r.live }) = one;
         self.changed(&mut r);
         drop(r);
         let (calls, d) = (self.clone(), d.clone());
@@ -414,7 +664,7 @@ impl Calls {
 
     fn with<T>(&self, id: &Id, f: impl FnOnce(&mut Live, u64) -> T) -> Option<T> {
         let mut r = lock(&self.room);
-        r.live.as_mut().filter(|l| l.id == *id).map(|l| f(l, self.now()))
+        r.find(id).map(|l| f(l, self.now()))
     }
 
     fn failed(&self, id: &Id, why: &str) {
@@ -448,11 +698,26 @@ impl Calls {
         }
         let (calls, id) = (self.clone(), *id);
         std::thread::spawn(move || {
+            go_first();
             let mut b = [0; 2048];
             loop {
-                let got = s.recv_from(&mut b);
+                let mut got = s.recv_from(&mut b);
+                if let Ok((len, _)) = got {
+                    let now = calls.now();
+                    let mut rough = lock(&calls.rough);
+                    if !rough.is_fine(now) {
+                        let at = rough.comes(now, len);
+                        drop(rough);
+                        match at {
+                            Some(at) => std::thread::sleep(Duration::from_micros(at.saturating_sub(now))),
+                            None => got = Err(std::io::ErrorKind::TimedOut.into()),
+                        }
+                    }
+                }
+                let came = calls.now();
                 let mut r = lock(&calls.room);
-                let Some(l) = r.live.as_mut().filter(|l| l.id == id) else { return };
+                calls.waited.fetch_max(calls.now() - came, Ordering::Relaxed);
+                let Some(l) = r.find(&id) else { return };
                 if !l.socket.as_ref().is_some_and(|t| Arc::ptr_eq(t, &s)) {
                     return;
                 }
@@ -462,6 +727,7 @@ impl Calls {
                     }
                     continue;
                 };
+                l.call.eye.log.packet('i', came, len);
                 l.call.came(calls.now(), Way::At(from), &b[..len]);
                 if l.call.eye.front().is_some() {
                     calls.sight.notify_all();
@@ -475,6 +741,7 @@ impl Calls {
 
     /// The same packets over a protected connection to the host, until it breaks or the network changes.
     fn over_a_connection(&self, d: &Desk, id: &Id, asked: u64) {
+        go_first();
         let same = |l: &Live| l.asked == asked && !l.told;
         if let Ok((packets, send)) = Line::new(d.way.clone(), Duration::from_secs(5)).packets() {
             self.with(id, |l, _| {
@@ -508,12 +775,21 @@ impl Calls {
 
     /// Sends what is due until the call is over, and then writes down how it ended.
     fn pace(self: &Arc<Calls>, d: &Arc<Desk>, id: &Id) {
+        go_first();
         let mut r = lock(&self.room);
         let mut shown = 0;
         loop {
             let now = self.now();
-            let Some(l) = r.live.as_mut().filter(|l| l.id == *id) else { return };
-            let out = l.call.send(now, &mut random);
+            let Some(l) = r.find(id) else { return };
+            let mut out = l.call.send(now, &mut random);
+            let mut rough = lock(&self.rough);
+            let mut later = None;
+            if !rough.is_fine(now) {
+                out = rough.send(now, out);
+                later = rough.next();
+            }
+            drop(rough);
+            out.iter().for_each(|(_, b)| l.call.eye.log.packet('u', now, b.len()));
             let host = l.call.host();
             if let Some(s) = &l.socket {
                 for (to, b) in out {
@@ -533,21 +809,31 @@ impl Calls {
             if let (State::Over(why), false) = (l.call.state(), l.told) {
                 l.told = true;
                 let long = l.call.talked().map_or(0, |t| (t / 1_000_000) as u32);
-                let (n, id, how) = (l.n, l.id, ended(why, l.call.began().is_some(), l.caller));
+                let (n, id, how) = (l.n, l.id, l.ended(why));
+                r.pace_files(now);
                 self.changed(&mut r);
                 drop(r);
                 let _ = d.shared.change(|p, _| p.ended(n, &id, how, long));
                 self.sight.notify_all();
                 r = lock(&self.room);
+                if r.live.as_ref().is_some_and(|l| l.id == id && l.seen) {
+                    r.next();
+                    self.changed(&mut r);
+                }
                 continue;
             }
             if l.call.done(now) {
                 (l.socket, l.stream) = (None, Stream::No);
+                if r.side.as_ref().is_some_and(|l| l.id == *id) {
+                    r.side = None;
+                    self.changed(&mut r);
+                }
                 return;
             }
-            let next = l.call.next(now).saturating_sub(self.now());
+            let next = l.call.next(now).min(later.unwrap_or(u64::MAX)).saturating_sub(self.now());
             if now > shown + 50 * MS {
                 shown = now;
+                r.pace_files(now);
                 self.changed(&mut r);
             }
             r = self.work.wait_timeout(r, Duration::from_micros(next)).unwrap_or_else(|e| e.into_inner()).0;
@@ -556,7 +842,9 @@ impl Calls {
 
     /// Tells the page if it would look different now.
     fn changed(&self, r: &mut Room) {
-        let s = r.live.as_ref().map(|l| l.show(self.now())).unwrap_or_default();
+        *lock(&GOING) = [&r.live, &r.side].into_iter().flatten().filter(|l| !l.is_over()).map(|l| l.id).collect();
+        let tried = || r.trial.as_ref().map(|t| object(|j| t.tell(j)));
+        let s = r.live.as_ref().map(|l| l.show(r.side.as_ref(), self.now())).or_else(tried).unwrap_or_default();
         if s != r.last {
             r.last = s;
             r.version += 1;
@@ -573,6 +861,11 @@ impl Calls {
         let yes = |i: usize| word(i) == "1";
         let bytes = |i: usize| args.get(i).map(|b| &b[..]).unwrap_or_default();
         let ok = || Ok(b"{}".to_vec());
+        if let "call-answer" | "call-end" | "call-seen" | "call-rings" = word(0) {
+            if self.try_ends(word(0)) {
+                return ok();
+            }
+        }
         match word(0) {
             "call-start" => self.call(num(1)? as u32, yes(2)).and_then(|()| ok()),
             "call-state" => self.wait(num(1)?, num(2)?),
@@ -602,34 +895,96 @@ impl Calls {
                 })
                 .into_bytes())
             }
-            "call-answer" => self.act(|l, now| l.call.answer(now)),
-            "call-end" => self.act(|l, now| l.call.end(now)),
-            "call-seen" => {
-                let mut r = lock(&self.room);
-                if r.live.as_ref().is_some_and(|l| l.told) {
-                    r.live = None;
-                    self.changed(&mut r);
+            // The phone rings, and somebody could see or hear it.
+            "call-rings" => self.act(|r, _| {
+                let new = |l: &&mut Live| l.call.state() == State::Incoming;
+                if let Some(l) = r.side.as_mut().filter(new).or(r.live.as_mut()) {
+                    l.call.rings();
                 }
+            }),
+            // Lets the host ring here after so many seconds.
+            "call-try" => self.try_out(num(1)?.min(120) as u8).and_then(|()| ok()),
+            // How it is with the connection that rings (`bell`), and looking after it.
+            "call-bell" => {
+                let d = lock(&self.room).desk.clone().ok_or("This server can't connect calls.")?;
+                Ok(d.bell.show(num(1)?, Duration::from_millis(num(2)?.min(3_600_000))).into_bytes())
+            }
+            // For tests in an emulator (`bell::STOPPED`).
+            #[cfg(feature = "faults")]
+            "call-stopped" => {
+                crate::bell::STOPPED.store(yes(1), std::sync::atomic::Ordering::Relaxed);
                 ok()
             }
-            "call-mute" => self.act(|l, _| l.call.mute(yes(1))),
-            "call-thrifty" => self.act(|l, _| l.call.save_data(yes(1))),
+            "call-check" => {
+                let d = lock(&self.room).desk.clone();
+                d.iter().for_each(|d| d.bell.check());
+                ok()
+            }
+            "call-answer" => self.first(|l, now| l.call.answer(now)),
+            "call-end" => self.first(|l, now| l.call.end(now)),
+            // How it ended was seen. The second call goes on in its place, if there is one.
+            "call-seen" => {
+                let mut r = lock(&self.room);
+                // If it isn't written down yet, that comes first.
+                if let Some(l) = r.live.as_mut().filter(|l| l.is_over()) {
+                    l.seen = true;
+                }
+                if r.live.as_ref().is_some_and(|l| l.told) {
+                    r.next();
+                    self.changed(&mut r);
+                }
+                drop(r);
+                self.work.notify_all();
+                self.sight.notify_all();
+                ok()
+            }
+            // The second call comes to the front, and is answered if it still rings. With a 1 the one before is ended, and otherwise it waits.
+            "call-swap" => {
+                let out = self.act(|r, now| {
+                    if r.side.as_ref().is_none_or(Live::is_over) || r.live.as_ref().is_none_or(Live::is_over) {
+                        return;
+                    }
+                    r.swap();
+                    if let Some(l) = r.live.as_mut().filter(|l| l.call.state() == State::Incoming) {
+                        l.call.answer(now);
+                    }
+                    if let Some(l) = r.side.as_mut().filter(|_| yes(1)) {
+                        l.call.end(now);
+                    }
+                });
+                self.sight.notify_all();
+                out
+            }
+            "call-side-end" => self.act(|r, now| r.side.iter_mut().for_each(|l| l.call.end(now))),
+            // Another call has the microphone, or somebody lets this one wait.
+            "call-hold" => self.first(|l, _| l.call.hold(yes(1))),
+            // How many lines of their picture somebody sees here.
+            "call-sees" => {
+                let lines = num(1)?.min(4320) as u16;
+                self.first(|l, _| l.call.sees(lines))
+            }
+            // Only to try something on a computer that is always too slow, where the pictures would be given up before it happens.
+            "call-steady" => self.first(|l, _| l.call.means.yields = false),
+            "call-mute" => self.first(|l, _| l.call.mute(yes(1))),
+            "call-thrifty" => self.first(|l, _| l.call.save_data(yes(1))),
             "call-picture" => {
                 let turn = num(2)? as u8 % 4;
-                self.act(|l, _| l.call.show_picture(yes(1), turn))
+                self.first(|l, _| l.call.show_picture(yes(1), turn))
             }
+            // What tells the new network from others may come with it. Only a part of its hash is kept.
             "call-moved" => {
-                let (d, live) = {
+                let (d, all) = {
                     let r = lock(&self.room);
-                    let live = r.live.as_ref().filter(|l| !matches!(l.call.state(), State::Over(_)));
-                    (r.desk.clone(), live.map(|l| (l.id, l.call.host())))
+                    let all = [&r.live, &r.side].into_iter().flatten().filter(|l| !l.is_over());
+                    (r.desk.clone(), all.map(|l| (l.id, l.call.host())).collect::<Vec<_>>())
                 };
                 if let Some(d) = d {
                     // The connection for the bell was in the old network.
-                    d.bell.cut();
+                    d.bell.moved(sha256(bytes(1))[..8].try_into().expect("8"));
                     d.line.cut();
                 }
-                if let Some((id, Some(Way::At(host)))) = live {
+                for (id, host) in all {
+                    let Some(Way::At(host)) = host else { continue };
                     self.listen(&id, &host)?;
                     self.with(&id, |l, now| l.call.moved(now));
                     self.work.notify_all();
@@ -641,7 +996,7 @@ impl Calls {
                 self.live(|l, now| {
                     // Usually one, and several from a program that was held up: each with how long ago it was recorded.
                     for i in (1..args.len()).step_by(2).take(10) {
-                        l.call.say(bytes(i), now.saturating_sub(num(i + 1)?));
+                        l.call.say(bytes(i), now.saturating_sub(num(i + 1)?), now);
                     }
                     Ok(())
                 })?;
@@ -663,7 +1018,9 @@ impl Calls {
                     if let Some(f) = e.want(now) {
                         return Ok([&[1][..], &f].concat());
                     }
-                    Ok(std::iter::once(0).chain(e.play(now).iter().flat_map(|s| s.to_le_bytes())).collect())
+                    let sound = e.play(now);
+                    l.call.played(now, 1);
+                    Ok(std::iter::once(0).chain(sound.iter().flat_map(|s| s.to_le_bytes())).collect())
                 })
             }
             // The same for a program that comes less often: how long the speaker takes, how many times 10 ms it can use, how much shall be decoded
@@ -685,6 +1042,7 @@ impl Calls {
                         out.push(f.len() as u8);
                         out.extend(f);
                     }
+                    l.call.played(now, out[0].into());
                     Ok(out)
                 })
             }
@@ -704,6 +1062,47 @@ impl Calls {
             // Waits up to so many milliseconds for a picture: whether to show it, whether it is whole, its codec, how many microseconds it
             // should wait, its number, and the bytes. The last number is how long the screen takes.
             "call-look" => self.picture(num(1)?.min(500), num(2)?),
+            // All that are there, each with its length in front. For a page, where asking takes longer than a picture may.
+            "call-looks" => {
+                let mut all = vec![];
+                let mut b = self.picture(num(1)?.min(500), num(2)?)?;
+                while !b.is_empty() {
+                    all.extend((b.len() as u32).to_be_bytes());
+                    all.append(&mut b);
+                    if all.len() < 1 << 20 {
+                        b = self.picture(0, num(2)?)?;
+                    }
+                }
+                Ok(all)
+            }
+            // What happened to each picture (`log`) since the last time, after a line with the present time and the longest wait for this
+            // state. 0 turns it off, 2 also notes each packet.
+            "call-log" => {
+                let how = num(1)?;
+                let waited = self.waited.swap(0, Ordering::Relaxed);
+                self.live(|l, now| {
+                    let log = &mut l.call.eye.log;
+                    (log.on, log.packets) = (how > 0, how > 1);
+                    Ok(format!("k {now} {waited}\n{}", log.take()).into_bytes())
+                })
+            }
+            // Somebody who sends pictures back says from which one the next is.
+            "call-mark" => {
+                let n = num(1)?;
+                self.live(|l, now| {
+                    l.call.eye.log.add('b', &[n, now]);
+                    Ok(vec![])
+                })
+            }
+            // The encoder for a codec fails again and again with so many lines.
+            "call-cannot" => {
+                let codec = Codec::from(num(1)? as u8).ok_or("There is no such codec.")?;
+                let lines = num(2)?.min(4320) as u16;
+                self.live(|l, _| {
+                    l.call.cannot(codec, lines);
+                    Ok(vec![])
+                })
+            }
             "call-broken" => self.live(|l, _| {
                 l.call.eye.broken();
                 Ok(vec![])
@@ -717,12 +1116,23 @@ impl Calls {
         f(r.live.as_mut().ok_or("There is no call.")?, self.now())
     }
 
-    fn act(&self, f: impl FnOnce(&mut Live, u64)) -> Out {
-        self.live(|l, now| {
-            f(l, now);
-            Ok(())
-        })?;
-        self.changed(&mut lock(&self.room));
+    /// The same for what changes the call in front.
+    fn first(&self, f: impl FnOnce(&mut Live, u64)) -> Out {
+        self.act(|r, now| {
+            if let Some(l) = &mut r.live {
+                f(l, now);
+            }
+        })
+    }
+
+    fn act(&self, f: impl FnOnce(&mut Room, u64)) -> Out {
+        let mut r = lock(&self.room);
+        if r.live.is_none() {
+            return Err("There is no call.".into());
+        }
+        f(&mut r, self.now());
+        self.changed(&mut r);
+        drop(r);
         self.work.notify_all();
         Ok(b"{}".to_vec())
     }
@@ -733,7 +1143,7 @@ impl Calls {
         loop {
             let l = r.live.as_mut().ok_or("There is no call.")?;
             l.call.screen = screen.min(500 * MS);
-            if let Some((s, show, wait)) = l.call.look() {
+            if let Some((s, show, wait)) = l.call.look(self.now()) {
                 let head = [show.into(), s.key.into(), s.codec];
                 return Ok([&head[..], &(wait as u32).to_be_bytes(), &s.number.to_be_bytes(), &s.bytes].concat());
             }
@@ -752,26 +1162,49 @@ impl Calls {
         let r = self.news.wait_timeout_while(r, left, same).unwrap_or_else(|e| e.into_inner()).0;
         Ok(object(|j| {
             j.num("version", r.version);
-            if let Some(l) = &r.live {
-                l.tell(j, self.now());
+            match (&r.live, &r.trial) {
+                (Some(l), _) => l.tell(j, r.side.as_ref(), self.now()),
+                (_, Some(t)) => t.tell(j),
+                _ => {}
             }
         })
         .into_bytes())
     }
 }
 
+impl Trial {
+    fn tell(&self, j: &mut Json) {
+        if !self.state.is_empty() {
+            j.put("state", self.state);
+            j.put("why", self.why);
+            j.put("id", "trial");
+            j.flag("trial", true);
+            j.num("late", self.late);
+        }
+    }
+}
+
 impl Live {
-    fn tell(&self, j: &mut Json, now: u64) {
-        let state = match self.call.state() {
+    fn ended(&self, why: Why) -> Ended {
+        ended(why, self.call.began().is_some(), self.caller, self.call.rang())
+    }
+
+    fn state(&self) -> &'static str {
+        match self.call.state() {
             State::Calling => "calling",
             State::Rings => "rings",
+            // Only once something has come from the caller. If they are gone already, nobody should run to a phone that rings for no one.
+            State::Incoming if !self.call.is_heard() => "comes",
             State::Incoming => "incoming",
             State::Talking => "talking",
             State::Over(_) => "over",
-        };
-        j.put("state", state);
+        }
+    }
+
+    fn tell(&self, j: &mut Json, side: Option<&Live>, now: u64) {
+        j.put("state", self.state());
         if let State::Over(why) = self.call.state() {
-            let why = match ended(why, self.call.began().is_some(), self.caller) {
+            let why = match self.ended(why) {
                 Ended::Talked | Ended::Open => "talked",
                 Ended::Missed => "missed",
                 Ended::Declined => "declined",
@@ -780,11 +1213,16 @@ impl Live {
             };
             j.put("why", why);
             j.put("trouble", &self.trouble);
+            story(j, &self.call);
         }
         j.num("n", self.n);
-        j.put("id", &self.id.iter().map(|b| format!("{b:02x}")).collect::<String>());
+        j.put("id", &hexed(&self.id));
         j.put("name", &self.name);
         j.flag("caller", self.caller);
+        // The other program is there, and its phone rings.
+        j.flag("reached", self.call.is_heard());
+        j.flag("rang", self.call.rang());
+        j.flag("quiet", self.muted);
         j.flag("video", self.video);
         j.flag("muted", self.call.muted);
         j.flag("thrifty", self.call.is_thrifty());
@@ -795,15 +1233,47 @@ impl Live {
         let n = self.call.numbers(now);
         j.flag("direct", n.direct);
         j.flag("weak", n.weak);
+        // The phone has too much to do, so ours doesn't go out, or theirs isn't asked for.
+        let (ours, theirs) = self.call.waiting();
+        j.flag("waits", ours);
+        j.flag("their_waits", theirs);
+        // The camera there is on, and this is why nothing comes.
+        j.flag("their_busy", o.blank == Blank::Busy);
+        j.flag("their_narrow", o.blank == Blank::Narrow);
+        j.flag("narrow", self.call.is_narrow());
+        j.flag("their_weak", o.weak);
+        j.flag("gone", n.gone);
+        j.flag("held", self.call.is_held());
+        j.flag("their_held", o.held);
         j.flag("sound", self.call.ear.heard > 0);
+        if let Some(s) = side.filter(|s| s.state() != "comes") {
+            j.key("side").object(|j| {
+                j.put("state", s.state());
+                j.num("n", s.n);
+                j.put("id", &hexed(&s.id));
+                j.put("name", &s.name);
+                j.flag("video", s.video);
+                j.flag("caller", s.caller);
+                j.flag("quiet", s.muted);
+            });
+        }
         j.num("seconds", self.call.talked().map_or(0, |t| t / 1_000_000));
     }
 
     /// Without what changes all the time.
-    fn show(&self, now: u64) -> String {
-        let all = object(|j| self.tell(j, now));
+    fn show(&self, side: Option<&Live>, now: u64) -> String {
+        let all = object(|j| self.tell(j, side, now));
         all.split(",\"seconds\"").next().unwrap_or_default().to_string()
     }
+}
+
+fn hexed(id: &Id) -> String {
+    id.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// When the pictures gave way to the voice, how far, and why.
+fn story(j: &mut Json, call: &Call) {
+    j.list("steps", |j| call.story().iter().for_each(|s| j.text(s)));
 }
 
 /// For a page that shows how good the call is.
@@ -821,9 +1291,14 @@ fn numbers(l: &Live, now: u64) -> String {
         j.num("repairs", n.repairs);
         j.num("mended", n.mended);
         j.num("voice_heard", l.call.ear.heard);
-        j.num("voice_played", l.call.ear.played);
+        j.num("voice_played", l.call.ear.all());
         j.num("voice_made", l.call.ear.made);
         j.num("waits", l.call.ear.aim() / MS);
         j.num("pictures", l.call.eye.taken);
+        let (most, changes) = l.call.strains();
+        j.num("strain", l.call.strain());
+        j.num("strain_most", most);
+        j.num("strain_changes", changes);
+        story(j, &l.call);
     })
 }

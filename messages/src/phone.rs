@@ -7,6 +7,7 @@ use crate::device::{Answer, Request};
 use crate::games::{self, Begins, Play, Sent, Start, Taken};
 use crate::hello::{self, hear, say, To};
 use crate::invite::{self, commit, Invitation, Mine};
+use crate::knock::{self, Knocks};
 use crate::pool::{day_of, Place, Pool, DAY};
 use crate::prove;
 use crate::ratchet::Tag;
@@ -208,9 +209,9 @@ pub struct Contact {
     needs_device: bool,
     hellos: Vec<Tag>,
     pub(crate) session: Option<Session>,
-    queue: VecDeque<Waiting>,
+    pub(crate) queue: VecDeque<Waiting>,
     sent_no: u64,
-    confirmed: u64,
+    pub(crate) confirmed: u64,
     pub(crate) got_no: u64,
     /// From where on we asked for everything again, because something was missing after it.
     asked: Option<u64>,
@@ -298,6 +299,7 @@ pub struct Phone {
     pub(crate) rang: Vec<Rang>,
     /// The last calls that came in.
     pub(crate) rung: std::collections::VecDeque<Id>,
+    pub(crate) knocks: Knocks,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -566,6 +568,12 @@ impl Contact {
     /// Whether something was ever written here, also if it is gone by now.
     pub fn begun(&self) -> bool {
         self.clock > 0
+    }
+
+    /// The two understand each other, and nothing has to be put right first.
+    pub(crate) fn can_talk(&self) -> bool {
+        let sure = self.session.as_ref().is_some_and(|s| s.sure);
+        self.standing() == Standing::Connected && sure && self.hello.is_none()
     }
 
     pub fn standing(&self) -> Standing {
@@ -913,6 +921,7 @@ impl Phone {
             book_tried: 0,
             rang: vec![],
             rung: Default::default(),
+            knocks: Knocks::default(),
         }
     }
 
@@ -944,6 +953,8 @@ impl Phone {
                 c.log.insert((e.clock, e.id), e);
             } else if k.starts_with("old/") {
                 p.old.insert(k, v);
+            } else if knock::is_key(&k) {
+                p.knocks = Knocks::read(&v)?;
             } else if let Some(n) = k.strip_prefix("a/") {
                 p.asides.insert(u32::from_str_radix(n, 16).ok()?, Aside::read(&v)?);
             }
@@ -1014,6 +1025,20 @@ impl Phone {
     /// Whether everything at the host has been read since the program started.
     pub fn caught_up(&self) -> bool {
         self.caught
+    }
+
+    /// Something waits for its turn at the host, in one direction or the other. So this isn't the moment to rest. A confirmation alone can wait
+    /// for the next time. Otherwise a phone that sleeps would do more whenever it got something, and the host would see that.
+    pub fn is_busy(&self, now: u64) -> bool {
+        let waits = |c: &Contact| {
+            c.hello.is_some_and(|(at, _)| at <= now && c.theirs.is_some())
+                || c.session.as_ref().is_some_and(|s| s.sure && c.hello.is_none() && s.has_more(&c.queue))
+        };
+        let able = |c: &&Contact| !c.copied && !c.needs_device && !c.used;
+        !self.caught
+            || !self.fetch.is_empty()
+            || self.uploads().is_some()
+            || self.contacts.iter().filter(able).any(waits)
     }
 
     pub fn set_seal_days(&mut self, days: u32) {
@@ -1199,6 +1224,7 @@ impl Phone {
             a.tray.iter().for_each(|t| self.drop_parts(&t.file));
             self.changed.insert(aside_key(n), None);
         }
+        self.forget_knocks(n);
         self.dirty.remove(&n);
         self.announce.retain(|a| a.0 != n);
         self.changed.insert(contact_key(n), None);
@@ -1251,6 +1277,8 @@ impl Phone {
         let r = Record { id, no: (c.sent_no + 1).max(now << 12), before: c.sent_no, clock, at, what };
         (c.sent_no, c.clock) = (r.no, c.clock.max(r.clock));
         c.queue.push_back(Waiting::new(r.no, &r.write()));
+        let n = c.n;
+        self.wants_knock(n, r.no, &r.what, now);
         self.touch(i);
         r
     }
@@ -2043,7 +2071,12 @@ impl Phone {
                 .collect();
             ids.iter().for_each(|id| self.keep(i, id));
         }
+        let n = self.contacts[i].n;
+        self.knocks.heard(n, now);
         self.touch(i);
+        if !was_sure {
+            self.tell_wish(i, now, random);
+        }
         if let Some(b) = &b.bell {
             self.rings(i, b, now);
         }
@@ -2091,6 +2124,7 @@ impl Phone {
             return;
         }
         c.got_no = r.no;
+        self.knocks.came(c.n);
         r.clock = r.clock.min(c.tick(now) + CLOCK_JUMP);
         c.clock = c.clock.max(r.clock);
         r.at = r.at.min(now);
@@ -2173,6 +2207,10 @@ impl Phone {
                 c.unread += 1;
                 self.insert(i, Entry::new(&r, false, now));
             }
+            What::Quiet(quiet) => {
+                let (n, quiet) = (c.n, *quiet);
+                self.wished(n, quiet);
+            }
             What::Got { .. } | What::Used => {}
         }
         self.touch(i);
@@ -2227,6 +2265,7 @@ impl Phone {
         c.session = Some(Session::new(h.ratchet, true));
         self.tags_for = None;
         self.touch(i);
+        self.tell_wish(i, now, random);
         Some(())
     }
 
@@ -2265,6 +2304,8 @@ impl Phone {
             (c.theirs, c.their_generation, c.replaced) = (Some(h.from), generation, Some(signature));
             // It numbers its records by its own clock, and the old one's may have been ahead.
             c.got_no = 0;
+            let n = c.n;
+            self.forget_wishes(n);
             self.note(i, Note::NewPhone, now, random);
         }
         let again = Some((now, self.me.pace * 30));
@@ -2296,6 +2337,7 @@ impl Phone {
         c.session = Some(Session::new(h.ratchet, true));
         self.remind(i, now, random);
         self.touch(i);
+        self.tell_wish(i, now, random);
         Some(())
     }
 

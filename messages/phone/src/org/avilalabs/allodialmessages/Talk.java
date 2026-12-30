@@ -591,6 +591,12 @@ final class Talk extends Page {
 
     Note find(String id) { return byId.get(id); }
 
+    /** A tap on the line of a call. It asks first, since nobody wants to call by mistake. */
+    void again(boolean video) {
+        Sheet s = new Sheet(on, "Call " + People.name(person) + "?");
+        for (boolean v : new boolean[] {video, !video}) s.line(v ? R.drawable.i_video : R.drawable.i_call, v ? "Video call" : "Voice call", () -> Calls.start(on, n, v));
+    }
+
     void laid() { }
 
     void placed() { for (Flight f : flights) f.invalidate(); }

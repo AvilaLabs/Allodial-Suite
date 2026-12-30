@@ -80,6 +80,8 @@ final class CallCodec {
         return soft;
     }
 
+    private static String named(MediaCodecInfo i) { return i.getName() + (i.isHardwareAccelerated() ? " in hardware" : " in software"); }
+
     /** The longer side for so many lines. */
     static int wide(int lines) { return (lines * 16 / 9 + 8) / 16 * 16; }
 
@@ -93,10 +95,20 @@ final class CallCodec {
         final Surface in;
         private final MediaCodec c;
         private final HandlerThread thread = new HandlerThread("encoder", android.os.Process.THREAD_PRIORITY_VIDEO);
+        private final Map<Long, Long> began = new java.util.concurrent.ConcurrentHashMap<>();
+        private final String by;
         private int bits;
+        private final boolean coarse;
         private byte[] head = {};
         private volatile boolean over;
         volatile boolean broken;
+        private final CallRules.Flow flow = new CallRules.Flow();
+        private final java.util.concurrent.atomic.AtomicBoolean watched = new java.util.concurrent.atomic.AtomicBoolean();
+        private final Handler on;
+        /** How many came out. */
+        volatile int count;
+        private boolean stopped;
+        private final boolean mute = CallFaults.now("mute");
 
         /** `tall` if the longer side goes up. */
         Encoder(int codec, int lines, boolean tall, int bits, Out out) throws IOException {
@@ -104,7 +116,8 @@ final class CallCodec {
             this.lines = lines;
             this.bits = bits;
             MediaCodecInfo i = find(codec, true);
-            if (i == null) throw new IOException();
+            if (i == null || CallFaults.now("make")) throw new IOException();
+            by = named(i);
             int w = tall ? lines : wide(lines), h = tall ? wide(lines) : lines;
             MediaFormat f = MediaFormat.createVideoFormat(mime(codec), w, h);
             CodecCapabilities can = i.getCapabilitiesForType(mime(codec));
@@ -122,15 +135,19 @@ final class CallCodec {
             if (Build.VERSION.SDK_INT >= 30 && can.isFeatureSupported(CodecCapabilities.FEATURE_LowLatency)) f.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
             int cbr = MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR;
             if (can.getEncoderCapabilities().isBitrateModeSupported(cbr)) f.setInteger(MediaFormat.KEY_BITRATE_MODE, cbr);
+            // How coarse each picture became is only of use to somebody who writes it down.
+            coarse = CallLog.now != null && Build.VERSION.SDK_INT >= 33;
+            if (coarse) f.setInteger(MediaFormat.KEY_VIDEO_ENCODING_STATISTICS_LEVEL, MediaFormat.VIDEO_ENCODING_STATISTICS_LEVEL_1);
             c = MediaCodec.createByCodecName(i.getName());
             thread.start();
+            on = new Handler(thread.getLooper());
             try {
                 c.setCallback(new MediaCodec.Callback() {
                     @Override public void onInputBufferAvailable(MediaCodec c, int i) { }
 
                     @Override public void onOutputBufferAvailable(MediaCodec c, int n, MediaCodec.BufferInfo i) {
                         try {
-                            if (!over) took(n, i, out);
+                            if (!over && !stopped && !mute) took(n, i, out);
                         } catch (IllegalStateException e) {
                             broken = true;
                         }
@@ -139,7 +156,7 @@ final class CallCodec {
                     @Override public void onError(MediaCodec c, MediaCodec.CodecException e) { broken = true; }
 
                     @Override public void onOutputFormatChanged(MediaCodec c, MediaFormat f) { }
-                }, new Handler(thread.getLooper()));
+                }, on);
                 c.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
                 in = c.createInputSurface();
                 c.start();
@@ -159,9 +176,53 @@ final class CallCodec {
             byte[] all = new byte[extra + i.size];
             System.arraycopy(head, 0, all, 0, extra);
             b.get(all, extra, i.size);
+            int qp = coarse && !first ? c.getOutputFormat(n).getInteger(MediaFormat.KEY_VIDEO_QP_AVERAGE, -1) : -1;
             c.releaseOutputBuffer(n, false);
-            if (!first) out.picture(all, key, i.presentationTimeUs * 1000);
+            if (!first) {
+                flow.out();
+                count++;
+                Gauge.sent.beat();
+                Long from = began.remove(i.presentationTimeUs);
+                if (from != null) Gauge.sent.took(System.nanoTime() - from);
+                CallLog log = CallLog.now;
+                if (log != null) log.add('e', i.presentationTimeUs, from == null ? 0 : from / 1000, CallLog.us(), all.length, key ? 1 : 0, lines, qp);
+                Gauge.sentBy = by;
+                Gauge.sentLines = lines;
+                Gauge.sentCodec = codec;
+                out.picture(all, key, i.presentationTimeUs * 1000);
+            }
             else if (codec != AV1) head = all;
+        }
+
+        /** A picture goes in now. Say so with `went` when it is in. */
+        void begins(long nanos) {
+            flow.puts(System.nanoTime());
+            if (watched.compareAndSet(false, true)) on.postDelayed(this::watch, 250);
+            // Those that the encoder left out never come back.
+            if (began.size() > 60) began.clear();
+            began.put(nanos / 1000, System.nanoTime());
+        }
+
+        void went() { flow.put(); }
+
+        /**
+         * Some encoders stop without a word. Their queue is full then, and the camera's thread stands still at the next picture until the surface is
+         * gone. So this looks from another thread, for as long as something is inside.
+         */
+        private void watch() {
+            if (over || broken) return;
+            if (flow.stands(System.nanoTime())) {
+                broken = true;
+                CallLog.tell("the encoder takes pictures and gives none");
+                stop();
+                return;
+            }
+            if (!flow.isEmpty()) {
+                on.postDelayed(this::watch, 250);
+                return;
+            }
+            watched.set(false);
+            if (!flow.isEmpty() && watched.compareAndSet(false, true)) on.postDelayed(this::watch, 250);
         }
 
         void set(int to) {
@@ -184,16 +245,23 @@ final class CallCodec {
 
         void end() {
             over = true;
-            new Handler(thread.getLooper()).post(() -> {
-                try {
-                    c.stop();
-                } catch (IllegalStateException e) {
-                    // It has stopped by itself.
-                }
-                c.release();
-                in.release();
+            on.post(() -> {
+                stop();
                 thread.quit();
             });
+        }
+
+        /** Only on its own thread. */
+        private void stop() {
+            if (stopped) return;
+            stopped = true;
+            try {
+                c.stop();
+            } catch (IllegalStateException e) {
+                // It has stopped by itself.
+            }
+            c.release();
+            in.release();
         }
     }
 
@@ -213,7 +281,10 @@ final class CallCodec {
         private MediaCodec c;
         private int codec;
         private volatile boolean over, broken;
-        private boolean asked;
+        private final CallRules.Asks asks = new CallRules.Asks();
+        private final CallRules.Patience patience = new CallRules.Patience();
+        /** Only for the tests: until when it has no room, whatever it says. */
+        private long late;
         /** From the bytes to the screen, in microseconds. */
         private volatile long takes = 30_000;
 
@@ -231,6 +302,9 @@ final class CallCodec {
             interrupt();
         }
 
+        /** The next pictures are from somebody else. */
+        void anew() { broken = true; }
+
         @Override public void run() {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
             while (!over) {
@@ -243,16 +317,18 @@ final class CallCodec {
                 }
                 if (b.length < 12) continue;
                 boolean show = b[0] == 1, key = b[1] == 1;
+                long number = ByteBuffer.wrap(b, 7, 4).getInt() & 0xffffffffL;
                 long wait = ByteBuffer.wrap(b, 3, 4).getInt() & 0xffffffffL, at = System.nanoTime();
                 try {
                     if (key && (c == null || codec != b[2] || broken)) begin(b[2]);
                     if (c == null || broken) {
-                        // Once is enough. Asked again later, it would also throw away the whole picture that has come by then.
-                        if (!asked) Core.run("call-broken");
-                        asked = true;
+                        // After this only a whole one comes. If something else does, the decoder couldn't begin with that whole one either.
+                        if (asks.now(at)) {
+                            Core.run("call-broken");
+                            CallLog.tell("the decoder can't go on");
+                        }
                         continue;
                     }
-                    asked = false;
                     int in = input();
                     if (in < 0) {
                         broken = true;
@@ -266,7 +342,7 @@ final class CallCodec {
                     // Its time is only its name here, but some decoders work out from it how fast they should be.
                     long no = at / 1000;
                     synchronized (due) {
-                        due.put(no, new long[] {at, show ? at + wait * 1000 : -1});
+                        due.put(no, new long[] {at, show ? at + wait * 1000 : -1, number});
                     }
                     c.queueInputBuffer(in, 0, len, no, key ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
                 } catch (IOException | IllegalStateException e) {
@@ -283,22 +359,26 @@ final class CallCodec {
 
         private int input() {
             synchronized (free) {
-                long end = System.nanoTime() + 1_000_000_000;
-                while (free.isEmpty() && System.nanoTime() < end && !over) {
+                long from = System.nanoTime();
+                while ((free.isEmpty() || System.nanoTime() < late) && !over && !broken) {
+                    if (patience.ends(from, System.nanoTime())) {
+                        CallLog.tell("the decoder is stuck, no room for " + (System.nanoTime() - from) / 1_000_000 + " ms");
+                        return -1;
+                    }
                     try {
                         free.wait(50);
                     } catch (InterruptedException e) {
                         return -1;
                     }
                 }
-                return free.isEmpty() ? -1 : free.poll();
+                return over || broken || free.isEmpty() ? -1 : free.poll();
             }
         }
 
         private void begin(int codec) throws IOException {
             close();
             MediaCodecInfo i = find(codec, false);
-            if (i == null) throw new IOException();
+            if (i == null || CallFaults.now("begin")) throw new IOException();
             MediaFormat f = MediaFormat.createVideoFormat(mime(codec), 1080, 1920);
             f.setInteger(MediaFormat.KEY_MAX_WIDTH, 1920);
             f.setInteger(MediaFormat.KEY_MAX_HEIGHT, 1920);
@@ -313,6 +393,7 @@ final class CallCodec {
                     @Override public void onInputBufferAvailable(MediaCodec x, int n) {
                         synchronized (free) {
                             if (x != c) return;
+                            patience.sign(System.nanoTime());
                             free.add(n);
                             free.notifyAll();
                         }
@@ -327,6 +408,8 @@ final class CallCodec {
                         if (f.containsKey("crop-right")) w = f.getInteger("crop-right") - f.getInteger("crop-left") + 1;
                         if (f.containsKey("crop-bottom")) h = f.getInteger("crop-bottom") - f.getInteger("crop-top") + 1;
                         int a = w, b = h;
+                        Gauge.seenLines = Math.min(a, b);
+                        Gauge.seenCodec = codec;
                         Calls.MAIN.post(() -> size.is(a, b));
                     }
                 }, new Handler(thread.getLooper()));
@@ -335,6 +418,8 @@ final class CallCodec {
                     c = m;
                     free.clear();
                 }
+                patience.begins(System.nanoTime());
+                late = CallFaults.now("late") ? System.nanoTime() + 1_000_000_000 : 0;
                 m.start();
             } catch (RuntimeException e) {
                 m.release();
@@ -342,6 +427,7 @@ final class CallCodec {
                 throw new IOException(e);
             }
             this.codec = codec;
+            Gauge.seenBy = named(i);
             broken = false;
         }
 
@@ -351,15 +437,23 @@ final class CallCodec {
                 d = due.remove(name);
             }
             long now = System.nanoTime();
+            CallLog log = CallLog.now;
+            // The view gives a picture back under the time that it was released with.
+            if (log != null && d != null) log.decoded(d[2], d[0], now, Math.max(0, d[1]), d[1] > now + 4_000_000 ? d[1] : now);
             try {
+                if (x == c && d != null) {
+                    patience.sign(now);
+                    Gauge.seen.took(now - d[0]);
+                    asks.works();
+                }
                 if (x != c || d == null || d[1] < 0) x.releaseOutputBuffer(n, false);
                 else if (d[1] > now + 4_000_000) x.releaseOutputBuffer(n, d[1]);
-                else x.releaseOutputBuffer(n, true);
+                else x.releaseOutputBuffer(n, now);
             } catch (IllegalStateException e) {
                 return;
             }
-            // Decoding, and about one and a half pictures of the screen until it is seen.
-            if (d != null) takes += ((now - d[0]) / 1000 + 14_000 - takes) / 16;
+            // Decoding, and about one and a half pictures of the screen until it is seen. The time that it needed to begin says nothing about the next.
+            if (d != null) takes += (Math.min((now - d[0]) / 1000, 300_000) + 14_000 - takes) / 16;
         }
 
         private void close() {

@@ -16,8 +16,6 @@ pub type Ring = [u8; 80];
 pub(crate) const MARK: [u8; 10] = [0xff; 10];
 /// Something that is older than this doesn't ring any more, in seconds.
 pub const FRESH: u64 = 45;
-/// The clocks of two phones may be this far apart.
-const CLOCKS: u64 = 120;
 /// So many calls can be on their way to a phone that is off. More would use up the keys that it can still recognize.
 const UNHEARD: usize = 40;
 
@@ -96,17 +94,22 @@ impl Phone {
         let knows = |c: &crate::phone::Contact| c.session.as_ref().is_some_and(|s| s.ratchet.knows(&tag));
         if let Some(i) = self.contacts.iter().position(knows) {
             self.heard(i, block, now, random);
+            self.was_rung(i);
         }
     }
 
     /// What was behind the mark.
     pub(crate) fn rings(&mut self, i: usize, b: &[u8], now: u64) -> Option<()> {
         let mut r = Reader(b);
-        let (at, video, ring) = (r.num()?, r.byte()? == 1, r.array::<80>()?);
+        let (at, video) = (r.num()?, r.byte()?);
+        let Some(ring) = r.array::<80>() else { return self.noticed(i, b) };
+        let video = video == 1;
         let id: Id = ring[..16].try_into().expect("16");
         let what = What::Call { ring: Some(Box::new(ring)), video, ended: Ended::Open, seconds: 0 };
         let clock = self.contacts[i].tick(now);
-        self.called(i, Record { id, no: 0, before: 0, clock, at: at.min(now), what }, at.abs_diff(now) < CLOCKS, now);
+        // The host keeps a block for less than a minute, so it rings whatever the two clocks say. If the host has held it back for longer, the
+        // caller isn't there any more, and a phone only rings once it has heard from them.
+        self.called(i, Record { id, no: 0, before: 0, clock, at: at.min(now), what }, true, now);
         Some(())
     }
 

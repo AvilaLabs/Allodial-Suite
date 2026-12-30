@@ -9,6 +9,10 @@ publish.workspace = true
 name = "messages_phone"
 crate-type = ["staticlib"]
 
+# Only `build.sh emulator` turns it on.
+[features]
+faults = ["suite-messages-run/faults"]
+
 [dependencies]
 suite-core = { path = "../../../core" }
 suite-messages = { path = "../.." }

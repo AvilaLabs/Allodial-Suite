@@ -7,6 +7,7 @@ pub mod device;
 pub mod games;
 pub mod hello;
 pub mod invite;
+pub mod knock;
 pub mod old;
 pub mod phone;
 pub mod pool;

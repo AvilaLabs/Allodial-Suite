@@ -632,6 +632,10 @@ final class Line extends ViewGroup {
             talk.jump(u.n.reply);
             return;
         }
+        if (u.w.is("note") && u.w.e.optBoolean("call")) {
+            talk.again(u.w.e.optBoolean("video"));
+            return;
+        }
         if (u.w.e.has("before") && y > bodyY + (body == null ? 0 : body.getHeight()) && !said.isEmpty()) {
             talk.history(u.w);
             return;

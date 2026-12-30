@@ -66,6 +66,8 @@ pub struct Session {
     /// Something is missing in what they send here, so nothing more of it is taken. A new session puts it right.
     pub skewed: bool,
     peer_read: Place,
+    /// Up to where they were rung for in this session. It isn't written down.
+    rang: u64,
     /// A running hash of all records before `first`, and of all of theirs that are complete.
     sent_sum: Sum,
     got_sum: Sum,
@@ -105,6 +107,7 @@ impl Session {
             owe: sure,
             skewed: false,
             peer_read: 0,
+            rang: 0,
             sent_sum: [0; 8],
             got_sum: [0; 8],
         }
@@ -116,21 +119,16 @@ impl Session {
 
     /// Whether there is something to send, and whether more than a confirmation.
     pub fn wants(&self, queue: &VecDeque<Waiting>) -> bool {
-        self.owe || (self.flying.len() < FLYING && (!self.again.is_empty() || self.next < self.end(queue)))
+        self.owe || self.has_more(queue)
+    }
+
+    /// Whether there is something to send that isn't only a confirmation.
+    pub fn has_more(&self, queue: &VecDeque<Waiting>) -> bool {
+        self.flying.len() < FLYING && (!self.again.is_empty() || self.next < self.end(queue))
     }
 
     pub fn seal(&mut self, queue: &VecDeque<Waiting>, read: Place, now: u64, random: Random) -> (Tag, Vec<u8>) {
-        let mut w = Writer::default();
-        w.num(self.got);
-        w.num(self.part.len() as u64);
-        w.raw(&self.got_sum);
-        w.num(read);
-        let held: Vec<(u64, u64)> = self.held.iter().take(4).map(|(o, b)| (*o, b.len() as u64)).collect();
-        w.num(held.len() as u64);
-        for (o, len) in held {
-            w.num(o - self.got);
-            w.num(len);
-        }
+        let mut w = self.front(read);
         let n = self.ratchet.sent();
         let mut parts = vec![];
         while self.flying.len() + parts.len() < FLYING {
@@ -140,6 +138,12 @@ impl Session {
                 break;
             }
             let (from, len, tries) = if let Some((from, len, tries)) = self.again.pop() {
+                // They may have a part of it from a ring.
+                let has = self.have.saturating_sub(from).min(len);
+                let (from, len) = (from + has, len - has);
+                if len == 0 {
+                    continue;
+                }
                 if len > room {
                     self.again.push((from + room, len - room, tries));
                 }
@@ -169,6 +173,48 @@ impl Session {
             seen: None,
         }));
         (tag, block)
+    }
+
+    /// What each block begins with: what we have of theirs.
+    fn front(&self, read: Place) -> Writer {
+        let mut w = Writer::default();
+        w.num(self.got);
+        w.num(self.part.len() as u64);
+        w.raw(&self.got_sum);
+        w.num(read);
+        let held: Vec<(u64, u64)> = self.held.iter().take(4).map(|(o, b)| (*o, b.len() as u64)).collect();
+        w.num(held.len() as u64);
+        for (o, len) in held {
+            w.num(o - self.got);
+            w.num(len);
+        }
+        w
+    }
+
+    /// A block that hands them all they haven't confirmed, or what came since the last ring, or if neither fits, `notice`. It doesn't go through
+    /// the lane, so all of it is still sent there.
+    pub fn ring(&mut self, queue: &VecDeque<Waiting>, read: Place, notice: &[u8], random: Random) -> Vec<u8> {
+        let (mut w, end) = (self.front(read), self.end(queue));
+        let room = ROOM.saturating_sub(w.0.len() + 11) as u64;
+        let fits = |from: &u64| (self.first..end).contains(from) && end - from <= room;
+        let from = [self.have, self.rang].into_iter().find(fits);
+        if let Some(from) = from {
+            w.num(from);
+            w.bytes(&self.slice(queue, from, end - from));
+            // They may confirm it before it was in the lane.
+            if self.next < end {
+                self.again.push((self.next, end - self.next, 0));
+                self.again.sort_by_key(|a| std::cmp::Reverse(a.0));
+                self.next = end;
+            }
+        }
+        self.rang = end;
+        self.ratchet.seal(if from.is_some() { &w.0 } else { notice }, random)
+    }
+
+    /// Whether there is something of theirs here that makes no whole yet, because a part is missing.
+    pub(crate) fn lacks(&self) -> bool {
+        !self.held.is_empty() || !self.part.is_empty()
     }
 
     fn slice(&self, queue: &VecDeque<Waiting>, from: u64, len: u64) -> Vec<u8> {

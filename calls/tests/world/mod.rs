@@ -146,7 +146,21 @@ pub struct Phone {
     next_picture: u32,
     shown: BinaryHeap<std::cmp::Reverse<(Time, u32, u32)>>,
     pub seen: Seen,
-    begun: Time,
+    pub begun: Time,
+    /// Until when its processor has something to do, if it is a slow one, and the voice that wasn't fetched from the microphone yet.
+    busy: Time,
+    looks: Time,
+    /// The step at which it was, and when a kind of pictures began again.
+    was: u8,
+    opened: Time,
+    mic: VecDeque<Time>,
+    /// When each frame of the voice was recorded, and when each picture was taken. A phone that stands still loses some of the voice, so the
+    /// numbers alone don't tell the time.
+    said: HashMap<u32, Time>,
+    taken: HashMap<u32, Time>,
+    ticks: u64,
+    /// How many times 10 ms the speaker got nothing.
+    pub holes: Vec<Time>,
 }
 
 /// What a person at this phone gets.
@@ -203,6 +217,22 @@ pub struct Plan {
     pub first: bool,
     /// The first phone goes to another network.
     pub moves: Option<Time>,
+    /// From one time to another the first phone needs so many milliseconds of its processor for a picture with 1080 lines, and that work goes
+    /// before the voice.
+    pub slow: Option<(Time, Time, f64)>,
+    /// When the whole first phone stands still, and for how long.
+    pub stops: Vec<(Time, Time)>,
+    /// What it costs the first phone to begin with pictures again after there were none, as the camera, the encoder and the decoder have to be
+    /// opened: when it stands still after that, and for how long.
+    pub opens: Vec<(Time, Time)>,
+    /// From when until when a phone takes only one picture in so many microseconds, though its processor is free.
+    pub slow_eyes: Vec<(Time, Time, Time)>,
+    /// A decoder that needs so many milliseconds for a picture with 1080 lines. A new size then begins with a whole picture, as on a phone.
+    pub decoder: Option<f64>,
+    /// The microphone of the first phone never gives anything.
+    pub deaf: bool,
+    /// What both phones can encode and decode.
+    pub codecs: Vec<Codec>,
 }
 
 impl Plan {
@@ -215,11 +245,18 @@ impl Plan {
             down: [wide.clone(), wide],
             direct: None,
             video: true,
-            layers: true,
+            layers: false,
             thrifty: false,
             load: None,
             first: false,
             moves: None,
+            slow: None,
+            stops: vec![],
+            opens: vec![],
+            slow_eyes: vec![],
+            decoder: None,
+            deaf: false,
+            codecs: vec![Codec::Hevc],
         }
     }
 
@@ -268,14 +305,15 @@ impl World {
         let mut fill = |b: &mut [u8]| dice.fill(b);
         let once = [Once::new(&mut fill), Once::new(&mut fill)];
         let ring = Ring::new(&once[0], &mut fill);
-        let mut relay = Relay::new(200e6);
-        let can = vec![Can { codec: Codec::Hevc, encode: 1080, decode: 2160 }];
+        let mut relay = Relay::new(60e6);
+        let can: Vec<Can> = plan.codecs.iter().map(|c| Can { codec: *c, encode: 1080, decode: 2160 }).collect();
         let mut side = 0;
         let phones = once.map(|o| {
             let mut call = Call::new(ring.clone(), o, plan.direct.is_some(), can.clone(), now);
             let t = relay.ticket(now, ring.room(), side == 1, 7640, &mut fill).unwrap();
             call.ticket(t, Way::At(host()));
             change(&mut call);
+            call.rings();
             let at = SocketAddr::from(([198, 51, 100, side + 1], 5000 + u16::from(side) * 10));
             side += 1;
             Phone {
@@ -288,6 +326,15 @@ impl World {
                 shown: BinaryHeap::new(),
                 seen: Seen::default(),
                 begun: 0,
+                busy: 0,
+                was: 0,
+                opened: 0,
+                looks: 0,
+                mic: VecDeque::new(),
+                said: HashMap::new(),
+                taken: HashMap::new(),
+                ticks: 0,
+                holes: vec![],
             }
         });
         let mut pipes = HashMap::new();
@@ -364,6 +411,9 @@ impl World {
         }
         for i in 0..2 {
             self.live(i);
+            if self.phones[i].busy > now {
+                continue;
+            }
             let dice = &mut self.dice;
             let out = self.phones[i].call.send(now, &mut |b| dice.fill(b));
             let at = self.phones[i].at;
@@ -405,8 +455,10 @@ impl World {
     fn live(&mut self, i: usize) {
         let now = self.now;
         // When the other one's first frame was recorded.
-        let zero = self.phones[1 - i].begun;
-        let p = &mut self.phones[i];
+        let [a, b] = &mut self.phones;
+        let (p, other) = if i == 0 { (a, &*b) } else { (b, &*a) };
+        let zero = other.begun;
+        let theirs = other.seen.lines.last().map_or(0, |l| l.1);
         if p.call.state() != State::Talking {
             return;
         }
@@ -414,27 +466,60 @@ impl World {
             p.begun = now;
         }
         let t = now - p.begun;
+        let slow = self.plan.slow.filter(|s| i == 0 && (s.0..s.1).contains(&t)).map(|s| s.2);
+        if let Some(s) = self.plan.stops.iter().find(|s| i == 0 && s.0 == t) {
+            p.busy = p.busy.max(now + s.1);
+        }
+        let step = p.call.strain();
+        if step < p.was && p.was > 3 {
+            p.opened = now;
+        }
+        p.was = step;
+        if let Some(s) = self.plan.opens.iter().find(|s| i == 0 && p.opened > 0 && p.opened + s.0 == now) {
+            p.busy = p.busy.max(now + s.1);
+        }
+        // What a picture takes, if the processor hasn't too much to do already.
+        let work = |busy: &mut Time, lines: u16| {
+            let Some(each) = slow else { return true };
+            if *busy > now + 200 * MS {
+                return false;
+            }
+            *busy = (*busy).max(now) + (each * (f64::from(lines) / 1080.0).powi(2) * 1000.0) as Time + MS;
+            true
+        };
         if t > 0 && t.is_multiple_of(20 * MS) {
             let len = if p.call.is_thrifty() { 40 } else { 80 };
             let mut f = p.voice.to_be_bytes().to_vec();
             f.resize(len, 7);
-            p.call.say(&f, now - 20 * MS);
             p.voice += 1;
+            if !(self.plan.deaf && i == 0) {
+                p.mic.push_back(now - 20 * MS);
+            }
+            if p.busy <= now {
+                for at in p.mic.drain(..) {
+                    p.said.insert(p.call.frames(), at);
+                    p.call.say(&f, at, now);
+                }
+            } else if p.mic.len() > 4 {
+                p.mic.pop_front();
+            }
         }
         if self.plan.video && (t % 33_000) < MS && t > 200 * MS {
             let o = p.call.order(now);
             p.encoder.credit = (p.encoder.credit + f64::from(o.each) / 30.0).min(1.0);
-            if o.go && p.encoder.credit > 0.99 {
+            if o.go && p.encoder.credit > 0.99 && work(&mut p.busy, o.lines) {
                 p.encoder.credit -= 1.0;
                 let even = f64::from(o.bits) / 8.0 / f64::from(o.each);
-                let key = o.whole;
+                let other = p.seen.lines.last().is_some_and(|l| l.1 != o.lines);
+                let key = o.whole || self.plan.decoder.is_some() && other;
                 let e = &mut p.encoder;
                 let wild = (self.dice.bell() * 0.2).exp();
                 let aim = (even - e.debt / 12.0).max(even * 0.3);
-                let len = (aim * wild * if key { 5.0 } else { 1.0 }).max(200.0);
+                let len = (aim * wild * if key { (1.0 + f64::from(o.each) * 0.4).min(5.0) } else { 1.0 }).max(200.0);
                 e.debt = (e.debt + len - even).max(-even * 5.0);
                 e.count += 1;
                 let spare = e.layers && !key && e.count.is_multiple_of(2);
+                p.taken.insert(p.next_picture, now);
                 p.encoded.push_back((now + 15 * MS, now, paint(p.next_picture, len as usize), key, spare));
                 p.next_picture += 1;
                 p.seen.lines.push((now, o.lines));
@@ -444,16 +529,27 @@ impl World {
             let (_, taken, b, key, spare) = p.encoded.pop_front().unwrap();
             p.call.picture(Codec::Hevc, &b, key, spare, taken, now);
         }
-        while let Some(f) = p.call.ear.want(now) {
-            let n = u32::from_be_bytes(f[..4].try_into().unwrap());
-            p.call.ear.decoded(Some(&tone(n)));
+        while let Some(f) = (p.busy <= now).then_some(&mut p.call.ear).and_then(|e| e.want(now)) {
+            // One that the other side made itself, since nobody speaks there.
+            let n = f.first_chunk().map(|n| u32::from_be_bytes(*n));
+            p.call.ear.decoded(Some(&n.map_or(vec![0; 960], tone)));
         }
-        if t.is_multiple_of(10 * MS) {
-            if let Some(at) = p.call.ear.position().filter(|_| zero > 0) {
-                p.seen.voice.push((now, (now as i64 - zero as i64 - at).max(0) as Time + DEVICES));
+        // The speaker has sound for 40 ms, and after that nothing comes out of it.
+        p.ticks += u64::from(t.is_multiple_of(10 * MS));
+        if p.ticks > 4 {
+            p.ticks = 4;
+            p.holes.push(t);
+        }
+        while p.ticks > 0 && p.busy <= now {
+            p.ticks -= 1;
+            if let Some(at) = p.call.ear.position().filter(|at| zero > 0 && *at >= 0) {
+                let (frame, rest) = ((at as Time / (20 * MS)) as u32, at as Time % (20 * MS));
+                let was = other.said.get(&frame).map_or(zero + at as Time, |t| t + rest);
+                p.seen.voice.push((now, now.saturating_sub(was) + DEVICES));
             }
             let out: [i16; TICK] = p.call.ear.play(now);
             assert!(out.len() == RATE / 100);
+            p.call.played(now, 1);
         }
         if t.is_multiple_of(100 * MS) {
             p.seen.made.push((now, p.call.ear.made, p.call.ear.played));
@@ -462,17 +558,22 @@ impl World {
             p.seen.queue.push((now, n.queue));
             p.seen.rate.push((now, n.rate));
         }
-        while let Some((s, show, wait)) = p.call.look() {
+        // Somebody whose decoder is slow doesn't come for the next one before.
+        while now >= p.looks {
+            let Some((s, show, wait)) = p.call.look(now) else { break };
+            p.looks = now
+                + self.plan.slow_eyes.iter().find(|s| (s.0..s.1).contains(&t)).map_or(0, |s| s.2)
+                + self.plan.decoder.map_or(0, |d| (d * (f64::from(theirs) / 1080.0).powi(2) * 1000.0) as Time);
             let number = u32::from_be_bytes(s.bytes[..4].try_into().unwrap());
             assert!(s.bytes == paint(number, s.bytes.len()), "a picture was damaged");
-            if show {
+            if work(&mut p.busy, theirs) && show {
                 p.shown.push(std::cmp::Reverse((now + wait.max(10 * MS), number, s.time)));
             }
         }
         while p.shown.peek().is_some_and(|s| s.0 .0 <= now) {
-            let (_, _, time) = p.shown.pop().unwrap().0;
+            let (_, number, time) = p.shown.pop().unwrap().0;
             let time = u64::from(time) * MS;
-            p.seen.pictures.push((now, now + p.call.screen - (zero + time)));
+            p.seen.pictures.push((now, (now + p.call.screen).saturating_sub(other.taken[&number])));
             if let Some(v) = p.call.ear.position() {
                 p.seen.apart.push((now, v - p.call.speaker as i64 - (time as i64 - p.call.screen as i64)));
             }

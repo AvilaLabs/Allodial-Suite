@@ -1,7 +1,7 @@
 //! One program for one person, as a set of commands. Each takes a few byte strings and gives back JSON, or the bytes of a
 //! file. The phone app calls them over JNI, and the program in the terminal calls them for each line that is typed.
 
-use crate::calls::Calls;
+use crate::calls::{goes_on, Calls};
 use crate::games;
 use crate::json::{object, Json};
 use crate::keep::Folder;
@@ -289,6 +289,7 @@ impl App {
             stop: Mutex::new(false),
             wake: Condvar::new(),
             news: Condvar::new(),
+            rest: Default::default(),
         });
         let (s, host) = (shared.clone(), line::at(&i.settings.host));
         i.shared = Some(shared);
@@ -323,6 +324,23 @@ impl App {
         let ok = |()| b"{}".to_vec();
         if what.starts_with("call-") {
             return self.calls.command(args);
+        }
+        // For a phone that nobody looks at: that it is so, one turn, and waiting until that is done.
+        if let "asleep" | "turn" | "rested" = what {
+            let s = lock(&self.inner).shared.clone();
+            let mut done = false;
+            if let Some(s) = s {
+                match what {
+                    "asleep" => {
+                        let is = a.num::<u8>()? == 1;
+                        s.asleep(is);
+                        self.calls.asleep(is);
+                    }
+                    "turn" => s.turn(),
+                    _ => done = s.rested(Duration::from_millis(a.num::<u64>()?.min(60_000))),
+                }
+            }
+            return Ok(object(|j| j.flag("done", done)).into_bytes());
         }
         if what == "wait" {
             return self.wait(a.num()?, a.num()?).map(String::into_bytes);
@@ -669,6 +687,32 @@ impl App {
                 let id = change(&s, |p, now| p.write(n, text, how, now, r))?;
                 Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
             }
+            // The last calls with everybody.
+            "calls" => {
+                let p = lock(&s.phone);
+                let is = |e: &Entry| matches!(e.body, Body::Said(What::Call { .. })) && !e.hidden();
+                let of = p.contacts.iter().flat_map(|c| c.log.values().map(move |e| (c, e)));
+                let mut all: Vec<_> = of.filter(|(_, e)| is(e)).collect();
+                all.sort_by_key(|(_, e)| std::cmp::Reverse(e.at));
+                Ok(object(|j| {
+                    j.list("calls", |j| {
+                        for (c, e) in all.into_iter().take(200) {
+                            let Body::Said(What::Call { video, ended, seconds, .. }) = &e.body else { continue };
+                            j.object(|j| {
+                                j.num("n", c.n);
+                                j.put("id", &hexed(&e.id));
+                                j.num("at", e.at);
+                                j.flag("mine", e.mine);
+                                j.put("text", called(e, *video, *ended));
+                                j.flag("video", *video);
+                                j.flag("missed", !e.mine && is_missed(e, *ended));
+                                j.num("seconds", seconds);
+                            });
+                        }
+                    })
+                })
+                .into_bytes())
+            }
             "react" => {
                 let (n, to, mark) = (a.num()?, a.id()?, a.text()?);
                 change(&s, |p, now| p.react(n, to, mark, now, r)).map(ok)
@@ -742,6 +786,15 @@ impl App {
                 Ok(())
             })
             .map(ok),
+            // Whether nobody rings for messages, neither from here nor to here.
+            "quiet" => {
+                let quiet = a.num::<u8>()? == 1;
+                change(&s, |p, now| {
+                    p.set_quiet(quiet, now, &mut random);
+                    Ok(())
+                })
+                .map(ok)
+            }
             "seal-days" => {
                 let days = a.num()?;
                 change(&s, |p, _| {
@@ -843,7 +896,11 @@ impl App {
                 continue;
             };
             let same = |p: &mut Phone| p.version == version;
-            drop(s.news.wait_timeout_while(lock(&s.phone), left.min(Duration::from_secs(5)), same));
+            drop(s.news.wait_timeout_while(
+                lock(&s.phone),
+                if s.is_asleep() { left } else { left.min(Duration::from_secs(5)) },
+                same,
+            ));
         }
     }
 
@@ -1044,6 +1101,7 @@ fn state(i: &Inner) -> String {
         j.num("moves", p.moves().len());
         j.num("sealed", p.sealed());
         j.num("seal_days", p.seal_days());
+        j.flag("quiet", p.is_quiet());
         j.num("shown", p.shown.len());
         j.num("shown_for", old::SHOWN / 60);
         j.list("contacts", |j| {
@@ -1058,6 +1116,17 @@ fn state(i: &Inner) -> String {
                         j.flag("begun", c.begun());
                     }
                     j.num("unread", c.unread);
+                    j.flag("coming", p.is_coming(c.n));
+                    // How many of them are calls that nobody took, also those that came too late to ring.
+                    if c.unread > 0 {
+                        let mut theirs: Vec<_> = c.log.values().filter(|e| !e.mine && !e.hidden()).collect();
+                        theirs.sort_by_key(|e| std::cmp::Reverse(e.place()));
+                        let calls = theirs.iter().take(c.unread as usize).filter(|e| match e.body {
+                            Body::Said(What::Call { ended, .. }) => is_missed(e, ended),
+                            _ => false,
+                        });
+                        j.num("unread_calls", calls.count());
+                    }
                     let a = p.aside(c.n);
                     j.num("pin", a.pin);
                     j.flag("muted", a.muted);
@@ -1102,7 +1171,7 @@ fn state(i: &Inner) -> String {
                         j.flag("mine", e.mine && e.play.is_none());
                         // One that rang has said so itself. The other came too late to ring.
                         if let (Body::Said(What::Call { ended: how @ (Ended::Missed | Ended::Open), .. }), false) =
-                            (&e.body, e.mine)
+                            (&e.body, e.mine || goes_on(&e.id))
                         {
                             j.put("missed", if *how == Ended::Missed { "rang" } else { "late" });
                         }
@@ -1215,8 +1284,13 @@ fn short(e: &Entry) -> String {
     }
 }
 
+fn is_missed(e: &Entry, ended: Ended) -> bool {
+    ended == Ended::Missed || ended == Ended::Open && !goes_on(&e.id)
+}
+
 /// The line for a call. One that nobody wrote an end for was cut off, or came while this phone was off.
 fn called(e: &Entry, video: bool, ended: Ended) -> &'static str {
+    let ended = if ended == Ended::Open && goes_on(&e.id) { Ended::Talked } else { ended };
     match (ended, e.mine, video) {
         (Ended::Talked, _, true) => "Video call",
         (Ended::Talked, _, false) => "Voice call",
@@ -1388,7 +1462,7 @@ fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, opened: bool) {
                 j.put("text", &format!("{}{long}", called(e, *video, *ended)));
                 j.flag("call", true);
                 j.flag("video", *video);
-                j.flag("missed", !e.mine && matches!(ended, Ended::Missed | Ended::Open));
+                j.flag("missed", !e.mine && is_missed(e, *ended));
                 j.num("seconds", seconds);
             }
             Body::Said(What::Taken) => {

@@ -21,7 +21,7 @@ button.go{background:var(--accent);color:var(--onaccent)}button.no{background:va
 #says b{display:block;font-weight:450;font-size:22px}
 .seen #says{color:#fff;text-shadow:0 1px 6px #000a}
 #keys{position:absolute;left:0;right:0;bottom:30px;display:flex;justify-content:center;gap:12px;flex-wrap:wrap}
-#numbers{position:absolute;left:14px;bottom:14px;margin:0;font:12px/1.45 ui-monospace,monospace;color:var(--mid);white-space:pre}
+#numbers{position:absolute;left:14px;bottom:14px;margin:0;font:12px/1.45 ui-monospace,monospace;color:var(--mid);white-space:pre-wrap;max-width:46ch;user-select:text}
 [hidden]{display:none!important}
 </style>
 <div id="live" role="status" hidden></div>
@@ -36,7 +36,7 @@ button.go{background:var(--accent);color:var(--onaccent)}button.no{background:va
 <script id="work" type="text/worker">
 'use strict';
 // There are two of these, one for the voice and one for the pictures, so that the voice never waits for a picture.
-let secret, base, screen, pen, play, over = false, thrifty = false, turn = 0, tests = false;
+let secret, base, screen, pen, play, over = false, thrifty = false, turn = 0, tests = false, pause = {};
 const text = new TextEncoder(), words = new TextDecoder();
 async function run(...args) {
   const all = args.map(a => a instanceof Uint8Array ? a : text.encode(String(a)));
@@ -52,20 +52,76 @@ const EXTRA = {1: {avc: {format: 'annexb'}}, 2: {hevc: {format: 'annexb'}}, 3: {
 const wide = lines => Math.floor((lines * 16 / 9 + 8) / 16) * 16;
 const how = (codec, lines, bits, hard) => ({codec: NAMES[codec], width: wide(lines), height: lines, bitrate: bits, framerate: 30,
   latencyMode: 'realtime', bitrateMode: 'variable', hardwareAcceleration: hard, ...EXTRA[codec]});
-const hard = {};
-// What the graphics chip can do, and otherwise what the processor manages.
+const CHIP = 'prefer-hardware', PROCESSOR = 'prefer-software', PLACE = {[CHIP]: 'on the graphics chip', [PROCESSOR]: 'on the processor'}, KIND = {1: 'H.264', 2: 'HEVC', 3: 'AV1'};
+const makes = {}, reads = {};
+const isYes = (what, config) => what.isConfigSupported(config).then(r => r.supported, () => false);
+// What the graphics chip can do, and otherwise H.264, which takes the least of a processor. These are the largest sizes that are ever tried. Which
+// one it really is depends on what works in the call.
 async function can() {
   const out = [];
   for (const codec of [3, 2, 1]) {
-    let to = 0, from = 0;
-    for (const [kind, sizes] of [['prefer-hardware', [1080, 720]], ['no-preference', [540]]]) for (const lines of sizes) {
-      if (!to && (await VideoEncoder.isConfigSupported(how(codec, lines, 1e6, kind)).catch(() => ({}))).supported) { to = lines; hard[codec] = kind; }
-      if (!from && (await VideoDecoder.isConfigSupported({codec: NAMES[codec], codedWidth: wide(lines), codedHeight: lines, hardwareAcceleration: kind})
-        .catch(() => ({}))).supported) from = 1080;
+    const most = {to: 0, from: 0};
+    for (const [kind, to, from] of [[CHIP, [1080, 720], [1080, 720]], [PROCESSOR, [540], [720]]]) {
+      if (kind === PROCESSOR && codec !== 1) continue;
+      for (const lines of to) if (!most.to && await isYes(VideoEncoder, how(codec, lines, 1e6, kind))) { most.to = lines; makes[codec] = kind; }
+      for (const lines of from) if (!most.from && await isYes(VideoDecoder, {codec: NAMES[codec], codedWidth: wide(lines), codedHeight: lines, hardwareAcceleration: kind})) { most.from = lines; reads[codec] = kind; }
     }
-    if (to && from) out.push(codec, to >> 8, to & 255, from >> 8, from & 255);
+    if (most.to || most.from) out.push(codec, most.to >> 8, most.to & 255, most.from >> 8, most.from & 255);
   }
   await run('call-can', new Uint8Array(out));
+}
+// Something that should come at even times: how often it came, the gaps, and how long the work for one took.
+class Beat {
+  constructor() { this.count = this.longest = this.over100 = this.over250 = 0; this.last = 0; this.works = []; this.all = []; }
+  beat(now) {
+    if (this.last) {
+      const gap = now - this.last;
+      this.longest = Math.max(this.longest, gap);
+      if (gap > 100) this.over100++;
+      if (gap > 250) this.over250++;
+    } else this.from = now;
+    this.last = now;
+    this.count++;
+    this.all.push(now);
+    while (this.all[0] < now - 3000) this.all.shift();
+  }
+  took(ms) { this.works.push(ms); if (this.works.length > 60) this.works.shift(); }
+  // What nine of ten stay within.
+  within() { return this.works.slice().sort((a, b) => a - b)[Math.floor(this.works.length * .9)] || 0; }
+  gap(now) { return this.all.reduce(([most, was], t) => [Math.max(most, t - was), t], [0, this.all[0] || now])[0]; }
+  rests() { this.last = 0; this.all = []; }
+  says() {
+    const s = (this.last - this.from) / 1000;
+    return {rate: s > 0 ? Math.round((this.count - 1) / s * 10) / 10 : 0, longest: Math.round(this.longest), over100: this.over100, over250: this.over250, ms: Math.round(this.within())};
+  }
+}
+// How large a picture may be here. It gets smaller as soon as they don't come evenly, and larger only after some time in which all was well, later
+// each time that it was too early. Steady goes before sharp.
+class Size {
+  constructor(steps, at) { this.steps = steps; this.at = at; this.since = this.good = 0; this.rest = 6000; this.rose = 0; }
+  now() { return this.steps[this.at]; }
+  look(now, bad, well) {
+    if (now < this.since + 1500) return false;
+    if (bad) {
+      this.good = 0;
+      if (!this.at) return false;
+      if (this.rose && now < this.rose + this.rest * 2) this.rest = Math.min(this.rest * 2, 120000);
+      this.at--; this.since = now; this.rose = 0;
+      return true;
+    }
+    if (!well) { this.good = 0; return false; }
+    this.good ||= now;
+    if (now < this.good + this.rest || this.at + 1 >= this.steps.length) return false;
+    this.at++; this.since = this.rose = now; this.good = 0;
+    return true;
+  }
+}
+const tells = {};
+function tell(way, beat, codec, kind, lines, camera) {
+  const now = performance.now();
+  if (now < (tells[way] || 0) + 1000) return;
+  tells[way] = now;
+  postMessage({way, ...beat.says(), codec: KIND[codec], place: PLACE[kind], lines, camera});
 }
 // -- the voice
 async function speak(from) {
@@ -151,56 +207,97 @@ async function hear() {
 }
 // -- the pictures
 async function film(from) {
-  let encoder, is = '', last = 0, asked = 0, busy = Promise.resolve(), waiting = 0, order, told = 0;
+  let encoder, is = '', last = 0, asked = 0, busy = Promise.resolve(), waiting = 0, order, told = 0, size, due = 0, missed = 0, wanted = 0, fails = 0, count = 0, rests = 0;
+  const beat = new Beat(), camera = new Beat();
   const at = new Map();
   const r = from.getReader();
   for (;;) {
     const {value: f, done} = await r.read();
     if (done || over) { if (f) f.close(); break; }
     const now = performance.now();
+    camera.beat(now);
     try {
       // It comes along with the answer to the last picture, if there was one lately.
       if (!order || now > told + 150) { order = await run('call-order'); told = performance.now(); }
       const o = order, v = new DataView(o.buffer, o.byteOffset);
-      const [go, whole, bits, lines, each, codec] = [o[0], o[1], v.getUint32(2), v.getUint16(6), o[8], o[9]];
-      if (!go) order = null;
-      if (!go || waiting > 1 || now - last < 1000 / each - 12) { f.close(); continue; }
+      const [go, whole, bits, most, asks, codec] = [o[0], o[1], v.getUint32(2), v.getUint16(6), o[8], o[9]];
+      if (!go) { order = null; due = 0; }
+      if (pause.sent) beat.rests();
+      size ||= makes[codec] === CHIP ? new Size([[360, 30], [540, 30], [720, 30], [1080, 30]], 2) : new Size([[180, 15], [270, 20], [360, 30], [540, 30]], 2);
+      // Only a picture that is due counts, and one that had to be left out because the last ones aren't done is one too many.
+      const lines = Math.min(most, size.now()[0]), each = Math.min(asks, size.now()[1]);
+      // Half of the time between two may be missing, since none comes at exactly even times. On average there are still no more than asked for.
+      if (!go || now < due - 500 / each) { f.close(); continue; }
+      due = Math.max(due, now - 1000 / each) + 1000 / each;
+      wanted++;
+      const full = waiting > 2 || encoder && encoder.state === 'configured' && encoder.encodeQueueSize > 2;
+      if (full) missed++;
+      if (wanted >= 30) {
+        // A smaller size only helps if it is the picture that takes long, and not something else that held us up. A larger one is of use only
+        // if it would be taken.
+        const slow = beat.within() > 700 / each;
+        if (size.look(now, missed > 3 && slow || beat.within() > 2500 / each, missed < 2 && !slow && most > lines)) beat.works = [];
+        wanted = missed = 0;
+      }
+      if (full) { f.close(); continue; }
       last = now;
       const kind = codec + ' ' + lines, rate = Math.round(bits / 5e4) * 5e4 || 5e4;
       // It takes a moment until it is there, and one is enough.
       let key = !!whole && now > asked + 300;
       if (!encoder || encoder.state === 'closed' || is.split(' ').slice(0, 2).join(' ') !== kind) {
+        // One that fails again and again gives way to another codec or a smaller size.
+        if (now < rests) { f.close(); continue; }
+        if (encoder && encoder.state === 'closed' && is) {
+          is = '';
+          rests = now + 500;
+          if (++fails >= 3) { fails = 0; await run('call-cannot', encoder.codec, encoder.lines); order = null; f.close(); continue; }
+        }
         if (encoder && encoder.state !== 'closed') encoder.close();
+        count = 0;
         encoder = new VideoEncoder({error: e => console.log(e.message), output: c => {
+          if (++count === 30) fails = 0;
           const b = new Uint8Array(c.byteLength), taken = at.get(c.timestamp) || now;
           c.copyTo(b);
           at.delete(c.timestamp);
+          beat.took(performance.now() - taken);
+          beat.beat(performance.now());
+          tell('sent', beat, codec, makes[codec], +is.split(' ')[1], camera.says().rate);
           waiting++;
           busy = busy.then(async () => { order = await run('call-paint', codec, c.type === 'key' ? 1 : 0, 0, Math.round((performance.now() - taken) * 1000), b); told = performance.now(); })
             .catch(() => {}).then(() => { waiting--; });
         }});
+        Object.assign(encoder, {codec, lines});
         is = '';
         key = true;
       }
-      if (is !== kind + ' ' + rate) encoder.configure(how(codec, lines, rate, hard[codec]));
+      if (is !== kind + ' ' + rate) encoder.configure(how(codec, lines, rate, makes[codec]));
       is = kind + ' ' + rate;
-      if (encoder.encodeQueueSize < 3) {
-        at.set(f.timestamp, now);
-        encoder.encode(f, {keyFrame: key});
-        if (key) asked = now;
-      }
+      at.set(f.timestamp, now);
+      encoder.encode(f, {keyFrame: key});
+      if (key) asked = now;
     } catch (e) { /* the call is over, or there is no such codec */ }
     f.close();
   }
 }
 async function look() {
-  let decoder, codec = 0, no = 0, takes = 20000;
-  const due = new Map();
+  let decoder, codec = 0, no = 0, takes = 20000, size, looked = 0, here = [];
+  const due = new Map(), beat = new Beat();
+  // Smaller pictures are asked for if this computer doesn't manage them evenly although they arrived evenly.
+  const keeps = now => {
+    if (!size || now < looked + 1000) return;
+    looked = now;
+    const came = here.length, uneven = here.reduce(([most, was], t) => [Math.max(most, t - was), t], [0, here[0] || now])[0];
+    here = [];
+    if (came < 5) return;
+    const ms = beat.within(), waits = decoder ? decoder.decodeQueueSize : 0, gap = beat.gap(now);
+    if (size.look(now, waits > 3 || ms > 60 || ms > 25 && gap > uneven + 100, waits < 2 && ms < 25)) { beat.works = []; beat.all = []; run('call-sees', size.now()).catch(() => {}); }
+  };
   const show = f => {
     const d = due.get(f.timestamp);
     due.delete(f.timestamp);
     if (!d || !d.show) { f.close(); return; }
     const now = performance.now(), wait = d.at + d.wait - now;
+    beat.took(now - d.at);
     takes += ((now - d.at) * 1000 + 8000 - takes) / 16;
     const paint = () => {
       const [w, h] = [f.displayWidth, f.displayHeight], across = turn % 2;
@@ -210,25 +307,34 @@ async function look() {
       pen.rotate(turn * Math.PI / 2);
       pen.drawImage(f, -w / 2, -h / 2, w, h);
       f.close();
+      beat.beat(performance.now());
+      tell('shown', beat, codec, reads[codec], Math.min(w, h));
       if (tests) stamp();
     };
     if (wait > 4) setTimeout(paint, wait); else paint();
   };
   while (!over) {
     try {
-      const b = await run('call-look', 200, Math.round(takes));
-      if (b.length < 12) continue;
-      const v = new DataView(b.buffer, b.byteOffset), key = b[1] === 1;
-      if (key && (!decoder || decoder.state === 'closed' || codec !== b[2])) {
-        if (decoder && decoder.state !== 'closed') decoder.close();
-        codec = b[2];
-        decoder = new VideoDecoder({error: () => {}, output: show});
-        decoder.configure({codec: NAMES[codec], optimizeForLatency: true});
-        due.clear();
+      const all = await run('call-looks', 200, Math.round(takes));
+      if (pause.shown) beat.rests();
+      // Before what has come now is in line for the decoder, since that isn't its fault.
+      if (all.length) keeps(performance.now());
+      for (let from = 0; from + 4 < all.length;) {
+        const long = new DataView(all.buffer, all.byteOffset + from).getUint32(0), b = all.subarray(from + 4, from += 4 + long);
+        here.push(performance.now());
+        const v = new DataView(b.buffer, b.byteOffset), key = b[1] === 1;
+        if (key && (!decoder || decoder.state === 'closed' || codec !== b[2])) {
+          if (decoder && decoder.state !== 'closed') decoder.close();
+          codec = b[2];
+          decoder = new VideoDecoder({error: () => {}, output: show});
+          decoder.configure({codec: NAMES[codec], optimizeForLatency: true, hardwareAcceleration: reads[codec]});
+          if (!size) { size = new Size([180, 270, 360, 540, 720, 1080].slice(0, reads[codec] === CHIP ? 6 : 5), 3); await run('call-sees', size.now()); }
+          due.clear();
+        }
+        if (!decoder || decoder.state === 'closed') { await run('call-broken'); break; }
+        due.set(no += 33000, {show: b[0] === 1, at: performance.now(), wait: v.getUint32(3) / 1000});
+        decoder.decode(new EncodedVideoChunk({type: key ? 'key' : 'delta', timestamp: no, data: b.subarray(11)}));
       }
-      if (!decoder || decoder.state === 'closed') { await run('call-broken'); continue; }
-      due.set(no += 33000, {show: b[0] === 1, at: performance.now(), wait: v.getUint32(3) / 1000});
-      decoder.decode(new EncodedVideoChunk({type: key ? 'key' : 'delta', timestamp: no, data: b.subarray(11)}));
     } catch (e) { await new Promise(r => setTimeout(r, 100)); }
   }
 }
@@ -247,7 +353,7 @@ onmessage = async e => {
   if (m.screen) { screen = m.screen; pen = screen.getContext('2d', {willReadFrequently: tests}); look(); }
   if (m.voice) speak(m.voice).catch(() => {});
   if (m.pictures) film(m.pictures);
-  if ('thrifty' in m) { thrifty = m.thrifty; turn = m.turn; }
+  if ('thrifty' in m) { thrifty = m.thrifty; turn = m.turn; pause = m.pause; }
   if (m.over) over = true;
 };
 </script>
@@ -290,7 +396,7 @@ async function run(...args) {
   return words.decode(r.subarray(1));
 }
 const does = (...a) => run(...a).catch(e => { $('problem').textContent = e.message; });
-let works = [], sound, media, now = {}, began = false, shown = '', results = {pictures: [], beeps: [], lines: 0};
+let works = [], sound, media, now = {}, began = false, shown = '', results = {pictures: [], beeps: [], lines: 0}, even = {};
 function worker() {
   works = ['voice', 'pictures'].map(kind => {
     const w = new Worker(blob('work'));
@@ -298,6 +404,7 @@ function worker() {
     w.onmessage = e => {
       const at = sound && sound.getOutputTimestamp();
       if (e.data.beep && at) results.beeps.push((performance.timeOrigin + at.performanceTime + (e.data.beep - at.contextTime) * 1000) % 1000);
+      if (e.data.way) even[e.data.way] = e.data;
       if (e.data.picture !== undefined) { results.pictures.push([Math.round(performance.now()), e.data.picture]); results.lines = e.data.lines; }
     };
     return w;
@@ -348,7 +455,11 @@ function begin() {
   }
   if (media.getVideoTracks().length) { $('own').srcObject = media; $('own').hidden = false; does('call-picture', 1, 0); }
 }
+// How even the pictures are, in one line that can be copied.
+const evenly = w => { const e = even[w]; return `${w} ` + (e ? `${e.rate}/s, longest gap ${e.longest} ms, ${e.over100} over 100 ms, ${e.over250} over 250 ms, ${e.lines} lines, ${e.codec} ${e.place}, nine of ten within ${e.ms} ms` + (e.camera ? `, camera ${e.camera}/s` : '') : 'nothing'); };
 function close() {
+  if (even.sent || even.shown) run('call-line', `${evenly('sent')} | ${evenly('shown')}`).catch(() => {});
+  even = {};
   works.forEach(w => w.postMessage({over: true}));
   const [all, a, m] = [works, sound, media];
   if (m) m.getTracks().forEach(t => t.stop());
@@ -369,20 +480,29 @@ function key(name, kind, tap) {
   b.textContent = name; b.className = kind; b.onclick = tap;
   $('keys').append(b);
 }
-const ENDS = {missed: 'No answer', declined: 'Declined', busy: 'In another call', failed: 'Not connected', talked: 'Call ended'};
+let sided = '';
+const ENDS = {missed: 'No answer', declined: 'Declined', busy: 'In another call', failed: 'Not reached', talked: 'Call ended'};
 function show(s) {
   const was = now.state;
+  // Something of a call that doesn't ring here yet.
+  if (s.state === 'comes') s = {version: s.version};
   now = s;
   $('people').hidden = !!s.state; $('call').hidden = !s.state;
   if (!s.state) return;
   $('name').textContent = s.name;
-  $('state').textContent = {calling: 'Calling', rings: 'Ringing', incoming: s.video ? 'Video call' : 'Voice call', talking: s.weak ? 'Weak connection' : s.their_muted
-    ? 'Their microphone is off' : '', over: ENDS[s.why] + (s.trouble ? '. ' + s.trouble : '')}[s.state];
-  works.forEach(w => w.postMessage({thrifty: s.thrifty, turn: s.their_turn}));
+  $('state').textContent = {calling: 'Calling', rings: 'Ringing', incoming: s.video ? 'Video call' : 'Voice call', talking: s.held ? 'On hold' : s.their_held ? 'They put the call on hold' : s.gone ? 'Reconnecting' : s.waits ? 'This computer has too much to do, and your picture waits' : s.narrow ? 'The network is too slow for your picture' : s.their_busy ? 'Their phone has too much to do, and their picture waits' : s.their_narrow ? 'Their network is too slow for a picture' : s.weak ? 'Weak connection'
+    : s.their_weak ? 'Their connection is weak' : s.their_muted ? 'Their microphone is off' : '', over: ENDS[s.why] + (s.trouble ? '. ' + s.trouble : '')}[s.state];
+  // While nothing is meant to come, a gap isn't one.
+  const waits = s.state !== 'talking' || s.held || s.their_held;
+  works.forEach(w => w.postMessage({thrifty: s.thrifty, turn: s.their_turn, pause: {sent: waits || s.waits, shown: waits || !s.their_picture}}));
   if (s.state === 'talking' && !began && media) begin();
+  // For a test in which the program was told to call by somebody else.
+  if (test === 'sound' && s.state === 'talking' && !sound) open(false).then(begin);
   $('theirs').hidden = !(s.state === 'talking' && s.their_picture);
   $('call').className = $('theirs').hidden ? '' : 'seen';
-  const kind = s.state + s.muted + s.video;
+  const x = s.side && s.side.state !== 'over' ? s.side : null;
+  if (x) $('state').textContent += (x.state === 'incoming' ? '. ' + x.name + ' is calling' : '. ' + x.name + ' is on hold');
+  const kind = s.state + s.muted + s.video + s.held + (x ? x.id + x.state : '');
   if (kind !== shown) {
     shown = kind;
     $('keys').replaceChildren();
@@ -392,10 +512,19 @@ function show(s) {
       key('Answer', 'go', () => answer(s.video));
     } else if (s.state !== 'over') {
       key(s.muted ? 'Microphone on' : 'Microphone off', '', () => does('call-mute', s.muted ? 0 : 1));
+      if (x && x.state === 'incoming') {
+        key('Decline ' + x.name, 'no', () => does('call-side-end'));
+        key('Hold and answer', 'go', () => does('call-swap'));
+        key('End and answer', '', () => does('call-swap', 1));
+      } else if (x) key('Switch', '', () => does('call-swap'));
+      else if (s.state === 'talking') key(s.held ? 'Go on' : 'Hold', '', () => does('call-hold', s.held ? 0 : 1));
       key('Hang up', 'no', () => does('call-end'));
     }
   }
+  if (x && x.state === 'incoming' && (!sided || sided !== x.id)) { sided = x.id; does('call-rings'); }
   if (s.state === 'over' && was !== 'over') { close(); setTimeout(() => does('call-seen'), test ? 200 : 2000); }
+  // Now somebody can see it, and the caller is told.
+  if (s.state === 'incoming' && was !== 'incoming') does('call-rings');
   if (test === 'answer' && s.state === 'incoming' && was !== 'incoming') answer(s.video);
 }
 async function people() {
@@ -423,8 +552,8 @@ async function people() {
     try {
       const n = JSON.parse(await run('call-numbers'));
       $('numbers').textContent = `${n.direct ? 'direct' : 'through the server'}\nround trip ${n.round} ms, queue ${n.queue} ms\nup to ${n.rate / 1000 | 0} kbit/s, ${n.loss / 10} % lost`
-        + `\nvoice waits ${n.waits} ms, ${n.voice_made} of ${n.voice_played} made up`;
-      if (test) { document.title = 'r'; await run('call-result', JSON.stringify({...results, numbers: n})); }
+        + `\nvoice waits ${n.waits} ms, ${n.voice_made} of ${n.voice_played} made up\n${evenly('sent')}\n${evenly('shown')}`;
+      if (test) { document.title = 'r'; await run('call-result', JSON.stringify({...results, even, numbers: n})); }
     } catch (e) { /* it has just ended */ }
   }, 1000);
   if (test && test.startsWith('call')) setTimeout(() => call(Number(test.slice(4)), true), 1500);

@@ -59,7 +59,7 @@ impl Pair {
             if self.now.is_multiple_of(10 * MS) {
                 self.call.ear.play(self.now);
             }
-            while self.call.look().is_some() {}
+            while self.call.look(self.now).is_some() {}
         }
         out
     }
@@ -83,7 +83,7 @@ fn rubbish_with_the_right_keys() {
             let from = if i % 7 == 0 { SocketAddr::from(([10, 1, 1, i as u8], 4000 + i as u16)) } else { host() };
             p.raw(&b, from);
             if i % 4 == 0 {
-                p.call.say(&[1; 80], p.now);
+                p.call.say(&[1; 80], p.now, p.now);
                 let now = p.now;
                 if p.call.order(now).go {
                     p.call.picture(Codec::H264, &[7; 5000], i % 40 == 0, false, now, now);
@@ -142,7 +142,7 @@ fn a_named_address_isnt_flooded() {
     let mut bytes = 0;
     for i in 0..60_000u64 {
         if i % 20 == 0 {
-            p.call.say(&[1; 80], p.now);
+            p.call.say(&[1; 80], p.now, p.now);
             p.tell(&[Part::Voice { no: i as u32 / 20, frames: vec![vec![2, 1, 1]] }]);
         }
         if i % 5000 == 0 {
@@ -200,7 +200,7 @@ fn a_voice_has_one_length() {
         }
         // Silence is short, and one is too long.
         let frame = vec![1; [80, 3, 41, 0, 200][i as usize % 5]];
-        p.call.say(&frame, p.now);
+        p.call.say(&frame, p.now, p.now);
         p.tell(&[Part::Voice { no: i, frames: vec![vec![1, 1]] }, Part::Noted(100)]);
         for s in p.pass(20 * MS) {
             *sizes.entry(s.1).or_insert(0) += 1;

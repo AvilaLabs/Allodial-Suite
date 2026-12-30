@@ -39,6 +39,8 @@ final class People extends Page {
     private TextView version, line, moves;
     /** Asked until somebody has chosen, once there is somebody to hear from. */
     private LinearLayout offer;
+    private Reach.Need offered;
+    private boolean offers;
     private String shown = "";
     private final Map<Integer, Row> rows = new HashMap<>();
     /** The one whose buttons are open at the side. */
@@ -55,14 +57,17 @@ final class People extends Page {
         LinearLayout says = Look.column(on);
         says.setPadding(side, 0, side, 0);
         version = Look.add(says, Look.text(on, "", 14, R.color.dim), 0);
+        int[] taps = {0};
+        version.setOnClickListener(v -> {
+            if (++taps[0] % 5 == 0) on.push(new Gauge.Show(on));
+        });
+        version.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         line = Look.add(says, Look.text(on, "", 14, R.color.mid), 6);
         line.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         line.setVisibility(View.GONE);
         moves = Look.pill(on, Look.FULL, "", () -> on.act(() -> Core.json("move"), on::fresh));
         Look.add(says, moves, 14);
         offer = Look.add(says, Look.column(on), 14);
-        Look.line(Look.card(offer, 0), R.drawable.i_bell, "Get messages and calls while the app is closed?", "Now they only arrive while it is open.",
-            Look.small(on, R.drawable.i_next, R.color.dim), () -> Stay.choose(on));
         Look.add(c, says, 0);
         pins = Look.add(c, new Pins(), 12);
         list = Look.add(c, Look.column(on), 8);
@@ -177,7 +182,7 @@ final class People extends Page {
         moves.setText(m == 1 ? "Tell one contact about this phone" : "Tell " + m + " contacts about this phone");
         JSONArray all = s.optJSONArray("contacts");
         boolean others = all != null && all.length() > (Person.find(s, SELF) == null ? 0 : 1);
-        offer.setVisibility(others && !Stay.kept(on).contains("stay") ? View.VISIBLE : View.GONE);
+        offer(others ? Ask.tells(on) : null);
         String now = String.valueOf(all);
         if (all == null || now.equals(shown)) return;
         boolean first = shown.isEmpty();
@@ -743,6 +748,18 @@ final class People extends Page {
         on.getSystemService(ClipboardManager.class).setPrimaryClip(d);
     }
 
+    /** Something stands in the way of calls and messages. At first it asks, and later it says so if something has changed. */
+    private void offer(Reach.Need n) {
+        offer.setVisibility(n == null ? View.GONE : View.VISIBLE);
+        boolean again = Ask.asked(on);
+        if (n == null || n == offered && again == offers) return;
+        offered = n;
+        offers = again;
+        offer.removeAllViews();
+        Look.line(Look.card(offer, 0), R.drawable.i_bell, again ? "Calls may not reach you" : "Let calls and messages reach you",
+            again ? Reach.why(n) : "Android wants you to allow it first.", Look.small(on, R.drawable.i_next, R.color.dim), () -> Ask.show(on));
+    }
+
     /** What nobody should have to find out by themselves. */
     static final class Limits extends Page {
         Limits(MainActivity on) { super(on); }
@@ -753,7 +770,8 @@ final class People extends Page {
             for (String s : new String[] {
                 Stay.mode(on) == Stay.OFF
                     ? "It runs only while it is open. When you close it, nothing arrives, and the host sees that you are away."
-                    : "Messages arrive while it is closed too. The host sees whenever your phone is connected to it.",
+                    : on.state().optBoolean("quiet") ? "Messages arrive while it is closed too. The host sees whenever your phone is connected to it."
+                    : "Messages arrive while it is closed too. The host sees whenever your phone is connected to it, and when you write to somebody.",
                 own ? "Somebody who has broken into your phone reads what you read. If you type your key then, they get that too."
                     : "Somebody who has broken into your phone reads what you read. Only what the signing device shows is safe from them.",
                 "The other person can show your messages to anybody. Those that disappear too, if they take a picture first.",

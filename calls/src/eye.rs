@@ -1,5 +1,6 @@
 //! The picture as it comes in: parts become pictures, lost ones are repaired, and they go to the decoder in an order that it can use.
 
+use crate::log::Log;
 use crate::mend::Mender;
 use crate::wire::Piece;
 use crate::{Time, MS};
@@ -43,23 +44,30 @@ pub struct Eye {
     pub taken: u64,
     /// Packets that only a repair brought.
     pub mended: u64,
+    /// The newest packet so far, and when the last one came.
+    newest: u32,
+    now: Time,
+    pub log: Log,
 }
 
 impl Eye {
     pub fn piece(&mut self, id: u32, bytes: &[u8], now: Time) {
         let got = self.mender.packet(id, bytes);
         self.mended += got.len().saturating_sub(1) as u64;
-        self.place(got, now);
+        let late = id < self.newest;
+        self.newest = self.newest.max(id);
+        self.place(got, now, late.into());
     }
 
     pub fn repair(&mut self, seed: u16, first: u32, count: u8, bytes: &[u8], now: Time) {
         let got = self.mender.repair(seed, first, count.into(), bytes);
         self.mended += got.len() as u64;
-        self.place(got, now);
+        self.place(got, now, 2);
     }
 
-    fn place(&mut self, got: Vec<(u32, Vec<u8>)>, now: Time) {
-        for (_, b) in got {
+    fn place(&mut self, got: Vec<(u32, Vec<u8>)>, now: Time, how: u64) {
+        self.now = now;
+        for (i, (_, b)) in got.into_iter().enumerate() {
             let Some(p) = Piece::read(&b) else { continue };
             // What came too late, or claims to be from another time.
             if self.done.is_some_and(|d| p.picture <= d || (p.picture - d > 3000 && !p.key)) {
@@ -79,6 +87,13 @@ impl Eye {
             if part.pieces.len() == count && part.pieces[usize::from(p.index)].is_none() {
                 part.pieces[usize::from(p.index)] = Some(p.bytes);
                 part.left -= 1;
+                if part.left == 0 {
+                    // The first is the packet itself, and what follows a repair has made.
+                    let how = if i > 0 { 2 } else { how };
+                    let bytes = part.pieces.iter().flatten().map(Vec::len).sum::<usize>() as u64;
+                    let (number, first) = (p.picture.into(), part.since);
+                    self.log.add('r', &[number, bytes, p.key.into(), p.back.into(), first, now, how]);
+                }
             }
         }
         while self.parts.len() > WAIT {
@@ -98,10 +113,17 @@ impl Eye {
                 return;
             };
             let p = self.parts.remove(&n).expect("just found");
-            self.parts = self.parts.split_off(&n);
+            let rest = self.parts.split_off(&n);
+            for m in std::mem::replace(&mut self.parts, rest).into_keys() {
+                self.log.why('x', &[m.into(), self.now], if p.key { 'n' } else { 'b' });
+            }
             if p.key {
                 self.bases.clear();
                 self.blind = false;
+                // Those that still wait for the decoder are older, and nothing builds on them any more.
+                for s in self.ready.drain(..) {
+                    self.log.why('x', &[s.number.into(), self.now], 'n');
+                }
             }
             if !p.spare {
                 self.bases.push_back(n);
@@ -201,6 +223,18 @@ mod tests {
         send(&mut e, pieces(6, 2, false, 0), 9);
         assert_eq!(numbers(&mut e), [6]);
         assert!(e.stuck().is_none());
+    }
+
+    #[test]
+    fn a_whole_one_ends_the_line_before_the_decoder() {
+        let mut e = Eye::default();
+        for n in 0..12 {
+            e.piece(n, &pieces(n, 1, false, u8::from(n > 0))[0], 0);
+        }
+        assert_eq!(e.waiting(), 12);
+        e.piece(12, &pieces(12, 1, false, 0)[0], 0);
+        e.piece(13, &pieces(13, 1, false, 1)[0], 0);
+        assert_eq!(numbers(&mut e), [12, 13]);
     }
 
     #[test]
