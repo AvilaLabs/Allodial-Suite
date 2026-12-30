@@ -495,9 +495,9 @@ Mail.Box = class {
     }
     this.tell();
   }
-  async close() { clearTimeout(this.timer); this.timer = null; let n = 0; while (this.dirty && n++ < 3) await this.save(true); this.closed = true; this.off?.();
-    // The browser can keep the last text box, and through it Mail. That is little without the mails.
-    for (const m of ['mails', 'folders', 'places', 'in', 'packs', 'letters', 'threads', 'threadOf', 'cache', 'names', 'sizes']) this[m].clear(); }
+  async close() { clearTimeout(this.timer); this.timer = null; let n = 0; while (this.dirty && n++ < 3) await this.save(true); this.closed = true; this.off?.(); }
+  /** After it was closed. The browser can keep the last text box, and through it Mail. That is little without the mails. */
+  empty() { for (const m of ['mails', 'folders', 'places', 'in', 'packs', 'letters', 'threads', 'threadOf', 'cache', 'names', 'sizes']) this[m].clear(); }
 
   // ---- lists and the search ----------------------------------------------------------------------------------------------------------------------------
 

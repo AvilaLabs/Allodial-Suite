@@ -62,7 +62,7 @@ Mail.App = class {
     this.sync?.stop();
     this.calendar?.close();
     await this.calendar?.closing;
-    try { await this.box.close(); } finally {
+    try { await this.box.close(); this.box.empty(); } finally {
       this.release?.(); this.workers.stop(); this.layer.end();
       for (const f of this.offs) f();
       for (const l of this.letters) l.gone();
