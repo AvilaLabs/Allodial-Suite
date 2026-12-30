@@ -27,7 +27,7 @@ await live('phone-server', 7446, async (w) => {
     w.check('the line says where they are', /Saved on this phone/.test(await foot(a)), await foot(a));
     await a.js(`go('storage')`); await w.until('Storage says so too', async () => /Your files are on this phone/.test(await at(a))); await a.shot('phone-server-before');
     await a.click(a.text('Save to a server')); await a.shot('phone-server-sheet'); await a.click(a.text('Use my own server', 'dialog')); await a.shot('phone-server-code');
-    await connect(a, server.code); await w.until('it says what would be sent', async () => /13 files, .* will be will be uploaded, encrypted/.test(await box(a)), 20000); await a.shot('phone-server-yes');
+    await connect(a, server.code); await w.until('it says what would be sent', async () => /13 files, .* will be uploaded, encrypted/.test(await box(a)), 20000); await a.shot('phone-server-yes');
     await a.click(a.text('Move them', 'dialog'));
     await w.until('they are on the server', () => a.js(`/All changes saved/.test($('#foot').textContent)&&S.place.at===S.place.notes&&/[1-9a-f]/.test(S.place.at)`), 60000); await sleep(500); await a.shot('phone-server-after');
     await a.js(`go('computers')`); await sleep(400); w.check('the page about the phone says so', /On your server/.test(await a.js(`$('#page').textContent`)), await a.js(`$('#page').textContent`)); await a.shot('phone-server-page');

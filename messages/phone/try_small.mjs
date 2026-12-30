@@ -19,14 +19,15 @@ const dial = async (what) => { await talk(); const n = screen().find((x) => x.sa
 /** Pictures of the app that arrive at the other one in some seconds. */
 const goes = async (ms) => { const a = seen?.pictures.length || 0; await sleep(ms); return (seen?.pictures.length || 0) - a; };
 
+const late = setTimeout(() => { check('it ends within six minutes', false); end(); }, 360000);
 try {
   await begin();
-  const link = /http:\S+/.exec(await say('calls|7642'))[0];
+  const link = /http:\S+/.exec(await say('calls|7646'))[0];
 
   console.log('\nLeaving while it rings');
   await dial('Video call');
   await until('it rings or calls', async () => (await inCall('calling')) || (await inCall('rings')) || (await inCall('incoming')), 20000);
-  await sleep(2500); home();
+  await sleep(2500); await picture('0-calling'); home();
   await until('it is a small window', isSmall, 8000); await sleep(1500); await picture('1-while-it-rings');
   await page(link, 'answer');
   await until('they talk', () => inCall('talking'), 60000);
@@ -51,4 +52,5 @@ try {
   check('with the voice alone there is no small window', !isSmall()); check('and the call goes on', await inCall('talking'));
   await say('call-end');
 } catch (e) { check('it went through', false, e.stack); }
+clearTimeout(late);
 await end();

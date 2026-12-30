@@ -7,7 +7,7 @@
 // ports 7640 (host) and 7642 (page) of 127.0.0.1. The emulator gets to the first one, over UDP as well, as 10.0.2.2.
 import { readFileSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
-import { APP, adb, begin, check, clock, end, find, inCall, isSmall, last, none, on, page, picture, press, say, screen, seen, sh, sleep, stepsIn, talk, touch, until } from './calls_setup.mjs';
+import { APP, adb, begin, check, clock, end, find, inCall, inTalk, isSmall, last, none, on, page, picture, press, say, screen, seen, sh, sleep, stepsIn, talk, touch, until } from './calls_setup.mjs';
 
 try {
   await begin();
@@ -92,7 +92,7 @@ try {
   console.log('\nThe other one calls');
   await page(link, '');
   // Without this Android cuts the connection when the phone sleeps.
-  sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1200); if (find('Check who it is')) { sh('input keyevent BACK'); await sleep(1200); }
+  sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1200); if (inTalk()) { sh('input keyevent BACK'); await sleep(1200); }
   await press('Turn on notifications', 1500); await press('Allow', 1500); await press(/^allow$/i, 2000);
   sh('input keyevent HOME; input keyevent SLEEP'); await sleep(2500);
   await say('call-start|1|1');
@@ -116,7 +116,7 @@ try {
 
   console.log('\nSomebody whose conversation is muted');
   const holds = async (what) => {
-    sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1200); if (find('Check who it is')) { sh('input keyevent BACK'); await sleep(1200); }
+    sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1200); if (inTalk()) { sh('input keyevent BACK'); await sleep(1200); }
     const n = screen().find((x) => /^Ben/.test(x.says));
     sh(`input swipe ${(n.left + n.right) >> 1} ${(n.top + n.low) >> 1} ${(n.left + n.right) >> 1} ${(n.top + n.low) >> 1} 900`); await sleep(1500);
     await press(what, 1200, true);

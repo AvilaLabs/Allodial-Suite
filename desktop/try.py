@@ -363,7 +363,7 @@ def two_computers(at: pathlib.Path):
         a.js(BUTTON % 'Use my own server')
         a.js(code)
         a.js(BUTTON % 'Connect')
-        a.until('it connects and asks first', "/21 files, .* will be will be uploaded, encrypted/.test(document.querySelector('dialog.server')?.innerText)")
+        a.until('it connects and asks first', "/21 files, .* will be uploaded, encrypted/.test(document.querySelector('dialog.server')?.innerText)")
         a.picture('server')
         a.js(BUTTON % 'Move them')
         time.sleep(0.4)
