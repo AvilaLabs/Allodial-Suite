@@ -437,8 +437,11 @@ async function nextKey(port, { to, only }) {
 let place = { at: null }, moves = null;
 const AWAY = /[1-9a-f]/;
 
+/** The app for phones passes on bytes, and no text. */
+const server = (what) => fetch('/server', { method: 'POST', body: text(what) });
+
 async function askStorage(what = '') {
-  const r = await fetch('/server', { method: 'POST', body: what }), a = await r.text();
+  const r = await server(what), a = await r.text();
   if (!r.ok) throw new Refused(a || 'This Drive can’t use a server.');
   return tellPlace(JSON.parse(a));
 }
