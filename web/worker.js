@@ -8,7 +8,7 @@ const PIECE = 1024 * 1024 - 20;
 const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16, roots: 17, keep: 18, goOn: 19, password: 20, check: 21, cut: 22, sealDraft: 23, openDraft: 24, signNew: 25, signRead: 26, signYes: 27, signUse: 28, signMay: 29, signLook: 30, signGive: 31, signOver: 32, drawing: 33, forApp: 34, share: 35 };
 
 // These are about where the files are.
-Object.assign(ASK, { use: 40, knows: 41, letIn: 42, lacks: 43, bring: 44, pass: 45, stale: 46, full: 47, where: 48, nameNext: 49, lacking: 50, drop: 51, free: 52, gone: 53, lost: 54, plan: 55 });
+Object.assign(ASK, { use: 40, knows: 41, letIn: 42, lacks: 43, bring: 44, pass: 45, stale: 46, full: 47, where: 48, nameNext: 49, lacking: 50, drop: 51, free: 52, gone: 53, lost: 54, plan: 55, meet: 56 });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (s) => new TextEncoder().encode(s), words = (b) => new TextDecoder().decode(b);
@@ -614,6 +614,7 @@ async function doStorage(what, value) {
   if (what === 'plan') return planThere();
   if (what === 'ours') return { server: (await askStorage('ours')).next };
   if (what === 'lost') return told('lost');
+  if (what === 'meet') return told('meet', new Bytes().raw(unhex(place.at)).byte(+value.free).raw(value.lead ? unhex(value.lead) : new Uint8Array(0)));
   if (what === 'gone') { const used = value === place.at; await askStorage('gone ' + value); if (used) place = { ...place, failed: null, moved: true }; }
   else if (what === 'home') await askStorage('home');
   else if (what === 'look') {

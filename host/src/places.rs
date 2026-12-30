@@ -26,13 +26,14 @@
 use crate::copy;
 use crate::disk::{free, DiskHost};
 use crate::guard::{keep_secret, random};
+use crate::meet::{Kept, Rooms};
 use crate::till::{Till, Worth};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 use suite_core::crypto::{sha256, th, Key, Proof};
 use suite_core::disk::{sync_folder, write_whole};
@@ -57,6 +58,8 @@ const AHEAD: u64 = 457 * DAY;
 /// What a place with a plan can download in a calendar month, and how many bytes come in a second after that.
 const TRAFFIC: u64 = 1_000_000_000_000;
 const SLOW: u64 = 125_000;
+/// How many meetings of one place open by themselves.
+const KEPT_MEETINGS: usize = 20;
 /// How many slow downloads of a place wait for each other. More are told to come later, or one place could take every connection.
 const QUEUE: usize = 3;
 /// On how many days in a row the time has to be over before a place is removed. A clock that jumped is noticed before that.
@@ -172,6 +175,8 @@ struct All {
     /// See `Host::which`.
     which: Name,
     till: Option<Till>,
+    /// The address where browsers find meetings, if there are any here.
+    meetings: OnceLock<(String, Arc<Rooms>)>,
     open: Mutex<Known>,
     _alone: fs::File,
 }
@@ -191,6 +196,8 @@ struct Place {
     /// Slow downloads go through here one after the other.
     slow: Mutex<()>,
     waiting: AtomicUsize,
+    /// Held while the list of its meetings is written.
+    meetings: Mutex<()>,
 }
 
 /// What was downloaded since this month began. It is written now and then into the file `traffic`, and a few bytes too few don't matter.
@@ -435,7 +442,24 @@ impl Places {
         }
         sync_folder(&root.join("words"))?;
         let till = Till::open(root)?;
-        Ok(Places(Arc::new(All { root: root.to_path_buf(), which, till, open: Mutex::new(known), _alone: alone })))
+        Ok(Places(Arc::new(All {
+            root: root.to_path_buf(),
+            which,
+            till,
+            meetings: OnceLock::new(),
+            open: Mutex::new(known),
+            _alone: alone,
+        })))
+    }
+
+    /// From here on whoever has a place can hold meetings, which `rooms` serves at this address.
+    pub fn holds_meetings(&self, address: String, rooms: Arc<Rooms>) {
+        for p in lock(&self.0.open).places.values() {
+            for (room, word) in p.kept_meetings() {
+                rooms.keep(room, p.keeps(word));
+            }
+        }
+        let _ = self.0.meetings.set((address, rooms));
     }
 
     /// How many there are.
@@ -555,7 +579,7 @@ impl Known {
 impl Place {
     fn new(folder: PathBuf, about: About) -> Arc<Place> {
         let (about, disk, traffic, slow) = (Mutex::new(about), Mutex::new(None), Mutex::new(None), Mutex::new(()));
-        Arc::new(Place { folder, about, disk, traffic, slow, waiting: AtomicUsize::new(0) })
+        Arc::new(Place { folder, about, disk, traffic, slow, waiting: AtomicUsize::new(0), meetings: Mutex::new(()) })
     }
 
     /// Counts what is downloaded, and gives when the next month begins if it is too much for this one. Only a place with a plan has a limit.
@@ -578,6 +602,40 @@ impl Place {
         }
         *t = Some(new);
         (new.bytes > TRAFFIC).then(|| (days_before(month + 1) - EPOCH) * DAY)
+    }
+
+    /// The meetings that open by themselves: what each is known by, and the hash of the word of who leads it. The newest is last.
+    fn kept_meetings(&self) -> Vec<([u8; 16], Key)> {
+        let b = fs::read(self.folder.join("meetings")).unwrap_or_default();
+        let one = |c: &[u8; 48]| Some((c[..16].try_into().ok()?, c[16..].try_into().ok()?));
+        b.as_chunks::<48>().0.iter().filter_map(one).collect()
+    }
+
+    /// Writes one more down, and gives those that had to go for it.
+    fn keep_meeting(&self, room: &[u8; 16], word: &Key) -> Result<Vec<[u8; 16]>> {
+        let _one = lock(&self.meetings);
+        let mut all = self.kept_meetings();
+        if all.iter().any(|m| m.0 == *room) {
+            return Ok(vec![]);
+        }
+        all.push((*room, *word));
+        let old = all.drain(..all.len().saturating_sub(KEPT_MEETINGS)).map(|m| m.0).collect();
+        let b: Vec<u8> = all.iter().flat_map(|(r, w)| [&r[..], w].concat()).collect();
+        write_whole(&self.folder.join("meetings"), &b)?;
+        Ok(old)
+    }
+
+    /// Whose a meeting is: the place's and not the key's, which can change while they talk.
+    fn keeps(self: &Arc<Self>, word: Key) -> Kept {
+        let (p, q) = (self.clone(), self.clone());
+        let count = Arc::new(move |n| now().is_ok_and(|now| p.downloads(n, now).is_none()));
+        let may = Arc::new(move || !q.is_over());
+        Kept { whose: lock(&self.about).word, word, count, may }
+    }
+
+    /// Whether there was a plan, and it takes nothing new any more.
+    fn is_over(&self) -> bool {
+        lock(&self.about).paid.as_ref().is_some_and(|p| now().is_ok_and(|n| n > p.plan().writes))
     }
 
     /// Waits as long as so many bytes take when they come slowly.
@@ -668,8 +726,7 @@ impl Guest {
     /// For new pieces. Names and changes still get in when a plan is over, and whoever wants to remove something can do that too.
     fn adds(&self) -> Result<Arc<DiskHost>> {
         let disk = self.writes()?;
-        let over = |p: &Paid| now().is_ok_and(|n| n > p.plan().writes);
-        match lock(&self.place()?.about).paid.as_ref().is_some_and(over) {
+        match self.place()?.is_over() {
             true => Err(Fail::Closed("takes nothing new, since the plan is over".into())),
             false => Ok(disk),
         }
@@ -727,6 +784,28 @@ impl Host for Guest {
             Err(_) => self.all.was(&self.id),
         };
         Ok(Shop { page: till.page.clone(), room: till.limit, bought, list: till.list(self.all.sold())? })
+    }
+
+    /// What a meeting passes on counts like what is downloaded. When the plan's month is used up, only the voices go on.
+    fn meet(&self, room: &[u8; 16], word: &Key, free: bool) -> Result<String> {
+        self.adds()?;
+        let (address, rooms) = self
+            .all
+            .meetings
+            .get()
+            .ok_or_else(|| Fail::Host("doesn't hold meetings yet. Whoever runs it can turn them on".into()))?;
+        let p = self.place()?;
+        let k = p.keeps(*word);
+        match rooms.open(k.whose, *room, *word, free, k.count.clone()) {
+            true => {
+                if free {
+                    p.keep_meeting(room, word)?.iter().for_each(|old| rooms.let_go(old));
+                    rooms.keep(*room, k);
+                }
+                Ok(address.clone())
+            }
+            false => Err(Fail::Host("holds two of your meetings already. End one of them first".into())),
+        }
     }
 
     /// The shop crosses a code out before anything is written here. If this stops in between, the same code comes again, and the shop gives the same

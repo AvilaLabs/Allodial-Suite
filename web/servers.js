@@ -351,6 +351,7 @@ const Servers = (() => {
     file: ['Save this to the cloud', `It’s saved on this ${IT} already. On a server it’s also there if this ${IT} breaks. This turns it on for all your files.`],
     photos: ['Back up your photos', `New pictures go to a server by themselves, encrypted. Now they’re only on this ${IT}.`],
     computers: ['The same files on two computers', 'They need a server that both can reach.'],
+    meet: ['Start a meeting', 'Up to ten people meet with a link, and they need nothing but a browser. A server passes everything on between them, encrypted, so a meeting needs one.'],
     others: ['The same on your other computers', 'What you add here is saved. A server between them takes it to the others.'],
   };
   /** It only comes when somebody clicks on something that needs a server, and nothing is remembered of a no. */

@@ -69,8 +69,14 @@ async function browser(w, procs, port, old, more = []) {
   await raw('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: down });
   B = { down, prof, raw, inWorker: async (e) => (await raw('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }, B.worker)).result?.result?.value,
     async quit(crash) { ws.close(); try { process.kill(-b.pid, crash ? 'SIGKILL' : 'SIGTERM'); } catch {} await new Promise((r) => (b.exitCode ?? b.signalCode) != null ? r() : b.once('exit', r)); },
-    async window(at = `http://127.0.0.1:${port}/`) {
-      const { result: { targetId } } = await raw('Target.createTarget', { url: 'about:blank', newWindow: true });
+    /** The window that something in a page opens by itself. */
+    async opened(what) {
+      const all = async () => (await raw('Target.getTargets')).result.targetInfos.filter((t) => t.type === 'page').map((t) => t.targetId), had = await all();
+      await what(); let id; await w.until('a window opens', async () => (id = (await all()).find((t) => !had.includes(t))));
+      return B.window(null, id);
+    },
+    async window(at = `http://127.0.0.1:${port}/`, old) {
+      const targetId = old || (await raw('Target.createTarget', { url: 'about:blank', newWindow: true })).result.targetId;
       const { result: { sessionId } } = await raw('Target.attachToTarget', { targetId, flatten: true });
       const c = async (m, p) => { const r = await raw(m, p, sessionId); if (r.error) throw new Error(m + ' ' + JSON.stringify(r.error)); return r.result; };
       for (const d of ['Page', 'Runtime', 'Log', 'DOM']) await c(d + '.enable');
@@ -100,7 +106,7 @@ async function browser(w, procs, port, old, more = []) {
       // The app on this computer may be somebody's real one. Here its address is only written down, and an
       // empty tab opens, or the one of a test's own app.
       await c('Page.addScriptToEvaluateOnNewDocument', { source: `{const x=window.close;window.close=()=>{window.passed=true;x.call(window)};const o=window.open;window.open=(u,...r)=>{if(!String(u).startsWith('http://127.0.0.1:47110/'))return o(u,...r);window.asked=u;return o(${w.app ? `u.replace(':47110',':${w.app}')` : `'about:blank'`},...r)}}` });
-      await t.load(); (w.pages ??= []).push(t);
+      if (!old) await t.load(); (w.pages ??= []).push(t);
       return t;
     } };
   return B;

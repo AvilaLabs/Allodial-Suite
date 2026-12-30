@@ -16,6 +16,7 @@ use suite_core::model::{Content, Id, Version};
 use suite_core::tunnel::Way;
 use suite_core::{keys, qr, Fail, Result};
 use suite_host::disk::DiskHost;
+use suite_host::meet::{self, Rooms};
 use suite_host::places::{self, new_copy_secret, new_word, void_words, CopyCode, Invitation, Places};
 use suite_host::{client, guard, server};
 
@@ -32,6 +33,7 @@ allodial-drive web FOLDER [PORT]      Drive in your browser, with a host in this
 allodial-drive demo FOLDER [PORT]     the same, and two computers with folders beside it, until Ctrl-C
 allodial-drive run FOLDER [ADDRESS]   one computer, with a host at an address (127.0.0.1:7390)
 allodial-drive serve FOLDER ADDRESS   a server for your files and other computers, which reach it at this address
+allodial-drive serve FOLDER ADDRESS https://NAME   the same, and group meetings for browsers under that name
 allodial-drive place FOLDER [GB]      a code for one more person on that server, and how much they may store
 allodial-drive place FOLDER --void    makes every code useless that nobody has used yet
 allodial-drive state FOLDER           says how that server is doing, and fails if somebody has to look after it
@@ -64,7 +66,8 @@ fn main() {
         },
         ["run", folder] => run(&[("This computer", Path::new(folder))], "127.0.0.1:7390", 10),
         ["run", folder, address] => run(&[("This computer", Path::new(folder))], address, 10),
-        ["serve", folder, address] => serve(Path::new(folder), address),
+        ["serve", folder, address] => serve(Path::new(folder), address, None),
+        ["serve", folder, address, meetings] => serve(Path::new(folder), address, Some(meetings)),
         ["place", folder] => another_place(Path::new(folder), None),
         ["place", folder, "--void"] => void(Path::new(folder)),
         ["place", folder, gb] => match gb.parse().ok().filter(|n| (1..1_000_000).contains(n)) {
@@ -116,12 +119,19 @@ fn host(folder: &Path, port: u16, test: bool) -> Result<(TcpListener, Arc<DiskHo
 
 /// Where a server listens, unless its address says something else.
 const SERVER: u16 = 7390;
+/// Where it listens for meetings, only for a program on the same computer that has a certificate.
+const MEETINGS: u16 = 7392;
 
 /// A server for other computers. It has a place for each key, and learns neither the key nor what is in the files.
-fn serve(folder: &Path, address: &str) -> Result<()> {
+fn serve(folder: &Path, address: &str, meetings: Option<&str>) -> Result<()> {
     if folder.is_dir() && !folder.join("places").is_dir() && fs::read_dir(folder)?.next().is_some() {
         return wrong(format!("{} has other things in it, so pick a new folder", folder.display()));
     }
+    let meetings = match meetings {
+        Some(m) if page::is_for_meetings(m) => Some(m.trim_end_matches('/')),
+        Some(m) => return wrong(format!("{m} isn't an address for meetings. Write it like https://meet.example")),
+        None => None,
+    };
     let at = guard::listen_at(address).map_err(Fail::Disk)?;
     let whole = match address.parse::<std::net::Ipv6Addr>() {
         Ok(ip) => format!("[{ip}]:{SERVER}"),
@@ -147,6 +157,14 @@ fn serve(folder: &Path, address: &str) -> Result<()> {
         0 => another_place(folder, None)?,
         1 => println!("One person has a place here. For another code: allodial-drive place {}", folder.display()),
         n => println!("{n} people have a place here. For another code: allodial-drive place {}", folder.display()),
+    }
+    if let Some(address) = meetings {
+        let l = TcpListener::bind(("127.0.0.1", MEETINGS))
+            .map_err(|e| Fail::Disk(format!("port {MEETINGS} for the meetings can't be used: {e}")))?;
+        let rooms = Arc::new(Rooms::default());
+        places.holds_meetings(address.into(), rooms.clone());
+        std::thread::spawn(move || meet::serve(l, rooms, Arc::new(page::for_guests)));
+        println!("Meetings are at {address}, which has to pass everything on to http://127.0.0.1:{MEETINGS}.");
     }
     println!("Stop with Ctrl-C at any moment. Starting it again goes on where it was.");
     let places = Arc::new(places);

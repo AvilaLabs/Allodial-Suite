@@ -575,9 +575,37 @@ pub struct Rooms {
     rooms: Mutex<HashMap<Name, Arc<Room>>>,
     guests: Mutex<HashMap<IpAddr, (Instant, u32)>>,
     open: AtomicUsize,
+    /// Those that open by themselves as soon as somebody comes.
+    kept: Mutex<HashMap<Name, Kept>>,
+}
+
+/// A meeting that anybody with the link can begin, also when whoever made it isn't there.
+#[derive(Clone)]
+pub struct Kept {
+    pub whose: Name32,
+    pub word: Key,
+    pub count: Count,
+    /// Whether whoever made it may hold meetings now.
+    pub may: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl Rooms {
+    pub fn keep(&self, name: Name, k: Kept) {
+        lock(&self.kept).insert(name, k);
+    }
+
+    pub fn let_go(&self, name: &Name) {
+        lock(&self.kept).remove(name);
+    }
+
+    fn find(&self, name: &Name) -> Option<Arc<Room>> {
+        if let Some(r) = lock(&self.rooms).get(name) {
+            return Some(r.clone());
+        }
+        let k = lock(&self.kept).get(name).cloned()?;
+        ((k.may)() && self.open(k.whose, *name, k.word, true, k.count)).then(|| lock(&self.rooms).get(name).cloned())?
+    }
+
     /// Opens a meeting for somebody who has a place here, or changes nothing if it is open. `word` is the hash of what those show who
     /// lead it. False if they have two already, or somebody else has it.
     pub fn open(&self, whose: Name32, name: Name, word: Key, free: bool, count: Count) -> bool {
@@ -625,7 +653,7 @@ impl Rooms {
     fn enter(&self, hello: &[u8], line: &Arc<Line>) -> Option<(Arc<Room>, Name)> {
         let (head, word) = hello.split_first_chunk::<33>().filter(|h| h.0[0] == 0)?;
         let (name, again): (Name, Name) = (head[1..17].try_into().ok()?, head[17..].try_into().ok()?);
-        let Some(room) = lock(&self.rooms).get(&name).cloned() else {
+        let Some(room) = self.find(&name) else {
             line.say(vec![5, 4]);
             return None;
         };
@@ -770,7 +798,8 @@ fn one(s: TcpStream, rooms: &Rooms, page: &crate::server::Page) -> std::io::Resu
         let words: Vec<&str> = first.split(' ').collect();
         let ["GET", path, "HTTP/1.1"] = words[..] else { return Ok(()) };
         if path == "/meet/line" {
-            let Some(key) = head.socket.as_ref().filter(|_| head.is_same_site()) else { return Ok(()) };
+            // From whichever page: the one inside of Drive isn't from here. Whoever comes has to know the room, and nothing hangs on a cookie.
+            let Some(key) = head.socket.as_ref() else { return Ok(()) };
             if !rooms.may_come(from) {
                 return out.write_all(b"HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\n\r\n");
             }

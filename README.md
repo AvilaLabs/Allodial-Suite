@@ -43,6 +43,7 @@ Drive is where everything is kept, and most of the other programs open inside it
 | **[PDF](docs/PDF.md)** | Fill in forms, write on pages, and black out words for good | It doesn't sign files |
 | **[Mail](docs/MAIL.md)** | Read and write the email you already have | Your provider still sees it. It hasn't been tried with a real account yet |
 | **[Calendar](docs/CALENDAR.md)** | Plan days, and type events in plain English | It reminds you only while it's open |
+| **[Meetings](docs/MEETINGS.md)** | Meet up to ten people, who need nothing but a link and a browser | It needs a server with a name and a certificate. The phone and desktop apps can't open it yet |
 | **[Contacts](docs/CONTACTS.md)** | Keep your address book | It reads and writes the files of other address books, but doesn't sync with them |
 | **[Messages](docs/MESSAGES.md)** | Write to friends and call them, in an Android app of its own | It's [there to try out](messages/README.md) and uses test words, so write nothing private in it |
 
@@ -78,7 +79,7 @@ To have the same files on two computers, run a server on one that is always on. 
 
     cargo run --release -p allodial-drive -- serve ~/allodial-server 192.168.1.20
 
-There's an early [app for Android](docs/PHONE.md) too. It keeps its files on the phone for now.
+There's an early [app for Android](docs/PHONE.md) too. It keeps its files on the phone, or on your server.
 
 
 ## What's missing

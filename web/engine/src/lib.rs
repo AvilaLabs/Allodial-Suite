@@ -12,6 +12,7 @@ use suite_core::cut::cut;
 use suite_core::device;
 use suite_core::host::{Have, Host, Name, Plan, Room};
 use suite_core::keys::Numbered;
+use suite_core::meet::Lead;
 use suite_core::model::{FileData, Id};
 use suite_core::plan::{self, List, State};
 use suite_core::rows::{
@@ -615,7 +616,7 @@ impl Engine {
                 device::scrub();
                 format!("\"{}\"", self.sharing()?).into()
             }
-            40..=50 | 52..=55 => self.about_places(what, r)?,
+            40..=50 | 52..=56 => self.about_places(what, r)?,
             51 => {
                 // Somebody has thought better of it, so the keys that were given go.
                 self.given = None;
@@ -836,6 +837,22 @@ impl Engine {
             55 => {
                 let at = r.array().ok_or_else(odd)?;
                 self.plan_at(&at)?.into()
+            }
+            // Opens a meeting at that host. Without a secret it is a new one. Drive keeps the secret in the event, so each computer can lead it.
+            56 => {
+                let (at, free) = (r.array().ok_or_else(odd)?, r.byte().ok_or_else(odd)? == 1);
+                let lead = match r.0 {
+                    [] => {
+                        let mut id = [0; 32];
+                        fill(&mut id);
+                        Lead::new(&id, &[0; 16])
+                    }
+                    b => b.try_into().ok().and_then(Lead::read).ok_or_else(odd)?,
+                };
+                let link = lead.link(free);
+                let page = self.web()?.host_at(&at)?.meet(&link.room(), &sha256(&lead.word()), free)?;
+                let (link, lead) = (hex(&link.write()), hex(&lead.write()));
+                format!("{{\"page\":{},\"link\":\"{link}\",\"lead\":\"{lead}\"}}", text(&page)).into()
             }
             _ => {
                 let web = self.web()?;

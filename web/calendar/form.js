@@ -85,7 +85,7 @@ class Form {
   /** Only what is different from the event as it was. A time is one thing, whatever part of it has changed. */
   get diff() {
     const a = this.orig || {}, b = this.now, out = {};
-    for (const k of ['title', 'place', 'link', 'color', 'free', 'secret', 'remind', 'guests', 'by', 'repeat', 'cal', 'others', 'mine']) if (!same(a[k] ?? undefined, clean(b[k]))) out[k] = clean(b[k]);
+    for (const k of ['title', 'place', 'link', 'lead', 'color', 'free', 'secret', 'remind', 'guests', 'by', 'repeat', 'cal', 'others', 'mine']) if (!same(a[k] ?? undefined, clean(b[k]))) out[k] = clean(b[k]);
     if ((b.notes || '') !== (this.wasNotes || '') || (!this.orig && b.notes)) out.notes = b.notes || undefined;
     const w = whenOf(cleanEvent({ id: 'x', ...pickWhen(b) }));
     if (!this.orig || !same(w, whenOf(cleanEvent({ id: 'x', ...pickWhen(a) })))) Object.assign(out, { to: undefined, zone: undefined, toZone: undefined }, w);
@@ -165,7 +165,13 @@ class Form {
   }
   placePart() {
     const field = (k, name, more = {}) => { const i = h('input', { class: 'alcal-field', placeholder: name, 'aria-label': name, maxlength: '2000', value: this.now[k] || '', ...more }); i.addEventListener('input', () => this.set({ [k]: i.value.trim() || undefined })); return i; };
-    return [field('place', 'Place'), this.now.link || this.linkOpen ? field('link', 'Link for a call', { inputmode: 'url' }) : button('Add a link for a call', () => { this.linkOpen = true; this.draw('place'); this.parts.place.querySelectorAll('input')[1].focus(); }, 'quiet alcal-small-button')];
+    const { meet } = this.app.options, { now } = this;
+    if (now.lead && now.link) {
+      const kinds = choice([[0, 'You let people in'], [1, 'Anybody with the link comes in']], +(meet ? meet.isFree(now.lead) : 0), 'Who comes in', (v) => meet.other(now.lead, v === 1).then((m) => { if (m) this.set(m, 'place'); }, (e) => this.app.layer.toast(e.message)));
+      return [field('place', 'Place'), h('div', { class: 'alcal-inline' }, h('span', { class: 'alcal-meet' }, 'Meeting'), meet && kinds, button('Copy the link', () => navigator.clipboard.writeText(now.link).then(() => this.app.layer.toast('Copied')), 'quiet alcal-small-button'), round('close', 'Take the meeting off', () => this.set({ link: undefined, lead: undefined }, 'place')))];
+    }
+    const adds = meet && !now.link && !this.linkOpen && (!now.by || this.app.isMe(now.by.mail)) && button('Add a meeting', (e) => { const b = e.currentTarget; b.disabled = true; meet.make().then((m) => { if (m) this.set(m, 'place'); else b.disabled = false; }, (x) => { b.disabled = false; this.app.layer.toast(x.message); }); }, 'quiet alcal-small-button');
+    return [field('place', 'Place'), adds, now.link || this.linkOpen ? field('link', 'Link for a call', { inputmode: 'url' }) : button('Add a link for a call', () => { this.linkOpen = true; this.draw('place'); this.parts.place.querySelectorAll('input')[1].focus(); }, 'quiet alcal-small-button')];
   }
   guestsPart() {
     const { app, now } = this, g = now.guests || {}, me = app.me, mine = !now.by || app.isMe(now.by.mail), add = h('input', { class: 'alcal-field', placeholder: 'Guests, by email address', 'aria-label': 'Add a guest', autocomplete: 'off', inputmode: 'email' });
@@ -261,7 +267,9 @@ function card(app, s) {
   if (e.others) out.push(...othersOf(app, e, (k, v, use) => app.settle(s, k, v, use)));
   if (e.state === 'cancelled') out.push(h('p', { class: 'alcal-hint alcal-wrong' }, 'This has been canceled.'));
   if (e.place) out.push(line('place', h('p', {}, linked(e.place))));
-  if (e.link) out.push(line('link', /^https?:/i.test(e.link) ? link(e.link, 'Join the call') : h('p', {}, e.link)));
+  const { meet } = app.options;
+  if (e.link && e.lead && meet) out.push(line('link', h('p', {}, button('Start the meeting', () => meet.start(e.lead), 'solid alcal-small-button'), ' ', button('Copy the link', () => navigator.clipboard.writeText(e.link).then(() => app.layer.toast('Copied')), 'quiet alcal-small-button'))));
+  else if (e.link) { const l = /^https?:/i.test(e.link) ? link(e.link, 'Join the call') : h('p', {}, e.link); if (meet) l.addEventListener('click', (x) => { if (meet.join(e.link)) x.preventDefault(); }); out.push(line('link', l)); }
   if (e.notes) out.push(line('notes', h('p', { class: 'alcal-notes' }, linked(plainNotes(e.notes)))));
   if (guests.length) { const n = (a) => guests.filter(([, g]) => (g.answer || 'open') === a).length, some = ['yes', 'maybe', 'no', 'open'].filter(n).map((a) => `${n(a)} ${{ yes: 'coming', maybe: 'maybe', no: 'not coming', open: 'haven’t answered' }[a]}`.replace('1 haven’t', '1 hasn’t')); out.push(line('people', h('p', {}, `${guests.length} ${guests.length === 1 ? 'guest' : 'guests'}`, h('small', {}, some.join(', '))), h('div', { class: 'alcal-guests' }, guests.slice(0, 200).map(([m, g]) => h('div', { class: `alcal-guest alcal-a-${g.answer || 'open'}` }, mark((ANSWER[g.answer] || ANSWER.open)[1]), h('span', {}, app.isMe(m) ? `${nameOf(g, m)} (you)` : nameOf(g, m), g.words ? h('small', {}, `“${g.words}”`) : null), h('span', { class: 'alcal-sr' }, (ANSWER[g.answer] || ANSWER.open)[0])))))); }
   if (e.remind?.length) out.push(line('bell', h('p', {}, e.remind.map((m) => remindWords(m, s.day, app.clock)).map((x, i) => (i ? x[0].toLowerCase() + x.slice(1) : x)).join(', '))));

@@ -170,6 +170,7 @@ fn do_it(a: Ask, host: &dyn Host) -> Result<Vec<u8>> {
             w.0
         }
         Ask::Redeem(code) => write_room(&host.redeem(&code)?),
+        Ask::Meet { room, word, free } => host.meet(&room, &word, free)?.into_bytes(),
         Ask::Tree { secret, after } => write_tree(&host.tree(&secret, &after)?),
         Ask::Bytes { secret, path, from } => write_part(host.bytes(&secret, &path, from)?),
         Ask::NextKey(id) => {
@@ -272,11 +273,6 @@ impl Head {
 }
 
 impl Head {
-    /// A page can open a WebSocket to anywhere, and its browser says where the page is from. Programs don't say anything.
-    pub fn is_same_site(&self) -> bool {
-        self.origin.as_ref().is_none_or(|o| o.split_once("://").is_some_and(|o| o.1 == self.host))
-    }
-
     /// Only for a page that a browser got from here. It has to say so, which no page of somebody else can.
     fn is_our_page(&self) -> bool {
         self.origin.is_some() && self.is_from_here(true) && self.site.as_deref().is_none_or(|s| s == "same-origin")

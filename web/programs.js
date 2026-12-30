@@ -192,7 +192,7 @@ function runProgram(f, v, live, more = {}) {
     let it;
     try { it = await there; } catch (e) { return void el.replaceChildren(h('div', { class: 'paper none' }, h('p', {}, e.message))); }
     if (over) return;
-    open = it.open(el, file, { name: Me.name() || S.computers.find((c) => c.here)?.name, add: live && add, drive: it.drive?.(f, { readonly: !live }), ...more }); Promise.resolve(open.ready).then(() => { if (!over && typeof live === 'function') live(); }, () => {}); };
+    open = it.open(el, file, { name: Me.name() || S.computers.find((c) => c.here)?.name, add: live && add, drive: it.drive?.(f, { readonly: !live }), meet: Meetings.can() && Meetings, ...more }); Promise.resolve(open.ready).then(() => { if (!over && typeof live === 'function') live(); }, () => {}); };
   const wait = opening(f, v, null, () => { if (!over) { el.replaceChildren(); start(); } });
   if (wait) el.append(wait); else start();
 

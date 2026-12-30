@@ -6,7 +6,7 @@
 use crate::disk::DiskHost;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use suite_core::crypto::{sha256, Proof};
+use suite_core::crypto::{sha256, Key, Proof};
 use suite_core::host::{Blocks, By, Have, Host, LaneIs, Name, Put, Room, Sheet, Shop};
 use suite_core::plan::Code;
 use suite_core::{Fail, Result};
@@ -49,6 +49,10 @@ impl Host for Near {
 
     fn redeem(&self, code: &Code) -> Result<Room> {
         self.far.redeem(code)
+    }
+
+    fn meet(&self, room: &[u8; 16], word: &Key, free: bool) -> Result<String> {
+        self.far.meet(room, word, free)
     }
 
     fn next_key(&self, id: &Name) -> Result<()> {

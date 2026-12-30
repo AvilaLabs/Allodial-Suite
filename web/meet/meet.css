@@ -87,6 +87,9 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
 .side form { display: flex; gap: 8px; padding: 10px 14px max(14px, env(safe-area-inset-bottom)); }
 .side form input { flex: 1; min-width: 0; padding: 10px 16px; border-radius: 99px; border: 1px solid var(--line); background: var(--main); }
 .side form input:focus { outline: none; border-color: var(--ink); }
+.alone { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 14px; padding: 8px 8px 8px 20px; border-radius: 99px; background: var(--main); box-shadow: 0 4px 20px rgb(0 0 0 / .18); white-space: nowrap; font-size: 14px; }
+.alone .pill, .invite .pill { padding: 8px 16px; }
+.invite { padding: 0 20px 10px; }
 .card { position: absolute; right: 12px; top: 12px; z-index: 6; width: min(320px, calc(100% - 24px)); padding: 16px; border-radius: 18px; background: var(--main); box-shadow: 0 8px 34px rgb(0 0 0 / .22); animation: up .35s var(--ease); display: grid; gap: 4px; }
 .card p { font-size: 13px; }
 .card div { display: flex; gap: 8px; margin-top: 10px; }

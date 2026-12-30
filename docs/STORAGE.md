@@ -396,6 +396,8 @@ press "Save to a server" and give it that code. On a second computer you do that
 Drive connects first and shows you how many files would go there and how large they are. Nothing of them is sent before you say yes. What the server gets to
 know by then is a number that stands for your key at that server alone, since Drive asks whether it has files for you already.
 
+Group meetings need one more thing, and [Meetings](MEETINGS.md#2-running-a-server-for-meetings) says what it is.
+
 **The code** begins with `allodrive1`. It holds the address, the public key of the server, a pass that opens the connection, and a word that works once. Your
 connection goes through the tunnel that Messages uses too, so the server has to prove that it has the key in the code. If something else answers at that address,
 Drive stops and never offers to go on anyway. If the server moves, you give Drive the new address, and it checks that it is still the same server.

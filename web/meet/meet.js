@@ -28,7 +28,7 @@ const Meeting = (() => {
    * Opens a meeting in `root`. `link` is what stands behind the # as bytes, `lead` the key of whoever runs it, and `url` the address of the line.
    * `kept` hears the number of each new list, and `least` is the last one it heard. `made` stands in for camera and microphone in a test.
    */
-  function open({ root, link, lead, url, name = '', least = 0, kept, made, closed }) {
+  function open({ root, link, lead, url, name = '', least = 0, kept, made, closed, invite }) {
     const media = new Meet.Media({ made, on: { state, chat, over, loud, seen, ended, kept: (n) => kept?.(n), failed: (e) => console.warn(e), numbers: (n) => { me.numbers = n; } } });
     const me = { media, s: null, talk: [], numbers: null }; let mic = true, cam = true, joined = false, room = null;
     const shut = (why) => { room = null; const [title, more] = WHY[why] || WHY.lost; root.replaceChildren(h('div', { class: 'over' }, h('h1', {}, title), more && h('p', {}, more), why !== 'link' && why !== 'removed' && h('button', { class: 'pill', onclick: () => (closed ? closed(true) : location.reload()) }, why === 'left' ? 'Join again' : 'Try again'))); };
@@ -60,6 +60,7 @@ const Meeting = (() => {
     // ---- inside ----
 
     const tiles = new Map(), quiet = new Map(); let large = null, side = null, unread = 0, rung = 0, asks = 0, saying = null, awake = null;
+    const copier = () => { const b = h('button', { class: 'pill soft', type: 'button', onclick: () => navigator.clipboard.writeText(invite).then(() => { b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy the link'; }, 2000); }, () => say('The browser doesn’t allow copying.')) }, 'Copy the link'); return b; };
     const isPhone = !navigator.mediaDevices?.getDisplayMedia;
     function enter() {
       const stage = h('main', { class: 'stage still' }), says = h('div', { class: 'says', role: 'status', hidden: true }), card = h('div', { class: 'card', role: 'alertdialog', hidden: true });
@@ -70,8 +71,9 @@ const Meeting = (() => {
         hand: round('hand', '', () => media.put({ set: { hand: !me.s.hand } })), chat: round('chat', '', () => aside('chat')), people: round('people', '', () => aside('people')), leave: round('leave', 'Leave', () => (me.s.leads && me.s.people.length ? ending() : leave()), 'leave'),
       };
       b.screen.hidden = isPhone;
-      room = { stage, says, card, b, el: h('div', { class: 'room' }, stage, h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Meeting' }, ...Object.values(b))) };
-      stage.append(says, card); root.replaceChildren(room.el);
+      const alone = h('div', { class: 'alone', hidden: true }, h('span', {}, 'Nobody else is here yet.'), invite && copier());
+      room = { stage, says, card, b, alone, el: h('div', { class: 'room' }, stage, h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'Meeting' }, ...Object.values(b))) };
+      stage.append(says, card, alone); root.replaceChildren(room.el);
       new ResizeObserver(() => { stage.classList.add('still'); place(); requestAnimationFrame(() => requestAnimationFrame(() => stage.classList.remove('still'))); }).observe(stage);
       const wake = async () => { try { awake = await navigator.wakeLock?.request('screen'); } catch { /* the screen may go dark then */ } }; wake(); document.addEventListener('visibilitychange', () => { if (room && !document.hidden) wake(); });
     }
@@ -87,6 +89,7 @@ const Meeting = (() => {
       const { b } = room;
       turn(b.mic, s.mic ? 'mic' : 'mute', s.mic ? 'Turn the microphone off (M)' : 'Turn the microphone on (M)', s.mic ? '' : 'off'); turn(b.cam, s.cam ? 'cam' : 'blind', s.cam ? 'Turn the camera off (V)' : 'Turn the camera on (V)', s.cam ? '' : 'off');
       turn(b.screen, 'screen', s.screen ? 'Stop sharing' : 'Share your screen', s.screen ? 'on' : ''); turn(b.hand, 'hand', s.hand ? 'Lower your hand (H)' : 'Raise your hand (H)', s.hand ? 'on' : ''); turn(b.chat, 'chat', 'Chat', side === 'chat' ? 'on' : ''); turn(b.people, 'people', `People, ${s.people.length + 1}`, side === 'people' ? 'on' : '');
+      room.alone.hidden = !invite || s.people.length > 0;
       ask(); line(); place(); if (side === 'people') aside('people', true);
     }
     /** Somebody wants to come in. It rings once for each new one. */
@@ -165,7 +168,7 @@ const Meeting = (() => {
           room.aside = h('aside', { class: 'side' }, head('Chat'), list, h('form', { onsubmit: (e) => { e.preventDefault(); const t = field.value.trim(); if (!t) return; field.value = ''; media.call('chat', t); chat(me.s.seat, t); } }, field, h('button', { class: 'round', 'aria-label': 'Send' }, icon('send')))); room.list = list; for (const m of me.talk) wrote(m); if (!me.talk.length) list.append(h('div', { class: 'none' }, 'What you write here goes only to those who are in the meeting now, and it’s gone afterwards.')); setTimeout(() => field.focus());
         } else {
           const s = me.s, row = (p, ...more) => h('li', {}, h('span', {}, p.me ? `${p.name} (you)` : p.name || 'Somebody'), p.hand && icon('hand'), icon(p.mic ? 'mic' : 'mute'), ...more);
-          room.aside = h('aside', { class: 'side' }, head(`People, ${s.people.length + 1}`), h('ul', {}, row({ ...s, me: true }), s.people.map((p) => row(p, s.leads && h('button', { onclick: (e) => more(e.currentTarget, p) }, 'More')))));
+          room.aside = h('aside', { class: 'side' }, head(`People, ${s.people.length + 1}`), invite && h('div', { class: 'invite' }, copier()), h('ul', {}, row({ ...s, me: true }), s.people.map((p) => row(p, s.leads && h('button', { onclick: (e) => more(e.currentTarget, p) }, 'More')))));
         }
         if (again) room.aside.style.animation = 'none'; room.el.append(room.aside);
       }
@@ -185,11 +188,20 @@ const Meeting = (() => {
     Object.assign(me, { place, tiles, leave });
     return me;
   }
-  return { open };
+  const sorry = (root, title, more) => root.replaceChildren(h('div', { class: 'over', role: 'alert' }, h('h1', {}, title), h('p', {}, more)));
+  return { open, sorry };
 })();
 
 if (document.getElementById('meet')) {
   // Whoever has a meeting open in Drive gives the key to lead it here. Guests have only the link.
-  const link = location.hash.slice(1);
-  window.meeting = Meeting.open({ root: document.getElementById('meet'), link: Meet.readLink(link), url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/meet/line`, ...window.leads });
+  // So does an ordinary guest who opens the link in Drive, whose page is then Drive's own and not the server's.
+  const root = document.getElementById('meet'), url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/meet/line`;
+  const begin = (o) => { window.meeting = Meeting.open({ root, url, ...o, link: Meet.readLink(o.link) }); };
+  if (window.name.startsWith('meeting-')) {
+    (async () => {
+      let o, why = 'Go back to Drive, and open the meeting there again.';
+      try { o = await window.opener?.Meetings?.given(window.name); } catch (e) { why = e.message; }
+      if (o) begin({ ...o, lead: o.lead && Uint8Array.from(o.lead) }); else Meeting.sorry(root, 'The meeting couldn’t be opened', why);
+    })();
+  } else begin({ link: location.hash.slice(1), invite: location.href, ...window.leads });
 }

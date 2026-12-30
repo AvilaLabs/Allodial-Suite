@@ -110,6 +110,12 @@ pub enum Ask {
         path: String,
         from: u64,
     },
+    /// See `Host::meet`.
+    Meet {
+        room: [u8; 16],
+        word: Key,
+        free: bool,
+    },
 }
 
 impl Ask {
@@ -187,6 +193,12 @@ impl Ask {
             Ask::Redeem(code) => {
                 w.byte(23);
                 w.raw(code);
+            }
+            Ask::Meet { room, word, free } => {
+                w.byte(26);
+                w.raw(room);
+                w.raw(word);
+                w.byte(*free as u8);
             }
             Ask::Shows(salt, names) | Ask::OnlyThere(salt, names) => {
                 w.byte(if matches!(self, Ask::Shows(..)) { 20 } else { 21 });
@@ -290,6 +302,15 @@ impl Ask {
                 } else {
                     Ask::OnlyThere(salt, names)
                 }
+            }
+            26 => {
+                let (room, word) = (r.array()?, r.array()?);
+                let free = match r.0 {
+                    [0] => false,
+                    [1] => true,
+                    _ => return None,
+                };
+                Ask::Meet { room, word, free }
             }
             24 => Ask::Tree { secret: r.array()?, after: read_path(r.0)? },
             25 => Ask::Bytes { secret: r.array()?, from: u64::from_be_bytes(r.array()?), path: read_path(r.0)? },
@@ -628,6 +649,10 @@ impl<C: Carry> Host for Far<C> {
         let page = r.bytes().and_then(|p| String::from_utf8(p.to_vec()).ok());
         let numbers = r.num().zip(r.num().and_then(|n| n.try_into().ok()));
         sense(page.zip(numbers).map(|(page, (room, bought))| Shop { page, room, bought, list: r.0.to_vec() }))
+    }
+
+    fn meet(&self, room: &[u8; 16], word: &Key, free: bool) -> Result<String> {
+        sense(String::from_utf8(self.ask(&Ask::Meet { room: *room, word: *word, free })?).ok())
     }
 
     fn redeem(&self, code: &Code) -> Result<Room> {

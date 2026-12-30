@@ -59,7 +59,7 @@ function others(o) { const out = {}; for (const k of Object.keys(o)) if (k !== '
 const PARTS = {
   uid: text(1000), cal: text(100), title: text(10000), at: null, to: null, zone: null, toZone: null,
   repeat: (v) => { const r = typeof v === 'string' ? readRule(v) : null; return r ? writeRule(r) : typeof v === 'string' && /^[\x20-\x7e]{1,2000}$/.test(v) ? v : undefined; },
-  skip: keys, also: keys, part: one(true), place: text(10000), notes: text(200000), link: text(4000), color: colour, free: one(true), secret: one('private', 'confidential'),
+  skip: keys, also: keys, part: one(true), place: text(10000), notes: text(200000), link: text(4000), lead: text(100), color: colour, free: one(true), secret: one('private', 'confidential'),
   remind: (v) => (Array.isArray(v) ? some([...new Set(v.filter((n) => Number.isInteger(n) && Math.abs(n) < 1e6))].slice(0, 20).sort((a, b) => a - b)) : undefined),
   by: person, guests, mine: one('yes', 'maybe', 'no', 'open'), state: one('cancelled', 'maybe'), seq: whole(1, 1e9), stamp: whole(1, 1e14), more: lines,
   others: (v) => (Array.isArray(v) ? some([...new Map(v.filter((x) => Array.isArray(x) && x.length === 2 && typeof x[0] === 'string').map((x) => [steady(x), x])).values()].slice(0, 100).sort((a, b) => byText(steady(a), steady(b)))) : undefined),

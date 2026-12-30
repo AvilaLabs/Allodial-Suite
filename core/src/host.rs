@@ -134,6 +134,11 @@ pub trait Host: Send + Sync {
     fn redeem(&self, _code: &crate::plan::Code) -> Result<Room> {
         Err(Fail::Host("doesn't sell anything".into()))
     }
+    /// Opens a group meeting, and gives the address where browsers find it. `room` is what the host knows it by, `word` the hash of what those
+    /// show who lead it, and with `free` nobody has to wait until they are let in.
+    fn meet(&self, _room: &[u8; 16], _word: &Key, _free: bool) -> Result<String> {
+        Err(Fail::Host("doesn't hold meetings".into()))
+    }
     /// For the second copy of a server: its files after `after`, and whether there are more.
     fn tree(&self, _secret: &Key, _after: &str) -> Result<(Vec<Filed>, bool)> {
         Err(Fail::Host("doesn't give out a copy".into()))

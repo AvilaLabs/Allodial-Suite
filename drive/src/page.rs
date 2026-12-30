@@ -8,7 +8,7 @@ use suite_host::server::Given;
 
 /// The page can't connect to anything. Only the worker beside it can, and only to where it came from.
 const PAGE_RULES: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
-     img-src 'self' data: blob:; media-src blob:; frame-src blob:; font-src 'self'; worker-src 'self'; \
+     img-src 'self' data: blob:; media-src blob:; frame-src blob: 'self'; font-src 'self'; worker-src 'self'; \
      connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
 const WORKER_RULES: &str = "default-src 'none'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'";
 
@@ -22,6 +22,11 @@ const CARRIER_RULES: &str = "default-src 'none'; connect-src 'self'; script-src 
 
 /// What reads the pictures of the camera. It can't connect to anything, and it has no engine.
 const SCAN_RULES: &str = "default-src 'none'; script-src 'self'";
+
+/// The page of a meeting, inside of Drive and for guests. It connects to the server that holds the meeting, which can be another one.
+const MEET_RULES: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
+     media-src blob:; font-src 'self'; worker-src 'self'; connect-src 'self' wss: ws://127.0.0.1:*; form-action 'none'; base-uri 'none'; \
+     frame-ancestors 'self'";
 
 const SCRIPT: &str = "text/javascript; charset=utf-8";
 
@@ -291,6 +296,16 @@ files! {
     "servers.js" SCRIPT;
     "device.css" "text/css; charset=utf-8";
     "app.js" SCRIPT;
+    "meetings.js" SCRIPT;
+    "meet/index.html" "text/html; charset=utf-8";
+    "meet/meet.css" "text/css; charset=utf-8";
+    "meet/icon.svg" "image/svg+xml";
+    "meet/media.js" SCRIPT;
+    "meet/meet.js" SCRIPT;
+    "meet/work.js" SCRIPT;
+    "meet/line.js" SCRIPT;
+    "meet/card.js" SCRIPT;
+    "meet/engine.wasm" "application/wasm";
 }
 
 /// Which version of the page this program has. A page asks for some of its files later, and says which version it is then.
@@ -313,6 +328,7 @@ pub fn find(path: &str) -> Option<Given> {
         Some(rest) => rest.strip_prefix(version())?.strip_prefix('/')?,
         None => name,
     };
+    let name = if name == "meet/" { "meet/index.html" } else { name };
     let (kind, mut body) = body(name)?;
     if name == "index.html" {
         let told = format!("<html lang=\"en\" data-version=\"{}\">", version());
@@ -324,9 +340,22 @@ pub fn find(path: &str) -> Option<Given> {
         "mail/reader.js" => READER_RULES,
         "phone/line.js" => CARRIER_RULES,
         "scan-reader.js" => SCAN_RULES,
+        n if n.starts_with("meet/") => MEET_RULES,
         _ => PAGE_RULES,
     };
     Some(Given { kind, rules, body })
+}
+
+/// What a server gives to browsers that come to a meeting: only the page for that.
+pub fn for_guests(path: &str) -> Option<Given> {
+    find(path).filter(|_| path.starts_with("/meet/") || path == "/font/inter.woff2")
+}
+
+/// Browsers give out the camera only to a page with https, or to one from the same computer.
+pub fn is_for_meetings(address: &str) -> bool {
+    let near = address.strip_prefix("http://127.0.0.1:").is_some_and(|p| p.parse::<u16>().is_ok());
+    let name = address.strip_prefix("https://").map(|n| n.trim_end_matches('/'));
+    near || name.is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || ".-:".contains(c)))
 }
 
 /// Which host this is, which the worker asks for before anything else.

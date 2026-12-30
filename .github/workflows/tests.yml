@@ -152,7 +152,7 @@ jobs:
         # Two at a time in the others. Tests that use the same port are never in one shard.
         - shard: 1
           at-once: 2
-          tests: stolen names forms contacts notes refused contacts/tests/file contacts/tests/cards mail/tests/read
+          tests: stolen names forms contacts notes refused contacts/tests/file contacts/tests/cards mail/tests/read meetings
         - shard: 2
           at-once: 2
           tests: device-app mail/tests/sync keywords camera calendar cut folders contacts/tests/merge
