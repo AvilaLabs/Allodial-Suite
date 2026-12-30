@@ -75,6 +75,10 @@ something. Without one the program gets the key Escape, as on a computer.
 `Hand` in web/typing.js knows a phone in somebody's hand. `Hand.on` is true there, and not on a tablet or on a laptop with a touch screen, and `<html>` has the
 class `hand`. `Hand.sheet(e, shut)` shows a menu or a small window at the lower edge of the screen, and calls `shut` when it is pulled down.
 
+Two more functions there are for fingers. `stays(f, ms)` is for something that happens when a finger stays where it is. It is used like `setTimeout`, but a short
+tap doesn't count as a long one because the page was busy. `follows(e)` is for something that follows a finger itself, with `touch-action: none` in its style.
+Without it, the browser takes a quick end of the movement for a throw, and the next tap does nothing.
+
 `bytes()` gives the file as it is on the screen without saving it, or null. While something isn't saved yet, Drive asks for it every few seconds and keeps it as a
 draft on this computer, encrypted. After a crash Drive makes a version out of the draft, as if the program had saved it. So the bytes have to be as good
 as saved ones, and if `merge` goes by numbers of what everybody has seen, by a number that a save didn't have.
