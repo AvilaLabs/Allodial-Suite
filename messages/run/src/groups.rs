@@ -463,5 +463,14 @@ pub fn page(j: &mut Json, p: &Phone, c: &Contact) {
             });
         }
     });
+    // Those whom somebody else added since we last wrote.
+    j.list("fresh", |j| {
+        for m in s.members.iter().filter(|m| w.fresh.contains(&m.id)) {
+            j.object(|j| {
+                j.put("name", &name(p, n, &m.id));
+                j.put("added_by", &name(p, n, &m.by));
+            });
+        }
+    });
     j.flag("asks_who_follows", p.asks_who_follows(n));
 }

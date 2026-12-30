@@ -370,6 +370,7 @@ final class Talk extends Page {
     private void grouped() {
         named(info.optJSONArray("members"));
         write.knows();
+        write.newcomers(info.optJSONArray("fresh"));
         JSONArray all = info.optJSONArray("pinned");
         String now = String.valueOf(all);
         if (now.equals(pins)) return;

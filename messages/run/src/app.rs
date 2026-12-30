@@ -986,6 +986,10 @@ impl App {
                 })
                 .map(ok)
             }
+            "group-seen" => {
+                let n = a.num()?;
+                change(&s, |p, _| p.note_group(n, |w| w.fresh.clear())).map(ok)
+            }
             "group-notify" => {
                 let (n, level) = (a.num()?, a.num::<u8>()?.min(2));
                 change(&s, |p, _| p.note_group(n, |w| w.notify = level)).map(ok)
