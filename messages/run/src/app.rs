@@ -980,7 +980,12 @@ impl App {
                 Ok(object(|j| j.num("n", n)).into_bytes())
             }
             "group-let-in" => {
-                let (n, key, yes) = (a.num()?, groups::unhexed(a.text()?)?, a.text()? == "yes");
+                let (n, key) = (a.num()?, groups::unhexed(a.text()?)?);
+                let yes = match a.text()? {
+                    "yes" => true,
+                    "no" => false,
+                    _ => return Err("This is neither yes nor no.".into()),
+                };
                 change(&s, |p, now| p.let_in(n, &key, yes, now)).map(ok)
             }
             "group-hide" => {

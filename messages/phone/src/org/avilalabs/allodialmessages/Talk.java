@@ -354,6 +354,8 @@ final class Talk extends Page {
             && !p.optBoolean("met") ? "Two people answered your invitation. Tap the name." : st.equals("waiting") ? p.optBoolean("asked") ? "You asked to join. You're in once an admin lets you in." : "You're in once the phone of whoever invited you has heard from yours."
             : st.equals("out") ? "You aren't in this group." : closed() ? "Only admins can write here." : Later.waits(n) ? "What you sent goes out when it's ready." : "";
         if (!trouble.contentEquals(bar.getText())) bar.setText(trouble);
+        // Red is for what is wrong, and to wait or to be out isn't.
+        bar.setTextColor(on.getColor(st.equals("waiting") || st.equals("out") || closed() ? R.color.dim : R.color.red));
         bar.setVisibility(trouble.isEmpty() ? View.GONE : View.VISIBLE);
         offer(p, st);
         // Nobody can write who isn't in it.
