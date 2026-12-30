@@ -17,6 +17,7 @@ pub mod pool;
 pub mod prove;
 pub use suite_core::qr;
 pub mod ratchet;
+pub mod rows;
 pub mod seal;
 pub mod talk;
 pub mod tree;

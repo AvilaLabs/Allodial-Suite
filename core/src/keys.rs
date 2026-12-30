@@ -174,13 +174,17 @@ impl std::fmt::Debug for Branch {
 
 pub fn watched(seed: &[u8; 64], wallet: u32) -> Watched {
     let (owner, chain) = derive(seed, [PURPOSE, wallet, 0].map(|s| s | HARD));
-    let hashed = derive(seed, [PURPOSE, wallet, 7].map(|s| s | HARD)).0;
     Watched {
         wallet,
         key: owner.public_key(&Secp256k1::signing_only()).serialize(),
         chain,
-        hash_owner: slhdsa::Secret::from(&hashed.secret_bytes()).public(),
+        hash_owner: hash_owner(seed, wallet).public(),
     }
+}
+
+/// The hash-based owner key of a wallet, which signs that somebody has new keys. Only for as long as the words are here.
+pub fn hash_owner(seed: &[u8; 64], wallet: u32) -> slhdsa::Secret {
+    slhdsa::Secret::from(&derive(seed, [PURPOSE, wallet, 7].map(|s| s | HARD)).0.secret_bytes())
 }
 
 fn branch(seed: &[u8; 64], path: &[u32]) -> Branch {

@@ -65,8 +65,15 @@ pub struct List {
 
 /// Hides the hash-based owner key of a wallet from a contact.
 pub fn owner_hash(watch: &Watch, context: &str) -> Key {
-    let blind = th("authority/v0/owner-hash-blind", &[&watch.chain, context.as_bytes()]);
-    th("authority/v0/owner-hash", &[&blind, &watch.hash_owner])
+    hidden(&blind(watch, context), &watch.hash_owner)
+}
+
+pub(crate) fn blind(watch: &Watch, context: &str) -> Key {
+    th("authority/v0/owner-hash-blind", &[&watch.chain, context.as_bytes()])
+}
+
+pub(crate) fn hidden(blind: &Key, hash_owner: &Key) -> Key {
+    th("authority/v0/owner-hash", &[blind, hash_owner])
 }
 
 impl List {
