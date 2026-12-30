@@ -4,7 +4,7 @@
 //
 // The server runs on this computer and is only reached through adb. Every byte between the two is counted on the way.
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -112,7 +112,9 @@ try {
   await js(`document.querySelector('textarea.server-code').value = ${JSON.stringify(code)}`); await press('Connect');
   await until('the other process opens a connection, and this one can use it', async () => /Connected to 127/.test(await box()), 30000) || console.log('    ', (await box()).slice(-200)); shot('connected');
   check('nothing is there before a yes', there() === 0, there());
-  await press('Move them'); await until('the files are on the server', () => js(`!!S.place.server && S.place.at === S.place.notes`), 90000); await safe('and it says so', 3000000); shot('moved');
+  await press('Move them'); await until('the files are on the server', () => js(`!!S.place.server && S.place.at === S.place.notes`), 90000); await safe('and it says so', 3000000);
+  const disk = statfsSync(dir), free = disk.bavail * disk.bsize - Math.min(1e9, disk.blocks * disk.bsize / 20), room = () => js(`document.querySelector('.holds .room-says span:last-child')?.textContent || ''`);
+  await until('it shows the room on the server and not on the phone', async () => { const [n, unit] = (await room()).split(' '), x = n * { MB: 1e6, GB: 1e9, TB: 1e12 }[unit]; return Math.abs(x - free) < Math.max(3e8, free / 10); }, 15000) || console.log('    ', await room(), free); shot('moved');
 
   console.log('\nOut of sight');
   leave(); await quiet('nothing is sent and no connection is left while the app is out of sight');
@@ -127,7 +129,8 @@ try {
 
   console.log('\nOffline');
   before = there(); silent(true); await add('Offline.bin', 4000000);
-  await until('the line says that it waits', async () => /The server can’t be reached\. \d+ changes? (is|are) waiting here/.test(await foot()), 90000); shot('offline'); check('and it isn’t there', there() < before + 4000000, there() - before);
+  await until('the line says that it waits', async () => /The server can’t be reached\. \d+ changes? (is|are) waiting here/.test(await foot()), 90000); shot('offline');
+  const said = new Set(); for (let i = 0; i < 125; i++) { said.add((await foot()).replace('Go back in time', '')); await sleep(200); } check('and goes on saying so while it tries again', [...said].every((s) => /can’t be reached\. \d+ change/.test(s)), [...said]); check('and it isn’t there', there() < before + 4000000, there() - before);
   silent(false); await safe('online again, it is sent by itself', before + 4000000, 120000);
   // Offline and out of sight, and online again before somebody looks
   before = there(); silent(true); await add('Tunnel.bin', 4000000); await sleep(1500); leave(); await sleep(13000); silent(false); await quiet('nothing goes on by itself out of sight');

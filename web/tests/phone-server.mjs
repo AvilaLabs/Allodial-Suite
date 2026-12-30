@@ -3,6 +3,7 @@
 import { live, R, sleep, F, textOf } from './live.mjs';
 import { spawn } from 'node:child_process';
 import { createServer, request } from 'node:http';
+import { createServer as silent } from 'node:net';
 await live('phone-server', 7446, async (w) => {
   const bin = (process.env.CARGO_TARGET_DIR || R + '/target') + '/debug/allodial-drive', others = [], where = `127.0.0.1:${w.port + 1}`;
   const serve = async () => { const p = spawn(bin, ['serve', w.dir + '/server', where], { stdio: ['ignore', 'pipe', 'inherit'] }); let s = ''; p.stdout.on('data', (d) => (s += d)); others.push(p); for (let i = 0; i < 100 && !/Stop with/.test(s); i++) await sleep(50); return { code: /allodrive1\S+/.exec(s)?.[0], kill: () => new Promise((r) => { p.once('exit', r); p.kill('SIGKILL'); }) }; };
@@ -56,6 +57,10 @@ await live('phone-server', 7446, async (w) => {
     // out of sight without a connection, with something that waits
     w.quiet = /ERR_CONNECTION_REFUSED|Failed to load|status of (401|503)/;
     await server.kill(); await a.add([['Waits.bin', 3000000]]); await w.until('it says what waits', async () => /The server can’t be reached\. 1 change is waiting here/.test(await foot(a)), 30000); await a.shot('phone-server-away');
+    // something takes the connection and never answers, so each try is long
+    const mute = silent((c) => { others.push({ kill: () => c.destroy() }); c.on('error', () => {}); }); await new Promise((ok) => mute.listen(w.port + 1, '127.0.0.1', ok));
+    const said = new Set(); for (let i = 0; i < 100; i++) { said.add(await foot(a)); await sleep(200); }
+    w.check('and goes on saying so while it tries again', [...said].every((s) => /The server can’t be reached\. 1 change is waiting here/.test(s)), [...said]); mute.close(); others.at(-1).kill(); for (const o of others) if (!o.pid) o.kill();
     await see(a, false); await sleep(11500); before = asked; await sleep(20000); w.check('it doesn’t go on trying', asked === before, [before, asked]);
     server = await serve(); await sleep(6000); w.check('also not once the server is back', asked === before, [before, asked]);
     await see(a, true); await w.until('it sends the rest when somebody looks', async () => /Everything is safe/.test(await foot(a)), 40000); await w.until('and the computer gets it', async () => (await c.names()).includes('Waits.bin'), 40000);

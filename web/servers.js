@@ -39,7 +39,7 @@ const Servers = (() => {
   let full = null, asked = 0, before = '';
   /** How much there is at the server. It is asked when somebody looks, and every ten seconds after that. */
   function look() {
-    if (!away() || performance.now() - asked < 9e3) return;
+    if (!away() || is().notes !== is().at || performance.now() - asked < 9e3) return; // the notes are still elsewhere, and so would be the answer
     asked = performance.now();
     ask('full').then((r) => { full = r; if (S.view === 'storage') render(); }).catch(() => {});
   }
@@ -239,7 +239,7 @@ const Servers = (() => {
     const now = JSON.stringify(place), was = before;
     before = now;
     if (place?.moved && !S.place?.moved) toast(place.server ? `Your files are on ${address(place.server)} now` : `Your files are on this ${IT} now`);
-    if (place?.at !== S.place?.at) [full, asked] = [null, 0];
+    if (place?.at !== S.place?.at || place?.notes !== S.place?.notes) [full, asked] = [null, 0];
     return now !== was;
   }
 

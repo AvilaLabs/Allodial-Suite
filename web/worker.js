@@ -310,15 +310,16 @@ async function post(b) {
 /** Goes on trying for as long as that is why. `until` ends it. */
 const waiting = new Set();
 async function patiently(f, until) {
-  for (;;) {
-    let why;
-    try { return await f(); } catch (e) { if (e instanceof Refused && !e.later) throw e; why = e; }
-    if (until?.()) throw new Refused(why.message, true);
-    if (why.wait) { waiting.add(why); say({ ...state }); }
-    await pause(why.wait ?? 2000);
-    await awake();
-    waiting.delete(why);
-  }
+  let why = null;
+  try {
+    for (;;) {
+      try { return await f(); } catch (e) { if (e instanceof Refused && !e.later) throw e; waiting.delete(why); why = e; }
+      if (until?.()) throw new Refused(why.message, true);
+      if (why.wait) { waiting.add(why); say({ ...state }); }
+      await pause(why.wait ?? 2000);
+      await awake();
+    }
+  } finally { if (waiting.delete(why)) say({ ...state }); } // not before it has worked, as the next try can take long as well
 }
 
 /** `soon` says that this is probably replaced again in a moment. */
