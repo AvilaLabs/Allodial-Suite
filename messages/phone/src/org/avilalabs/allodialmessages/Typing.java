@@ -1,10 +1,12 @@
 package org.avilalabs.allodialmessages;
 
 import android.content.Context;
+import android.graphics.Rect;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.Space;
 import android.widget.TextView;
 import java.util.ArrayList;
@@ -110,6 +112,9 @@ final class Typing extends LinearLayout {
 
     List<String> words() { return words; }
 
+    /** Whether somebody goes on after 12 words. */
+    boolean more() { return asked == null && (words.size() > 12 || words.size() == 12 && !now.isEmpty()); }
+
     private int most() { return asked == null ? 24 : asked.length; }
 
     boolean full() { return words.size() >= most(); }
@@ -118,6 +123,7 @@ final class Typing extends LinearLayout {
         if (full() || from(now + c).isEmpty()) return;
         now += c;
         show();
+        if (more() && words.size() == 12 && now.length() == 1) changed.run();
     }
 
     private void back() {
@@ -143,6 +149,19 @@ final class Typing extends LinearLayout {
     void drop() {
         words.remove(words.size() - 1);
         show();
+    }
+
+    /** Whatever comes or goes above, the letters stay under the fingers. So a page that doesn't fit moves at the top. */
+    void keep(LinearLayout page) {
+        if (asked != null) return;
+        page.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (ob > ot && b - t != ob - ot && page.getParent() instanceof ScrollView s) s.scrollTo(0, b - t);
+        });
+    }
+
+    /** The button that goes on can be below the edge by the time that all words are there. */
+    static void reach(View button) {
+        button.post(() -> button.requestRectangleOnScreen(new Rect(0, 0, button.getWidth(), button.getHeight() + Look.dp(button.getContext(), 18)), true));
     }
 
     /** Begins again. */
@@ -173,7 +192,8 @@ final class Typing extends LinearLayout {
             keys[i].setAlpha(next[i] ? 1 : .32f);
         }
         String[] w = words.toArray(new String[0]);
-        int[] at = new int[Math.min(most(), asked != null ? most() : w.length < 12 ? 12 : 24)];
+        // Most keys have 12 words. There are places for 24 once somebody goes on.
+        int[] at = new int[asked != null ? most() : more() ? 24 : 12];
         for (int i = 0; i < at.length; i++) at[i] = asked == null ? i + 1 : asked[i];
         fill(on, grid, at, i -> i < w.length ? w[i] : i == w.length ? now : "", w.length);
     }

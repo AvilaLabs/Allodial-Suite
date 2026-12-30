@@ -61,6 +61,7 @@ final class Device implements Layer {
                 int n = t[0].words().size();
                 yes.setEnabled(n == 12 || n == 24);
                 yes.setAlpha(yes.isEnabled() ? 1 : .4f);
+                if (yes.isEnabled()) Typing.reach(yes);
             });
             Start.whole(c, t[0]);
             yes.setEnabled(false);

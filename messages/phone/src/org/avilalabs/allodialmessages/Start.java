@@ -329,6 +329,7 @@ final class Start extends Page {
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 9);
         p.topMargin = Look.dp(t.getContext(), 14);
         c.addView(t, p);
+        t.keep(c);
     }
 
     // -- the server and the invitation
@@ -776,13 +777,19 @@ final class Start extends Page {
         secret = true;
         LinearLayout c = page();
         title(c, "Type your key", 18);
+        int from = c.getChildCount();
         text(c, "These letters belong to the app, so no other app sees your key." + (high() <= 700 ? "" : " If it's for a signing device, leave it on paper. This app can't use one yet."));
         note(c, First.asked(on));
+        int to = c.getChildCount();
         TextView says = Look.add(c, Look.text(look, "", 14, R.color.dim), 6);
         says.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         Typing[] t = {null};
         TextView[] next = {null};
-        t[0] = new Typing(look, null, () -> { if (next[0] != null) complete(t[0], says, next[0]); });
+        t[0] = new Typing(look, null, () -> {
+            // 24 words need the room.
+            for (int i = from; i < to; i++) c.getChildAt(i).setVisibility(t[0].more() ? View.GONE : View.VISIBLE);
+            complete(t[0], says, next[0]);
+        });
         whole(c, t[0]);
         advanced(c);
         next[0] = ends(c, "Back", this::back, "Continue", () -> go(this::same));
@@ -796,8 +803,9 @@ final class Start extends Page {
     private void complete(Typing t, TextView says, TextView next) {
         on(next, false);
         int n = t.words().size();
-        says.setText(n == 0 ? "" : n < 12 ? n + " of 12" : n == 12 || n == 24 ? "" : n + " of 24");
-        if (n != 12 && n != 24) return;
+        boolean half = n == 12 && t.more();
+        says.setText(n == 0 ? "" : n < 12 ? n + " of 12" : half || n > 12 && n < 24 ? n + " of 24" : "");
+        if (half || n != 12 && n != 24) return;
         String all = String.join(" ", t.words());
         String[] is = {""};
         on.act(() -> {
@@ -809,13 +817,14 @@ final class Start extends Page {
                 return e.getMessage();
             }
         }, wrong -> {
-            if (!all.equals(String.join(" ", t.words()))) return;
+            if (!all.equals(String.join(" ", t.words())) || n == 12 && t.more()) return;
             if (wrong.isEmpty()) {
                 words = all;
                 drawing = is[0];
                 fresh = false;
             }
             on(next, wrong.isEmpty());
+            if (wrong.isEmpty()) Typing.reach(next);
             says.setText(wrong.isEmpty() ? "These words fit together." : n == 12 ? "If your key has 24 words, go on typing. If it has 12, " + wrong + "."
                 : Character.toUpperCase(wrong.charAt(0)) + wrong.substring(1) + ".");
         });
