@@ -97,17 +97,22 @@ async function drive(code) {
   return r.result.value;
 }
 const startDrive = async () => { sh(`am start -W -n ${DRIVE}/.MainActivity`); await sleep(2500); }, startMessages = async () => { sh(`am start -W -n ${MESSAGES}/.MainActivity`); await sleep(2000); };
+/** An app that has a key says so to the other one, and Android comes back to it when that is over. Whoever opens the other app in the middle of it
+ *  is brought back too, so the test waits. */
+async function calm() {
+  for (let quiet = 0, n = 0; quiet < 3 && n < 40; n++) { await sleep(1000); quiet = /Hist .*\.(Ask|Give)\b/.test(sh('dumpsys activity activities')) ? 0 : quiet + 1; }
+}
 /** Opens Drive with the words, from the first page on. */
 async function typeInDrive(list) {
   await press("I've used an Allodial app before"); await press('On paper'); await sees('Drive asks for the words', 'Type your key');
   await drive(`(()=>{const p=document.querySelector('.pad');p.value=${JSON.stringify(list)};p.dispatchEvent(new Event('input'));[...document.querySelectorAll('dialog.start button')].find(b=>b.textContent==='Continue').click()})()`);
-  await until('Drive is open', () => drive(`S.ready&&S.how==='words'`), 40000);
+  await until('Drive is open', () => drive(`S.ready&&S.how==='words'`), 40000); await calm();
 }
 /** How long what an app keeps for another one is, with its salt and its seal. */
 const kept = (app, whose = app === DRIVE ? MESSAGES : DRIVE) => Number(sh(`stat -c %s /data/data/${app}/no_backup/handover.${whose}`)) || 0, FOR = { [MESSAGES]: 414, [PAY]: 447, [DRIVE]: 418 }, LONG = (whose) => 32 + FOR[whose] + 16;
 /** Whether an app has noted that it shows the same people as another one. */
 const people = (app, other) => new RegExp(`name="people\\.${other}" value="true"`).test(sh(`cat /data/data/${app}/shared_prefs/handover.xml`));
-const keep = (list = WORDS) => drive(`(async()=>{await Phone.both.choose('messages',0);return Phone.both.keep('messages',await real.keys.forApp('messages',${JSON.stringify(list)}))})()`);
+const keep = (app = 'messages') => drive(`(async()=>{await Phone.both.choose('${app}',0);return Phone.both.keep('${app}',await real.keys.forApp('${app}',${JSON.stringify(WORDS)}))})()`);
 const clear = (app) => { sh(`am force-stop ${app}; pm clear ${app}`); };
 
 // ---- other apps, made here
@@ -250,7 +255,8 @@ try {
   await sees('nothing is given', /^Drive has nothing for Messages/); check('and the part is gone', kept(DRIVE) === 0);
 
   console.log('-- apps of somebody else');
-  sh(`locksettings set-pin ${PIN}`); await startDrive(); await keep(); const size = kept(DRIVE); check('there is a part', size > 0);
+  // Drive said yes to the same people further up.
+  sh(`locksettings set-pin ${PIN}`); await startDrive(); await drive(`Phone.both.people('messages',false)`); await keep(); const size = kept(DRIVE); check('there is a part', size > 0);
   install(fake('org.example.notes', 'Allodial Notes', 'two', 'new byte[100]'));
   await asks(DRIVE); await sees('Drive says who it was', 'Another app asked for your key'); await sees('by the name that it gives itself', /It calls itself "Allodial Notes", and it isn't from the maker of this app\. It got nothing\./); await picture('drive-refuses');
   await press('Close'); check('it got nothing', told() === 'result 0 nothing', told()); check('and the part is still there', kept(DRIVE) === size);
@@ -270,7 +276,8 @@ try {
   await ours2(MESSAGES, '--es people 00112233'); check('half a mark gets nothing', told() === 'result 0 nothing', told());
   await ours2(MESSAGES, '--ez have true'); check('whoever has a key can have its part deleted', kept(DRIVE) === 0, kept(DRIVE)); check('and hears that Drive has one too', told() === 'result -1 nothing', told()); check('and no other one', kept(DRIVE, PAY) === LONG(PAY));
   console.log('-- Pay, made here');
-  await keep(); install(fake(PAY, 'Allodial Pay', 'one', 'new byte[100]')); await ours2(PAY, ''); await sees('Drive asks for Pay too', 'Let Pay use your key?'); await sees('and says that it can spend', /it can spend what you have in Pay/); await picture('drive-allow-pay');
+  // Android has thrown away what opens the part from before the screen lock was taken away, so there has to be another one.
+  await keep(); await keep('pay'); install(fake(PAY, 'Allodial Pay', 'one', 'new byte[100]')); await ours2(PAY, ''); await sees('Drive asks for Pay too', 'Let Pay use your key?'); await sees('and says that it can spend', /it can spend what you have in Pay/); await picture('drive-allow-pay');
   await press('Allow'); await pin(); check('Pay gets an answer', /^result -1 /.test(told()), told()); check('its part is gone, and that of Messages is not', kept(DRIVE, PAY) === 0 && kept(DRIVE) === size); await ours2(PAY, ''); check('there is no second one', told() === 'result 1 nothing', told()); sh(`pm uninstall ${PAY}`);
   await startDrive(); await drive('Phone.both.forget()'); check('what is forgotten is gone', kept(DRIVE) + kept(DRIVE, PAY) === 0);
   }
@@ -290,6 +297,7 @@ try {
   await press('Continue', 1500); await sees('it shows whose key it is', 'Your Allodial Key opens this too'); await press('Continue', 4000);
   // The host has an address book for these words by now, so this phone takes the place of the one before.
   if (find("You've used Messages with this key")) { await press('Move to this phone'); await press('Bring my contacts here', 5000); }
+  await calm();
   };
   console.log('-- both were opened with the words');
   swap(DRIVE, d); clear(MESSAGES); await startDrive(); await press('Use another key'); await typeInDrive(WORDS); await until('Drive keeps a part for Messages', () => kept(DRIVE) > 0, 8000);
