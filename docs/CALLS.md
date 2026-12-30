@@ -538,12 +538,12 @@ says nothing, and then:
 | Calls between two programs and the page for a computer | built, tried on one computer with sound and pictures that the page makes itself |
 | The app: call page, camera, codecs, ringing, small window | built, tried in an emulator, and for a few calls on one phone |
 | Ringing while the phone sleeps, asking for what it needs, the call for trying | built, tried in an emulator, not on a real phone that slept |
-| Messages over the same bell | built, tried between programs. Not tried on a phone that slept |
+| Messages over the same bell | built, tried between programs and in an emulator that slept. Not tried on a phone that slept |
 | A second call, waiting and changing between two, room for calls beside files | the calls are tried between three programs and in an emulator, the room beside files between programs |
 | Ordinary calls beside ours, silencing with the volume key, declining with a message, calling back, the list of calls | built, tried in an emulator with Android 15 |
 | Headphones, headsets, cars, everything that section 10 calls *written* | built, not tried |
 | The page with what a call takes, fewer pictures when the phone is warm | built, not tried |
-| The pictures give way when the phone has too much to do | built, tried in the simulator and in an emulator, which is too slow when the laptop is busy and got to step 5. The two seconds for opening, fewer of their pictures and more sound kept ready are newer and were only tried in the simulator. Not seen on a phone |
+| The pictures give way when the phone has too much to do | built, tried in the simulator and in an emulator, which is too slow when the laptop is busy and got to step 5. Not seen on a phone |
 | The page for a computer finds out by itself which size it manages | built. Tried with headless Brave on a laptop without video hardware that was busy with other work. With one page and somebody who sends its pictures back, 23 to 29 pictures a second, longest gap 224 ms. With two pages at once and three to five times as many programs waiting as there are processors, 14 a second at 180 lines, and gaps of up to 0.5 s |
 | A part of the phone fails and begins again | built, tried in an emulator with failures made on purpose. Not seen on a phone |
 | Somebody who only sends back what comes | built, tried between two programs and with the emulator |
@@ -594,8 +594,7 @@ Before, the voice sent copies of itself for losses that it had caused itself, an
 | It takes pictures and gives none | noticed after 1.5 s, and a new one 0.2 s later |
 | A drawing for the encoder doesn't get in | a new encoder after 0.2 s |
 | The decoder can't begin with a whole picture, twice | asked again after 1 s, and it went on |
-
-A decoder that begins a second late each time is a case in the script too. It was added later and hasn't run yet.
+| The decoder begins a second late | it isn't ended for that, and the longest gap in the picture was 0.3 s |
 
 An encoder that lets the camera's thread stand still in the middle of a drawing wasn't seen, since the watch was faster than the queue was full. So that it goes on after that is only what the code says.
 
@@ -622,6 +621,8 @@ killed in the middle of a call.
 | Video call | 17 to 22 | 4 to 5 pictures a second, 61 to 70 % of the voice made up, in three runs |
 | The screen of a locked phone goes on, without a code to unlock it | not noted at that moment | 0.8 to 1.0 s after the other one called |
 | The other side notices that the app was killed | not noted at that moment | after 20 s |
+
+**With the step back up as it is now,** the same script ran four more times at a load of 9 to 31. The app's own picture was given up 7 to 14 s after the call began. It came back small after 3 to 7 s and stayed for 10 to 18 s, and later tries lasted 3 to 8 s. Before, each try ended after 1 to 2 s. While the pictures gave way, up to all of the voice that the app played was made up. From the first try on it was 0 to 1 %.
 
 The emulator has no chip for video, so its processors encode, decode and draw everything and can't keep up. The app then takes fewer pictures, which isn't enough there. So the row for video says nothing good or bad about a phone, and it is the first thing to measure on a real one.
 
@@ -653,19 +654,20 @@ the same laptop, so a real network adds its own delay.
 | Asleep, also as an app that is hardly used, with battery saver or with data saver | rings after 0.1 to 0.7 s |
 | All connections went dead without a word | noticed after 112 to 115 s, as the app was still learning and waited 100 s at most. The next call rang |
 | From Wi-Fi to mobile data and back | rings |
-| No network | the caller is told after 45 s, and the missed call is shown 0.8 s after the network was back |
+| No network | the caller is told after 45 s, and the missed call is shown 0.3 to 0.8 s after the network was back. Once it took 28 s |
 | The host was gone for 20 s | connected again after 8 s |
 | The app was ended by the system, updated, or the phone was restarted | it runs again by itself, and rings |
-| Ten quiet minutes | the phone still slept, the app kept it awake four times for 3 s, and the call after that rang |
+| Ten quiet minutes | the phone still slept, the app kept it awake five times for 33 s in all, and the call after that rang |
 | Without the permission for notifications | the caller never sees *Ringing* |
-| A message to a phone that sleeps | shown after 9.5 minutes, once |
+| A message to a phone that sleeps | shown after 0.2 s and less, four times |
+| A call right after one that was silenced and still rang | rings, five times. Before, it was shown without a sound, and the caller wasn't told that it rings |
 
 The processor of an emulator never stops, though. Whether a packet wakes a certain phone, how long that takes, and what a night costs has to be measured on a phone.
 
 **Nobody has measured or tried yet** whether there is an echo, how warm the phone gets, what it does to the battery, how the codecs of other phones behave, how a phone rings after a night in a pocket, and how it does in bad Wi-Fi and in mobile networks. There is no comparison with FaceTime or Signal on the same
 network, so we don't say that it is as good.
 
-**Known weaknesses.** If the app is open when a call comes in, Android shows its own notification on top of the call page for as long as it rings. The page on a computer adds more delay than the app should. Files that the messenger loads during a call use the same network and aren't held back.
+**Known weaknesses.** If the app is open when a call comes in, Android shows its own notification on top of the call page for as long as it rings. The page on a computer adds more delay than the app should. Files that the messenger loads during a call use the same network and aren't held back. If the app was just reading messages when the network went away, the note about a missed call can come up to 40 s after the network is back.
 
 
 ## Sources

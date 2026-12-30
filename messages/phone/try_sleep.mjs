@@ -26,7 +26,7 @@ async function call(what, most = 45000) {
   return is === 'rings';
 }
 /** When the last missed call was shown, by the clock of the phone. */
-const missed = () => Math.max(0, ...sh('dumpsys notification --noredact').split('NotificationRecord(').filter((n) => n.includes(APP) && /Missed call/.test(n)).map((n) => Number(/mRankingTimeMs=(\d+)/.exec(n)?.[1])));
+const missed = () => Math.max(0, ...sh('dumpsys notification --noredact').split('NotificationRecord(').filter((n) => n.includes(APP) && /missed call/i.test(n)).map((n) => Number(/mRankingTimeMs=(\d+)/.exec(n)?.[1])));
 const pid = () => sh(`pidof ${APP}`).trim();
 const mine = () => Number(/userId=(\d+)|appId=(\d+)/.exec(sh(`dumpsys package ${APP} | grep -m1 -E "userId=|appId="`))?.slice(1).find(Boolean));
 /** The connections of the app to the host, by the port on this end. */

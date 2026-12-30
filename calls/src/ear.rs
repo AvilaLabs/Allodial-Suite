@@ -513,12 +513,10 @@ mod tests {
     fn what_was_made_up_is_a_part_of_all() {
         // The other phone stands still for two seconds, and of what it recorded nearly all is lost. The rest comes at once.
         let of = |frames| {
-            let come = |f: usize| {
-                (f < 500 || f >= 600 || f % 10 == 0).then_some(if (500..600).contains(&f) {
-                    (600 - f) as Time * 20 * MS
-                } else {
-                    5 * MS
-                })
+            let come = |f: usize| match f {
+                500..600 if f.is_multiple_of(10) => Some((600 - f) as Time * 20 * MS),
+                500..600 => None,
+                _ => Some(5 * MS),
             };
             let r = run(frames, 1.0, come);
             (r.ear.made, r.ear.played, r.ear.all())
