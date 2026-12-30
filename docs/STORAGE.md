@@ -435,8 +435,26 @@ your computer, unless there is no server at all. Then it says "Saved on this com
 **When there is little room.** A place with a limit takes no more pieces once it is full. The server also keeps 5 percent of its disk free, and at most 1 GB. Names,
 deletions and what your computers have to say still get through then, so you can always make room.
 
-**After a computer was stolen** the owner changes the key, as section 9 says. While Drive has your words in hand, it leaves a hash at the server that only the next key fits,
-and nobody can change that afterwards. When the next key comes in, the one before can only read there and say what is left to say, for 30 days. After that it is out.
+**After a computer was stolen** the owner changes the key, as section 9 says. The server takes the next key only if it was told about it before, by a hash that nothing but that key
+fits, and nobody can change that hash afterwards. When the next key comes in, the one before can only read there and say what is left to say, for 30 days. After that it is out.
+
+The hash has to be there before a thief can leave one of their own, and it takes your words to make it. The hash is another one for every server, so it can't be made ahead of
+time for a server that Drive doesn't know yet. Drive leaves it whenever it has the words in hand: at the first start, when it changes the key, for the key after the new one,
+and when your files move to a server. For that the page asks for your words once, before the first piece is sent, and wipes them from its engine right after. You can leave that
+out. Then Storage says so, with a button for doing it later.
+
+**If you only use the Allodial Key app,** this stays open. The app gives the key in use and earlier ones, and no key ahead of time. If your words are on paper, you can type them
+under Storage. If they have only ever been on a signing device, leave them there, and put the line in Storage away. The same goes after each change of the key with the app.
+What it means is that whoever steals a computer with your key can take your place on that server.
+
+The server tells only the key in use whether a hash is there, and only yes or no. A thief who left one makes that a yes too, so you'd notice it when you use your words: when you
+lock a computer out, or when you press that button. You also notice it when their key comes in, because the server takes nothing from yours any more, and Drive says that your
+files are under another key there.
+
+**If a thief was first,** that server can't be taken back. "It was stolen" says so then and changes nothing yet. It names the files that are only on the server, before anything
+starts. If you go on, Drive fetches those as long as the server still gives them out, stops using the server, keeps everything on this computer and changes the key here. It goes
+past the key that is over only with the later key that you have just given, and never with one that it has stored. After that you can save your files to another server, or to the
+same one with a new code. Your other computers go the same way.
 
 
 ## 13. What is missing

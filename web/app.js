@@ -1257,7 +1257,7 @@ function stolen(c) {
   let t = Math.max(0, now() - 3 * HOUR);
   const said = h('strong', {}), tape = makeTape({ events: all, from: now() - 30 * DAY, label: 'When you last had it', onmove: (x) => { t = x === Infinity ? now() : x; said.textContent = x === Infinity ? 'Just now' : words.moment(x); } });
   const first = h('div', {}, h('h2', {}, `When did you last have ${it}?`), h('p', {}, 'Everything that was changed after that moment is put back, by you as well. If you aren’t sure, choose a little earlier. Nothing is lost by it, since every version stays.'),
-    h('div', { class: 'pick' }, said, tape.el), h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel'), h('button', { class: 'quiet', onclick: () => { t = null; second(); } }, 'Put nothing back'), h('button', { class: 'solid', onclick: second }, 'Continue')));
+    h('div', { class: 'pick' }, said, tape.el), h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel'), h('button', { class: 'quiet', onclick: () => { tape.end(); t = null; second(); } }, 'Put nothing back'), h('button', { class: 'solid', onclick: second }, 'Continue')));
   box.append(first);
   box.showModal();
   locking = true;
@@ -1274,13 +1274,15 @@ function stolen(c) {
       ...(trouble ? [h('p', { class: 'hint', role: 'alert' }, trouble)] : []),
       h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel'), h('button', { class: 'solid danger', onclick: go }, trouble ? 'Try again' : 'Lock it out')));
     const others = 'Open Drive on your other computers and use the new key there too.';
+    let back = false; // the files had to leave the server first
     async function go(e, only) {
       box.replaceChildren(h('h2', {}, 'One moment'), h('ol', { class: 'steps' }, h('li', {}, h('span', { class: 'mark moving spin', html: ICON.moving }), t == null ? 'Changing the key' : only ? 'Putting files back' : 'Changing the key and putting files back')));
       let n;
       try { n = await real.nextKey(t, only); } catch (e) { if (!only) return lock(e.message); n = -1; }
+      if (n.taken) return Servers.taken(box, it, () => { back = true; go(); }, n.taken);
       if (n < 0) return void box.replaceChildren(h('h2', {}, `${It} is locked out`), h('p', { role: 'alert' }, 'The files couldn’t be put back yet, maybe because the server didn’t answer. The key is changed all the same.'), h('p', {}, others),
         h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Leave them'), h('button', { class: 'solid', onclick: () => go(null, true) }, 'Put them back')));
-      box.replaceChildren(h('h2', {}, `${It} is locked out`), h('p', {}, `${n ? `${words.count(n, 'file')} and folders went back to how they were.`.replace('1 file and folders', '1 file') : 'No file had to be put back.'} ${others}`),
+      box.replaceChildren(h('h2', {}, `${It} is locked out`), h('p', {}, `${n ? `${words.count(n, 'file')} and folders went back to how they were.`.replace('1 file and folders', '1 file') : 'No file had to be put back.'} ${others}`), back ? Servers.left() : '',
         h('div', { class: 'actions end' }, h('button', { class: 'solid', onclick: () => box.shut() }, 'Done')));
     }
   }
@@ -1358,7 +1360,12 @@ function newKeyThere(over) {
     h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Later'), h('button', { class: 'solid', autofocus: true, onclick: () => theNextKey(box, null, use) }, trouble ? 'Try again' : 'Use the new key')));
   async function use() {
     box.replaceChildren(h('h2', {}, 'One moment'), h('ol', { class: 'steps' }, h('li', {}, h('span', { class: 'mark moving spin', html: ICON.moving }), 'Changing the key')));
-    try { await real.nextKey(null); box.shut(); toast(`${HERE} has the new key`); } catch (e) { first(e.message); }
+    try {
+      const n = await real.nextKey(null);
+      if (n.taken) return Servers.taken(box, null, use, n.taken);
+      box.shut();
+      toast(`${HERE} has the new key`);
+    } catch (e) { first(e.message); }
   }
   first();
   box.showModal();

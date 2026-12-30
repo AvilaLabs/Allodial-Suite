@@ -233,6 +233,17 @@ pub struct Rows {
     pub stop_after: Option<u32>,
 }
 
+/// What `Rows::before` keeps.
+struct Before {
+    key: (u8, u32, Vec<Key>),
+    state: State,
+    host: (Name, Arc<dyn Host>),
+    row: (Vec<u8>, BTreeSet<u64>, u64, u64, u32, u64),
+    lanes: (HashMap<u8, Incoming>, BTreeMap<u8, Place>, u64, BTreeMap<u8, (u64, u64)>),
+    blocks: (BTreeMap<(u8, u64), u32>, BTreeMap<(u8, u64), u32>),
+    clocks: (u64, Option<i64>, bool, bool),
+}
+
 pub(crate) enum Event {
     /// What was recorded, and what that says about the folder. They count together or not at all. `again` if
     /// it only says what is in earlier events too.
@@ -1868,9 +1879,8 @@ impl Rows {
     /// those who come from another host and still have one of them.
     fn put_marks(&mut self) -> Result<()> {
         for i in 0..self.generation as usize {
-            let (name, key) = mark(&self.roots[i], OVER);
             self.point()?;
-            self.out.host.put_piece(name, &crypto::seal_salted(&key, IN_USE))?;
+            put_over(&*self.out.host, &self.roots[i])?;
         }
         self.put_mark()?;
         for n in 1..MARKS {
@@ -1894,41 +1904,145 @@ impl Rows {
     /// The first computer to move says so under the old key, and under the new one how much of each old row
     /// counts. Those that follow bring what they said themselves, and of the others only what counts.
     pub fn next_generation(&mut self, roots: &[Key]) -> Result<()> {
+        self.next_generation_and(roots, None)
+    }
+
+    /// How many of these to go on with, if every later key is at hand and nobody knows which of them another computer has taken. It is one at a
+    /// time. Only if this computer was off for so long that the host has forgotten the key here, it is up to the first one that the host knows.
+    pub fn one_at_a_time(&self, later: &[Key]) -> Result<usize> {
+        if matches!(self.out.host.have(&[]), Err(Fail::Stranger(_))) {
+            for (i, root) in later.iter().enumerate().skip(1) {
+                match self.host_for(&self.at, root)?.have(&[]) {
+                    Err(Fail::Stranger(_)) => {}
+                    r => return r.map(|_| i + 1),
+                }
+            }
+        }
+        Ok(later.len().min(2))
+    }
+
+    /// The same as `next_generation`. `after` is the key that comes after the last of these, if it is at hand. The host learns its id in the same go, since
+    /// nobody has it later, and whoever steals this computer then could name one of their own.
+    ///
+    /// If the host expects somebody else's key already, nothing there can be changed any more, and nothing is said there. The files can go to
+    /// another host then. If that is the one to be used by now, this goes there under the new key. Only a key that somebody has just given may
+    /// do that, and none that is written down here.
+    pub fn next_generation_and(&mut self, roots: &[Key], after: Option<&Key>) -> Result<()> {
         let Some(at) = roots.iter().position(|r| r == self.root()) else {
             return Err(Fail::Disk("these words aren't the ones this folder was set up with".into()));
         };
         let later = &roots[at + 1..];
         let last = later.last().ok_or_else(|| Fail::Disk("there is no key after this one".into()))?;
         self.let_in_by(later)?;
+        if let Some(why) = self.is_taken(later)? {
+            return match self.is_elsewhere() {
+                true => self.leave_to(last, after),
+                false => Err(Fail::Taken(why.into())),
+            };
+        }
         self.moves_first = true;
         let r = self.say_it_is_over();
         self.moves_first = false;
         r?;
         // Only now, as somebody else may have moved a moment ago.
         let new = in_use(&*self.out.host, later)?.iter().rposition(|used| *used).map_or(last, |i| &later[i]);
-        let hosts = (self.out.host.clone(), self.host_of_next(later, new)?);
+        let after = after.filter(|_| new == last);
+        let host = self.host_of_next(later, new)?;
         let mut read: BTreeMap<u8, u64> = self.incoming.iter().map(|(&c, i)| (c, i.used_to())).collect();
         read.insert(self.computer, self.end());
         read.retain(|_, n| *n > 0);
 
-        let mine = (self.computer, self.generation, self.roots.clone(), self.state.clone());
-        let row = (self.own.clone(), self.own_starts.clone(), self.sent, self.day, self.number, self.base);
-        let lanes = (self.incoming.clone(), self.settled.clone(), self.unseen_from, self.claimed.clone());
-        let blocks = (self.read.clone(), self.settled_read.clone());
+        let before = self.before();
         self.forget_later();
-        self.out.host = hosts.1;
-        let moved = self.cross_over(new, &mine.3, read);
-        match moved {
+        self.out.host = host;
+        match self.cross_over(new, &before.state, Some(read), after) {
             Ok((computer, base, remover)) => self.begin(computer, base, remover),
             Err(e) => {
-                (self.computer, self.generation, self.roots, self.state) = mine;
-                self.out.host = hosts.0;
-                (self.own, self.own_starts, self.sent, self.day, self.number, self.base) = row;
-                (self.incoming, self.settled, self.unseen_from, self.claimed) = lanes;
-                (self.read, self.settled_read, self.last_read) = (blocks.0, blocks.1, None);
+                self.back_to(before);
                 Err(e)
             }
         }
+    }
+
+    /// Whether the host has a place under this key or the next, and expects a key that is none of these. A thief may have been faster. It is
+    /// asked before anything is said about it, so that everything can go on as it was.
+    fn is_taken(&self, later: &[Key]) -> Result<Option<&'static str>> {
+        match self.out.host.next_key(&place_id(&later[0], &self.at)) {
+            Ok(()) => return Ok(None),
+            Err(Fail::Closed(_)) => {}
+            Err(Fail::Stranger(_)) => return Ok(Some("doesn't know your key any more")),
+            Err(e) => return Err(e),
+        }
+        for root in later {
+            match self.host_for(&self.at, root)?.have(&[]) {
+                Err(Fail::Stranger(_)) => {}
+                r => return r.map(|_| None),
+            }
+        }
+        Ok(Some("expects a key that isn't yours, so somebody who has your key was there first"))
+    }
+
+    /// Leaves a host that can't be taken back, for the one that is to be used by now, and changes the key on the way. What can still be had is
+    /// brought along. This is one entry in the notes, and until it is there it can be done again.
+    ///
+    /// If the new key is in use there already, the first computer has decided what counts. The others didn't read as far as that one did, so
+    /// of what they heard from others nothing counts any more. Whoever said it brings it.
+    fn leave_to(&mut self, new: &Key, after: Option<&Key>) -> Result<()> {
+        let at = self.door.which();
+        let there = self.host_for(&at, new)?;
+        // Whoever has the place can say that there is more to come, and that must not keep anybody here.
+        let reads = match self.read_to_the_end() {
+            Err(Fail::Stranger(_)) => false,
+            Err(e) if !matches!(e, Fail::Host(_) | Fail::Closed(_) | Fail::Full(_) | Fail::Lost(_)) => return Err(e),
+            _ => true,
+        };
+        let missing = self.copy_pieces(reads.then(|| self.out.host.clone()), &*there)?;
+        let before = self.before();
+        self.forget_later();
+        self.at = at;
+        self.out.host = there;
+        (self.time, self.offset, self.was_astray, self.astray) = (0, None, false, false);
+        match self.cross_over(new, &before.state, None, after) {
+            Ok((computer, base, remover)) => {
+                self.arrive(&missing);
+                self.begin(computer, base, remover)
+            }
+            Err(e) => {
+                self.back_to(before);
+                Err(e)
+            }
+        }
+    }
+
+    /// What was true at the host before belongs to that one.
+    fn arrive(&mut self, missing: &[(Id, Id)]) {
+        (self.forked, self.copied, self.over_at) = (false, false, None);
+        (self.lists_checked, self.checked_day, self.tidied, self.backup) = (false, 0, 0, None);
+        self.lacking = missing.iter().map(|v| (*v, 0)).collect();
+        self.looked_through = 0;
+    }
+
+    /// All that changes on the way to another key or host, for going back if that doesn't work.
+    fn before(&self) -> Before {
+        Before {
+            key: (self.computer, self.generation, self.roots.clone()),
+            state: self.state.clone(),
+            host: (self.at, self.out.host.clone()),
+            row: (self.own.clone(), self.own_starts.clone(), self.sent, self.day, self.number, self.base),
+            lanes: (self.incoming.clone(), self.settled.clone(), self.unseen_from, self.claimed.clone()),
+            blocks: (self.read.clone(), self.settled_read.clone()),
+            clocks: (self.time, self.offset, self.was_astray, self.astray),
+        }
+    }
+
+    fn back_to(&mut self, b: Before) {
+        (self.computer, self.generation, self.roots) = b.key;
+        self.state = b.state;
+        (self.at, self.out.host) = b.host;
+        (self.own, self.own_starts, self.sent, self.day, self.number, self.base) = b.row;
+        (self.incoming, self.settled, self.unseen_from, self.claimed) = b.lanes;
+        (self.read, self.settled_read, self.last_read) = (b.blocks.0, b.blocks.1, None);
+        (self.time, self.offset, self.was_astray, self.astray) = b.clocks;
     }
 
     /// The host may not let the key in use in any more, a month after another computer has moved to the next one. That one can read
@@ -1948,16 +2062,27 @@ impl Rows {
     }
 
     /// Gives the place at the host to the next key. If the host expects one that comes before that, it goes to each in turn.
-    fn host_of_next(&self, later: &[Key], new: &Key) -> Result<Arc<dyn Host>> {
-        let mut host = self.out.host.clone();
+    fn host_of_next(&mut self, later: &[Key], new: &Key) -> Result<Arc<dyn Host>> {
+        let (mut host, mut by) = (self.out.host.clone(), None);
         for root in later {
-            match host.next_key(&place_id(root, &self.at)) {
+            let id = place_id(root, &self.at);
+            let mut r = host.next_key(&id);
+            if let (Err(Fail::Closed(_)), Some(key)) = (&r, by) {
+                // That one was only expected so far. With the first thing that it stores it has the place, and can say who comes next.
+                self.point()?;
+                match put_over(&*host, key) {
+                    Ok(()) | Err(Fail::Closed(_)) => {}
+                    Err(e) => return Err(e),
+                }
+                r = host.next_key(&id);
+            }
+            match r {
                 Ok(()) | Err(Fail::Closed(_)) => {}
                 Err(e) => return Err(e),
             }
             let next = self.host_for(&self.at, root)?;
             match next.have(&[]) {
-                Ok(_) => host = next,
+                Ok(_) => (host, by) = (next, Some(root)),
                 Err(Fail::Stranger(_)) => {}
                 Err(e) => return Err(e),
             }
@@ -1995,7 +2120,15 @@ impl Rows {
         Err(Fail::Host("doesn't give back what it was given".into()))
     }
 
-    fn cross_over(&mut self, new: &Key, mine: &State, read: BTreeMap<u8, u64>) -> Result<(u8, u64, Key)> {
+    /// `read` is how far the rows of the others were read under the key before, if those are at the same host.
+    fn cross_over(
+        &mut self,
+        new: &Key,
+        mine: &State,
+        read: Option<BTreeMap<u8, u64>>,
+        after: Option<&Key>,
+    ) -> Result<(u8, u64, Key)> {
+        let begun = read.is_none() && in_use(&*self.out.host, &[*new])? == [true];
         let before = self.roots.len() - 1;
         // There may have been others in between, and files that are sealed under them.
         let between = self.keys_before(new)?;
@@ -2003,10 +2136,11 @@ impl Rows {
         self.roots.push(*new);
         self.read_generation(self.roots.len() as u32 - 1)?;
         let there = std::mem::take(&mut self.state);
-        let (mut all, cut) = if there.cut.is_empty() {
-            (mine.clone(), read)
-        } else {
-            (self.what_counts(mine, &there.cut)?, there.cut.clone())
+        let (mut all, cut) = match read {
+            None if begun => (self.what_counts(mine, &BTreeMap::new())?, there.cut.clone()),
+            None => (mine.clone(), BTreeMap::new()),
+            Some(read) if there.cut.is_empty() => (mine.clone(), read),
+            Some(_) => (self.what_counts(mine, &there.cut)?, there.cut.clone()),
         };
         (all.over, all.cut) = (false, cut);
         there.dump().iter().for_each(|o| all.apply(o));
@@ -2017,6 +2151,14 @@ impl Rows {
         // A computer that comes later finds the older files by this alone. If something else is there, nothing goes over.
         if !self.keys_before(new)?.contains(&self.roots[before]) {
             return Err(Fail::Host("has something else in the place where Drive notes the keys from before".into()));
+        }
+        if let Some(after) = after {
+            self.point()?;
+            // The marks have shown the host that this key has the place now. If it expects one already, another computer has said so.
+            match self.out.host.next_key(&place_id(after, &self.at)) {
+                Ok(()) | Err(Fail::Closed(_)) => {}
+                Err(e) => return Err(e),
+            }
         }
         self.point()?;
         self.keep.keys(&self.roots)?;
@@ -2099,30 +2241,18 @@ impl Rows {
             self.say_where(at)?;
         }
 
-        let mine = (self.computer, self.generation, self.roots.clone(), self.state.clone(), self.at);
-        let row = (self.own.clone(), self.own_starts.clone(), self.sent, self.day, self.number, self.base);
-        let lanes = (self.incoming.clone(), self.settled.clone(), self.unseen_from, self.claimed.clone());
-        let blocks = (self.read.clone(), self.settled_read.clone());
-        let clocks = (self.time, self.offset, self.was_astray, self.astray);
+        let before = self.before();
         self.at = at;
-        let old = std::mem::replace(&mut self.out.host, new);
+        self.out.host = new;
         (self.time, self.offset, self.was_astray, self.astray) = (0, None, false, false);
-        match self.join(&mine.3, mine.0 > 0) {
+        match self.join(&before.state, before.key.0 > 0) {
             Ok((computer, base, remover)) => {
-                (self.forked, self.copied, self.over_at) = (false, false, None);
-                (self.lists_checked, self.checked_day, self.tidied, self.backup) = (false, 0, 0, None);
-                self.lacking = missing.iter().map(|v| (*v, 0)).collect();
-                self.looked_through = 0;
+                self.arrive(&missing);
                 self.begin(computer, base, remover)?;
                 Ok(missing)
             }
             Err(e) => {
-                self.out.host = old;
-                (self.computer, self.generation, self.roots, self.state, self.at) = mine;
-                (self.own, self.own_starts, self.sent, self.day, self.number, self.base) = row;
-                (self.incoming, self.settled, self.unseen_from, self.claimed) = lanes;
-                (self.read, self.settled_read, self.last_read) = (blocks.0, blocks.1, None);
-                (self.time, self.offset, self.was_astray, self.astray) = clocks;
+                self.back_to(before);
                 Err(e)
             }
         }
@@ -2205,6 +2335,29 @@ impl Rows {
             }
         }
         (all, brief, missing)
+    }
+
+    /// Which files this host doesn't have whole, by path.
+    pub fn lacking_at(&self, host: &dyn Host) -> Result<Vec<String>> {
+        let (mut names, mut whose, mut lacking) = (Vec::new(), Vec::new(), BTreeSet::new());
+        for (path, w) in self.state.layout() {
+            let Content::File(f) = &w.content else { continue };
+            let path = String::from_utf8_lossy(&path).into_owned();
+            let Some(key) = file_key(&self.roots, f.sealed) else {
+                lacking.insert(path);
+                continue;
+            };
+            names.extend(f.parts.iter().map(|h| crypto::piece_name(&key, h)));
+            whose.resize(names.len(), path);
+        }
+        for (names, whose) in names.chunks(1000).zip(whose.chunks(1000)) {
+            let have = host.have(names)?;
+            if have.len() != names.len() {
+                return Err(Fail::Host("answered something else".into()));
+            }
+            lacking.extend(have.iter().zip(whose).filter(|(h, _)| **h == Have::No).map(|(_, p)| p.clone()));
+        }
+        Ok(lacking.into_iter().collect())
     }
 
     /// Brings the pieces over that the new host doesn't have, as they are. Gives the versions that neither of them has whole, except old ones
@@ -2687,6 +2840,12 @@ pub fn known_host(door: &Arc<dyn Host>, at: &Name, roots: &[Key]) -> Result<Arc<
         }
     }
     Err(why)
+}
+
+/// Says of this key that a later one is in use.
+fn put_over(host: &dyn Host, root: &Key) -> Result<()> {
+    let (name, key) = mark(root, OVER);
+    host.put_piece(name, &crypto::seal_salted(&key, IN_USE)).map(|_| ())
 }
 
 /// How many lists of earlier keys there can be.

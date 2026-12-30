@@ -228,14 +228,25 @@ impl Web {
 
     /// Goes on under a later key, which the stolen computer doesn't have. `roots` has the one in use and what comes after it,
     /// as `Rows::next_generation` wants them. Another computer that has moved already is followed the same way.
-    pub fn next_key(&mut self, roots: &[Key]) -> Result<()> {
-        self.rows.receive()?;
-        if self.number() == 0 && !self.rows.state.over {
+    /// `after` is the key that comes after those, if it is at hand.
+    pub fn next_key(&mut self, roots: &[Key], after: Option<&Key>) -> Result<()> {
+        // The host may not know the key in use any more, and then a later one has to do.
+        let known = match self.rows.receive() {
+            Err(Fail::Stranger(_)) => false,
+            r => r.map(|_| true)?,
+        };
+        if known && self.number() == 0 && !self.rows.state.over {
             self.take_number()?;
         }
-        self.rows.next_generation(roots)?;
+        self.rows.next_generation_and(roots, after)?;
         self.all_said_again();
         Ok(())
+    }
+
+    /// The same from words, which lead to every later key. See `Rows::one_at_a_time`.
+    pub fn next_key_of(&mut self, later: &[Key]) -> Result<()> {
+        let n = self.rows.one_at_a_time(later)?;
+        self.next_key(&later[..n], later.get(n))
     }
 
     /// Takes everything over to the host that is to be used by now, as `Rows::go_to` says. A round does so by itself, unless the old host is
@@ -253,6 +264,11 @@ impl Web {
     /// The host that the notes belong to.
     pub fn at(&self) -> Name {
         self.rows.at()
+    }
+
+    /// See `Rows::lacking_at`.
+    pub fn lacking_at(&self, at: &Name) -> Result<Vec<String>> {
+        self.rows.lacking_at(&*self.host_at(at)?)
     }
 
     /// See `Rows::gone_on`.

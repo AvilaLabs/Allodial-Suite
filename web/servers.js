@@ -22,13 +22,16 @@ const Servers = (() => {
     8: ['Another server answers at that address', 'Drive sends nothing to it. Check the address.'],
   };
 
+  const TAKEN = ['The server has your files under another key', 'What you add now is kept here and waits. If you didn’t change your key yourself, somebody else has it. Find the computer under Computers, and choose “It was stolen”.'];
+  const why = (p) => (p.trouble === 6 && /later key/.test(p.why) ? TAKEN : WHY[p.trouble]);
+
   /** What the line at the bottom says, or nothing if it is the same as without a server. */
   function status(waiting) {
     const calm = S.online && S.safe && !waiting && !S.over && !S.trouble && S.ready;
     if (!can()) return Phone && real && calm ? ['safe', 'Saved on this phone'] : null;
     const p = is(), n = waiting && `${words.count(waiting, 'change')} ${waiting === 1 ? 'is' : 'are'} waiting here`;
     if (!away()) return calm ? ['safe', p.next?.begun ? `Saved on this ${IT}, and on the way to your server` : `Saved on this ${IT}`] : null;
-    if (WHY[p.trouble]) return ['stuck', `${WHY[p.trouble][0]}. ${n ? n[0].toUpperCase() + n.slice(1) : 'You can go on working'}`];
+    if (why(p)) return ['stuck', `${why(p)[0]}. ${n ? n[0].toUpperCase() + n.slice(1) : 'You can go on working'}`];
     if (!S.online || p.waits && p.trouble) return ['stuck', `The server can’t be reached. ${n ? n[0].toUpperCase() + n.slice(1) : 'You can go on working'}`];
     if (p.on && !p.next?.begun) return ['stuck', `Another computer moved your files to ${address(p.on)}. Look under Storage`];
     return null;
@@ -37,6 +40,7 @@ const Servers = (() => {
   // ---- under Storage ---------------------------------------------------------------------------------------------
 
   let full = null, asked = 0, before = '';
+  const forget = () => { [full, asked] = [null, 0]; };
   /** How much there is at the server. It is asked when somebody looks, and every ten seconds after that. */
   function look() {
     if (!away() || is().notes !== is().at || performance.now() - asked < 9e3) return; // the notes are still elsewhere, and so would be the answer
@@ -62,24 +66,27 @@ const Servers = (() => {
     const parts = [['Files', sizes.files, 'files'], ['Old versions', sizes.old, 'old'], ['Deleted files', sizes.gone, 'gone']];
     if (p.next?.begun) return moving(p, box);
     if (!p.server) return box(`Your files are on this ${IT}`, `On a server they’re still there if this ${IT} breaks, and your ${Phone ? 'computers' : 'other computers'} have them too.`, button('Save to a server', () => sheet('storage')), bar(parts, p.free || 0));
-    const why = WHY[p.trouble], known = full && !full.none;
-    const says = why ? [why[1]]
-      : !S.online ? ['It can’t be reached. You can go on working, and what you change is sent later.']
+    const wrong = why(p), known = full && !full.none;
+    const says = wrong ? [wrong[1]]
+      : !S.online || p.waits && p.trouble ? ['It can’t be reached. You can go on working, and what you change is sent later.']
       : S.trouble ? [line(S.trouble)]
       : p.notes !== p.at ? ['The last of it is on its way.']
       : S.safe && !uploading().length ? ['Everything is on it, encrypted. It can’t read any of it.'] : ['The last changes are on their way.'];
-    if (p.on && !why) says.push(`Another computer with your key has moved them to ${address(p.on)}. This one still uses the old server until you go along.`);
+    if (p.on && !wrong) says.push(`Another computer with your key has moved them to ${address(p.on)}. This one still uses the old server until you go along.`);
     if (p.copying) says.push(`Copying what isn’t on this ${IT} yet, ${p.copying.done} of ${p.copying.all} pieces.`);
     if (known && full.leaving) parts.push(['Removed, gone within 30 days', full.leaving, 'leaving']);
     const free = known ? (full.limit == null ? full.free : Math.max(0, Math.min(full.limit - full.used, full.free ?? Infinity))) : null;
-    return box(why ? why[0] : `Your files are on your server at ${address(p.server)}`, says,
+    const open = known && !wrong && full.next === false && S.how !== 'try' && !S.over; // nobody has said there which key comes next
+    return box(wrong ? wrong[0] : `Your files are on your server at ${address(p.server)}`, says,
       h('div', { class: 'both' }, p.on && button('Go along', () => own(p.on)), h('button', { class: 'quiet edge', onclick: (e) => menu(e.currentTarget, [
         ['Add another computer', another],
         ['Change its address', newAddress],
         ['Move to another server', () => own()],
         [`Move back to this ${IT}`, home],
         [`Keep everything on this ${IT} too`, () => near(!p.near), p.near],
-      ]) }, 'Change')),
+        open && ['Protect it from a stolen computer', protect],
+      ].filter(Boolean)) }, 'Change')),
+      open && !isAway(p.at) && h('div', { class: 'holds-open' }, h('p', {}, 'If a computer of yours is stolen, whoever has it could take over your place on this server.'), button('Prevent that', protect)),
       free != null && bar(parts, free, full.limit));
   }
 
@@ -89,6 +96,46 @@ const Servers = (() => {
     const old = S.view === 'storage' && $('.holds-says > div'), now = old && last && section(last)?.querySelector('.holds-says > div');
     if (now && now.textContent !== old.textContent) old.replaceWith(now);
   }
+
+  /** Somebody can say that they know, and then the line doesn't come back for this server. */
+  const isAway = (at) => { try { return !!localStorage.getItem('server-open ' + at); } catch { return false; } };
+  const ONCE = 'If a computer of yours is stolen, only your words can then take the files over.';
+  function protect() {
+    const box = dialog('server'), at = is().at, asked = S.how === 'words';
+    const f = wordsField(async (w) => { await ask('next', w); forget(); box.shut(); toast('Only your words can take this server over now'); render(); }, 'Use them');
+    const never = button('Don’t show this again', () => { try { localStorage.setItem('server-open ' + at, '1'); } catch {} box.shut(); render(); }, 'link');
+    box.append(h('h2', {}, 'Protect this server from a stolen computer'), h('p', {}, `Drive tells the server now which key of yours comes next. ${ONCE}`),
+      asked ? h('p', { class: 'note' }, 'Drive uses your words once and then forgets them.') : h('p', {}, 'The Allodial Key app can’t give that key ahead of time. If your words are on paper, you can type them here. Drive uses them once and then forgets them.'),
+      asked ? '' : h('p', {}, 'If your words have only ever been on a signing device, leave them there. Typing them anywhere else would undo what it is for. This stays open then, and if somebody ever takes your place on the server, you move your files to another one.'),
+      h('div', { class: 'typing' }, f.area, f.hint), isAway(at) ? '' : never, h('div', { class: 'actions end' }, button('Not now', () => box.shut(), 'quiet'), f.ok));
+    box.showModal();
+  }
+
+  /** Some of these names, so that it can be read. */
+  const some = (names) => names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
+  let lacks = [];
+  /** The key can't be changed at the server, since somebody else was there first. `then` changes it here, once the files are. */
+  async function taken(box, it, then, why) {
+    const from = address(is().server || { address: 'the server' }), leave = () => ask('drop').catch(() => {});
+    box.classList.add('server'); // it looks like the other dialogs about servers from here on
+    box.addEventListener('close', leave);
+    const say = (trouble) => {
+      const all = `All of your files are on this ${IT}.`, only = `${words.count(lacks.length, 'file')} ${lacks.length === 1 ? 'is' : 'are'} only on that server: ${some(lacks)}. Drive fetches ${lacks.length === 1 ? 'it' : 'them'} first, as long as the server still gives ${lacks.length === 1 ? 'it' : 'them'} out. What it doesn’t give is lost.`;
+      box.replaceChildren(h('h2', {}, 'This server can’t be taken back'), h('p', {}, /doesn't know/.test(why) ? `${from} doesn’t know any key of yours any more. Either whoever runs it has removed your place, or somebody who has your old key took it more than 30 days ago. Nothing was changed.` : `Somebody who has your old key was at ${from} first and gave your place there to a key of their own. Drive can’t change your key there any more, and nothing was changed.`),
+        h('p', {}, lacks.length ? only : all), h('p', {}, `Drive can stop using that server, keep your files on this ${IT} and change your key here.${it ? ` ${it[0].toUpperCase() + it.slice(1)} gets nothing new then.` : ''} After that you can save them to another server, with a new code.`),
+        trouble && h('p', { class: 'hint', role: 'alert' }, trouble) || '', h('div', { class: 'actions end' }, button('Cancel', () => box.shut(), 'quiet'), button(trouble ? 'Try again' : 'Keep them here', go, 'solid')));
+    };
+    async function go() {
+      box.replaceChildren(h('h2', {}, 'One moment'), h('ol', { class: 'steps' }, h('li', {}, h('span', { class: 'mark moving spin', html: ICON.moving }), `Bringing everything to this ${IT}`)), h('div', { class: 'actions end' }, button('Stop', () => said(ask('stop')), 'quiet')));
+      try { await ask('leave'); lacks = await ask('lacking'); } catch (e) { return say(line(e.message)); }
+      box.removeEventListener('close', leave);
+      then();
+    }
+    try { lacks = await ask('lacking'); } catch (e) { lacks = []; return say(line(e.message)); }
+    say();
+  }
+  /** What to say about it once the key is changed. */
+  const left = () => h('p', {}, `Your files are on this ${IT} now${lacks.length ? `, except ${some(lacks)}, which the server didn’t give out any more` : ''}. You can save them to another server under Storage.`);
 
   function moving(p, box) {
     const m = p.moving, part = m ? m.done / Math.max(1, m.all) : 0;
@@ -187,7 +234,9 @@ const Servers = (() => {
       let yes = false;
       box.addEventListener('close', () => yes || ask('stop').catch(() => {}));
       const there = knows?.limit != null ? knows.limit - knows.used : knows?.free, what = h('p', {}), tight = h('p', { class: 'hint', role: 'alert' });
-      const move = button('', () => { yes = true; box.shut(); said(ask('yes')); S.view === 'storage' ? toast('Your files are on their way to your server') : toast('Your files are on their way to your server', 'Look', () => go('storage')); }, 'solid');
+      const asks = S.how === 'words' && (knows ? knows.next === false : true);
+      const begin = () => { yes = true; box.shut(); said(ask('yes')); S.view === 'storage' ? toast('Your files are on their way to your server') : toast('Your files are on their way to your server', 'Look', () => go('storage')); };
+      const move = button('', () => (asks ? lastly() : begin()), 'solid');
       // More can come in from the folder while this is open, and it has to be right when somebody says yes.
       const count = () => {
         const [files, size] = all();
@@ -199,6 +248,13 @@ const Servers = (() => {
       box.addEventListener('close', () => clearInterval(again));
       box.replaceChildren(h('h2', {}, `Connected to ${address(server)}`), h('p', {}, knows ? `Your key has a place on it already, with ${words.size(knows.used)}. What is there and what is here come together.` : 'This server has no files of yours yet.'),
         what, away() ? h('p', { class: 'note' }, `Your other computers hear where your files are, and each one asks before it goes along. What is on ${address(is().server)} stays there, encrypted, until whoever runs it removes it.`) : '', tight, h('div', { class: 'actions end' }, button('Not now', () => box.shut(), 'quiet'), move));
+      function lastly() {
+        clearInterval(again);
+        const f = wordsField(async (w) => { await ask('next', w); begin(); }, move.textContent);
+        box.replaceChildren(h('h2', {}, 'Type your key once'), h('p', {}, ONCE), h('p', { class: 'note' }, 'Drive tells the server which key of yours comes next, and then forgets your words. You can also do this later, under Storage.'),
+          h('div', { class: 'typing' }, f.area, f.hint), h('div', { class: 'actions end' }, button('Leave it out', begin, 'quiet'), f.ok));
+        f.area.focus();
+      }
     }
   }
 
@@ -255,5 +311,5 @@ const Servers = (() => {
   const connection = () => (away() ? `Your files are on your server at ${address(is().server)}. It gets everything encrypted, and never sees what your files are or what they are called. It can see the address that you connect from and when.`
     : `Nothing leaves this ${IT}. ${Phone ? 'Drive' : 'A program here'} keeps everything encrypted.`);
 
-  return { can, away, status, says, section, sheet, entry, first, chosen, stranger, changed, connection, address };
+  return { can, away, status, says, section, sheet, entry, first, chosen, stranger, changed, connection, address, taken, left };
 })();

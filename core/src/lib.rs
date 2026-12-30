@@ -33,6 +33,8 @@ pub enum Fail {
     Closed(String),
     /// The host doesn't know this key.
     Stranger(String),
+    /// The host has given the place to somebody else's key, or doesn't know any of ours, so it can't be taken back.
+    Taken(String),
     /// This isn't the host that was meant. The files were moved to another one meanwhile.
     Elsewhere(String),
     /// The host answers, but what it was given is gone or damaged.
@@ -87,6 +89,7 @@ impl std::fmt::Display for Fail {
             | Fail::Full(m)
             | Fail::Closed(m)
             | Fail::Stranger(m)
+            | Fail::Taken(m)
             | Fail::Elsewhere(m) => {
                 write!(f, "host: {m}")
             }

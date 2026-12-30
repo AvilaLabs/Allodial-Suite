@@ -644,9 +644,9 @@ fn a_stolen_computer_is_locked_out() {
     // A browser that was only looking until now can do it as well.
     let mut c = w.browser(&Notes::default());
     for (i, wrong) in [vec![[1; 32]], vec![[3; 32], [2; 32]]].iter().enumerate() {
-        assert!(c.next_key(wrong).is_err(), "{i}");
+        assert!(c.next_key(wrong, None).is_err(), "{i}");
     }
-    a.next_key(&roots).unwrap();
+    a.next_key(&roots, None).unwrap();
     // Without a connection it can only go back a little, and never halfway.
     let ruined = a.state().layout();
     *w.line.cut.lock().unwrap() = true;
@@ -675,8 +675,8 @@ fn a_stolen_computer_is_locked_out() {
         w.browser(&other)
     };
     w.run(&mut [&mut b], &mut [&mut d]);
-    b.next_key(&roots).unwrap();
-    c.next_key(&roots).unwrap();
+    b.next_key(&roots, None).unwrap();
+    c.next_key(&roots, None).unwrap();
     w.run(&mut [], &mut [&mut d]);
     w.sync(&mut [&mut a, &mut b, &mut c], &mut []);
     assert!(a.state().files.contains_key(&id(4)) && !d.state.files.contains_key(&id(4)));
@@ -958,7 +958,7 @@ fn a_thief_removes_everything() {
     w.sync(&mut [&mut a, &mut t], &mut []);
     assert!(a.show().is_empty());
     w.wait(20 * 86_400);
-    a.next_key(&[[1; 32], [2; 32]]).unwrap();
+    a.next_key(&[[1; 32], [2; 32]], None).unwrap();
     a.go_back(when).unwrap();
     w.sync(&mut [&mut a], &mut []);
     assert_eq!((a.show().len(), w.line.host.leaving.lock().unwrap().len()), (2, 0));
@@ -991,10 +991,10 @@ fn only_the_newest_key() {
     let one = send(&mut a, &w.line, b"one");
     a.change(&[add(id(1), None, "a.txt", one)]).unwrap();
     w.sync(&mut [&mut a], &mut []);
-    a.next_key(&all[..2]).unwrap();
+    a.next_key(&all[..2], None).unwrap();
     let two = send(&mut a, &w.line, b"two");
     a.change(&[add(id(2), None, "b.txt", two)]).unwrap();
-    a.next_key(&all).unwrap();
+    a.next_key(&all, None).unwrap();
     w.sync(&mut [&mut a], &mut []);
     let mut b = start(&all[2..], 0);
     assert_eq!((b.generation(), b.show()), (2, a.show()));
@@ -1005,12 +1005,12 @@ fn only_the_newest_key() {
         assert!(w.line.host.get_piece(suite_core::crypto::piece_name(&seal, &f.parts[0])).unwrap().is_some());
     }
     // It also goes on from there, if it is given what comes after the key it has.
-    assert!(b.next_key(&[all[1], [4; 32]]).is_err() && b.next_key(&all).is_err());
-    b.next_key(&[all[2], [4; 32]]).unwrap();
+    assert!(b.next_key(&[all[1], [4; 32]], None).is_err() && b.next_key(&all, None).is_err());
+    b.next_key(&[all[2], [4; 32]], None).unwrap();
     w.sync(&mut [&mut b], &mut []);
     assert_eq!(start(&[[4; 32]], 0).show(), b.show());
     // One that has been off since the first key and hears only of the last gets those in between as well.
-    a.next_key(&[all[2], [4; 32]]).unwrap();
+    a.next_key(&[all[2], [4; 32]], None).unwrap();
     // A key nobody has used says so, and nothing is looked for under those that aren't known.
     assert_eq!(in_use(&w.line.host, &[all[2], [5; 32]]).unwrap(), [true, false]);
     assert!(start(&[[5; 32]], 0).show().is_empty());
@@ -1033,13 +1033,13 @@ fn keys_that_came_and_went() {
     let late = send(&mut b, &w.line, b"late");
     b.change(&[add(id(9), None, "late.txt", late)]).unwrap();
     for (n, text) in [(2, b"two"), (3, b"six")] {
-        a.next_key(&[k(n - 1), k(n)]).unwrap();
+        a.next_key(&[k(n - 1), k(n)], None).unwrap();
         let c = send(&mut a, &w.line, text);
         a.change(&[add(id(n), None, &format!("{n}.txt"), c)]).unwrap();
         w.sync(&mut [&mut a], &mut []);
     }
     // The other one gets the newest and two that nobody used. It goes to the one that is in use.
-    b.next_key(&[k(1), k(7), k(3), k(8)]).unwrap();
+    b.next_key(&[k(1), k(7), k(3), k(8)], None).unwrap();
     assert_eq!(b.roots().last(), Some(&k(3)));
     w.sync(&mut [&mut a, &mut b], &mut []);
     assert_eq!((a.show().len(), a.show() == b.show()), (4, true));
@@ -1081,7 +1081,7 @@ fn a_change_of_key_stopped_anywhere() {
         let six = send(&mut b, &w.line, b"six");
         b.change(&[add(id(3), None, "c.txt", six)]).unwrap();
         *w.line.left.lock().unwrap() = Some(stop);
-        let done = a.next_key(&[old, new]).is_ok();
+        let done = a.next_key(&[old, new], None).is_ok();
         drop(a);
         *w.line.left.lock().unwrap() = None;
         let note = mine.load("key").unwrap();
@@ -1091,10 +1091,10 @@ fn a_change_of_key_stopped_anywhere() {
         assert!(!done || with_old.is_err(), "{stop}");
         let mut a = with_old.or_else(|_| open(&mine, &[new])).unwrap();
         if a.roots().last() == Some(&old) {
-            a.next_key(&[old, new]).unwrap();
+            a.next_key(&[old, new], None).unwrap();
         }
         // The one that was off follows.
-        b.next_key(&[old, new]).unwrap();
+        b.next_key(&[old, new], None).unwrap();
         w.sync(&mut [&mut a, &mut b], &mut []);
         assert_eq!((a.show().len(), a.show() == b.show()), (3, true), "{stop}");
         assert_eq!(open(&Notes::default(), &[new]).unwrap().show(), a.show(), "{stop}");
