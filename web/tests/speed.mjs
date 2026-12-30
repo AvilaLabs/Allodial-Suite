@@ -69,7 +69,7 @@ function measuring(t) {
 async function start(t, m) {
   await t.load();
   const t0 = Date.now();
-  while (!(await t.js(`typeof S!=='undefined'&&S.ready&&(document.querySelectorAll('#list .item').length>0||!S.files.size)`).catch(() => false))) { if (Date.now() - t0 > 120e3) throw new Error('Drive doesn’t open'); await t.js(`document.querySelector('dialog.start .link')?.click()`).catch(() => {}); await sleep(20); }
+  while (!(await t.js(`typeof S!=='undefined'&&S.ready&&(document.querySelectorAll('#list .item').length>0||!S.files.size)`).catch(() => false))) { if (Date.now() - t0 > 120e3) throw new Error(`Drive doesn’t open: ${await t.js(`JSON.stringify({ready:S.ready,trouble:S.trouble,online:S.online,files:S.files.size,items:document.querySelectorAll('#list .item').length,view:S.view,start:document.querySelector('dialog.start')?.textContent.slice(0,80)})`).catch((e) => e.message)}, worker ${await Promise.race([t.B.inWorker('JSON.stringify([windows.size,!!view,state])'), sleep(3000)])}`); await t.js(`document.querySelector('dialog.start .link')?.click()`).catch(() => {}); await sleep(20); }
   const seen = await t.js('performance.now()');
   await sleep(1500);
   const loaded = await t.js(`(()=>{const l=performance.getEntriesByType('resource');return {files:l.length,bytes:l.reduce((n,x)=>n+x.decodedBodySize,0),scripts:l.filter((x)=>x.initiatorType==='script').length}})()`), c = await m.counts();
