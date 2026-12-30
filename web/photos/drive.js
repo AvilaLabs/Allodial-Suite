@@ -11,6 +11,8 @@ Photos.drive = (self, { readonly = false } = {}) => {
   /** What was changed is shown, and if it didn't work the one who asked for it hears of it. */
   const act = (list, what) => { const done = change(list, what); draw(); tell(); return Promise.resolve(done); };
   const small = (f, v) => v.body?.hash?.slice(0, 16) || (real ? '' : `made up ${v.body?.seed ?? v.body?.n ?? 0}`.slice(0, 16));
+  // Which version it is. One that is still being saved has no number yet.
+  const which = (v) => v.ver || v.made || (real ? undefined : v.body?.n ?? v.t);
   const bodyOf = (blob) => (real ? real.withFile(blob) : { blob, url: URL.createObjectURL(blob), n: Math.random() });
 
   /** Which folders are there, and each with those above it. */
@@ -88,11 +90,12 @@ Photos.drive = (self, { readonly = false } = {}) => {
     versions(id) { const f = file(id); return f.v.filter((v) => !v.gone && v.body).map((v) => ({ t: v.t, is: small(f, v), size: v.size, act: v.act, name: v.name })); },
     /** Goes back to the newest version with this content. */
     back(id, is) { const f = file(id), v = f.v.findLast((x) => !x.gone && x.body && small(f, x) === is); if (!v) throw new Error('The version from before isn’t there any more.'); return act([[f, { ...(cur(f).gone ? home(f) : {}), body: v.body, size: v.size, ver: v.ver, name: v.name === cur(f).name ? v.name : freeName(v.name, cur(f).parent, f) }]], 'put back'); },
+    // `n` says which version it is. Whoever writes says which one that goes on from, as the newest may be one that nobody here has read.
     own: {
-      list(ending) { const up = folders(), out = []; for (const f of S.files.values()) { const v = cur(f); if (v && !v.gone && !f.side && f.id !== self.id && v.name.endsWith(`.${ending}`) && up(v.parent)) out.push({ id: f.id, name: v.name, size: v.size, n: v.body?.n ?? v.t }); } return out; },
-      read: (id) => { const f = file(id); return get(f, cur(f)); },
-      async write(id, bytes) { const f = file(id); await change([[f, { body: bodyOf(new Blob([bytes])), size: bytes.length, ver: null, goesOn: true }]], 'edited'); },
-      async make(name, bytes) { const at = names(), parent = at.folder(beside(), FOLDER) || create(at, FOLDER, beside(), null).id, x = create(at, name, parent, new Blob([bytes])); await x.done; draw(); return x.id; },
+      list(ending) { const up = folders(), out = []; for (const f of S.files.values()) { const v = cur(f); if (v && !v.gone && !f.side && f.id !== self.id && v.name.endsWith(`.${ending}`) && up(v.parent)) out.push({ id: f.id, name: v.name, size: v.size, n: which(v) }); } return out; },
+      async read(id) { const f = file(id), v = cur(f), n = which(v); return { blob: await get(f, v), n }; },
+      async write(id, bytes, on) { const f = file(id), made = await change([[f, { body: bodyOf(new Blob([bytes])), size: bytes.length, ver: null, on: f.waiting ? 'mine' : on, goesOn: true }]], 'edited'); return made?.[id] ?? which(cur(f)); },
+      async make(name, bytes) { const at = names(), parent = at.folder(beside(), FOLDER) || create(at, FOLDER, beside(), null).id, x = create(at, name, parent, new Blob([bytes])), made = await x.done; draw(); return { id: x.id, n: made?.[x.id] ?? which(cur(file(x.id))) }; },
       remove: (ids) => act(ids.filter((id) => S.files.has(id)).map((id) => [file(id), { gone: true }]), 'deleted'),
     },
   };

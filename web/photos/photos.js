@@ -42,7 +42,7 @@ class App {
     this.ready = this.gather().then(() => this.lib.start()).then(() => { if (!this.over) { this.known = true; this.fresh(true); this.grid.scroll.focus({ preventScroll: true }); } });
   }
   /** Two computers can each have made a file for Photos. Everything goes into this one. */
-  async gather() { if (this.readonly) return; for (const f of this.drive.own.list(P.ending)) try { this.book.absorb(new Uint8Array(await (await this.drive.own.read(f.id)).arrayBuffer())); await this.book.save(); if (!this.book.failed) await this.drive.own.remove([f.id]); } catch { /* it stays where it is */ } }
+  async gather() { if (this.readonly) return; for (const f of this.drive.own.list(P.ending)) try { this.book.absorb(new Uint8Array(await (await this.drive.own.read(f.id)).blob.arrayBuffer())); await this.book.save(); if (!this.book.failed) await this.drive.own.remove([f.id]); } catch { /* it stays where it is */ } }
 
   /** What there is room for: `thin` has no side bar. `foot` has the places and what can be done at the bottom, for a thumb, and `tight` is
    *  when the keyboard is there too. `flat` is a phone on its side. Says if that is another one than before. */

@@ -76,11 +76,23 @@ class Library {
   async readIndex() {
     const all = this.drive.own.list(FACTS.ending).sort((a, b) => F.order(a.id, b.id));
     if (!all.length || this.flushing) return;
-    const read = [];
-    for (const f of all) try { read.push(FACTS.read(new Uint8Array(await (await this.drive.own.read(f.id)).arrayBuffer()))); } catch (e) { if (e.newer) { this.newer = true; throw e; } read.push(FACTS.make()); }
-    const theirs = read.reduce((a, b) => FACTS.docs(FACTS.make(), a, b));
-    this.facts = this.index ? FACTS.docs(this.base, this.facts, theirs) : FACTS.docs(FACTS.make(), this.facts, theirs);
-    this.base = theirs; this.index = { id: all[0].id, n: all[0].n }; this.several = all.slice(1).map((f) => f.id);
+    const was = this.index, read = [];
+    for (const f of all) read.push(await this.readFacts(f.id));
+    if (this.flushing || this.index !== was) return this.look(); // that was faster, and what was read here may be older
+    const theirs = read.map((x) => x.facts).reduce((a, b) => FACTS.docs(FACTS.make(), a, b));
+    this.facts = this.withTheirs(theirs);
+    this.base = theirs; this.index = { id: all[0].id, n: read[0].n }; this.several = all.slice(1).map((f) => f.id);
+  }
+  /** What isn't in theirs may only not have come there yet, so it stays. The facts of a picture that is gone are left out when it is written. */
+  withTheirs(theirs) {
+    const all = FACTS.docs(this.base, this.facts, theirs);
+    for (const [id, f] of this.facts.facts) if (!all.facts.has(id)) all.facts.set(id, f);
+    return all;
+  }
+  /** If it can't be fetched, it isn't empty. One that can't be read is, as everything in it can be worked out again. */
+  async readFacts(id) {
+    const { blob, n } = await this.drive.own.read(id), bytes = new Uint8Array(await blob.arrayBuffer());
+    try { return { facts: FACTS.read(bytes), n }; } catch (e) { if (e.newer) { this.newer = true; throw e; } return { facts: FACTS.make(), n }; }
   }
   hasSmall(it) { const f = it.fact; return this.fresh.has(it.id) || !!(f?.pack && this.there.has(this.facts.packs.get(f.pack))); }
   /** Puts everything together again. */
@@ -162,7 +174,7 @@ class Library {
 
   // ---- writing it down ---------------------------------------------------------------------------------------------------------------
 
-  flush() { return (this.flushing ||= this.writeAll().finally(() => { this.flushing = null; })); }
+  flush() { return (this.flushing ||= this.writeAll().catch((e) => { this.changedFacts = true; throw e; }).finally(() => { this.flushing = null; })); }
   async writeAll() {
     clearTimeout(this.flushTimer); this.flushTimer = 0;
     if (this.newer || this.drive.readonly) return;
@@ -173,23 +185,25 @@ class Library {
       const last = [...this.facts.packs].map(([key, id]) => ({ key, id, p: this.packs.get(key) })).find((x) => x.p?.at && x.p.at.size < FULL / 2 && this.there.has(x.id)), room = FULL - (last ? last.p.at.size : 0), some = list.splice(0, room), pics = new Map(last ? SMALL.read(new Uint8Array(await last.p.blob.arrayBuffer())).pics : []), key = last?.key || F.newId(6);
       for (const [id, p] of pics) if (this.facts.facts.get(id)?.pack !== key || !this.drive.has(id)) pics.delete(id); else void p;
       for (const [id, p] of some) pics.set(id, p);
-      const bytes = SMALL.write({ key, pics }), id = last ? (await own.write(last.id, bytes), last.id) : await own.make(`Pictures ${key}.${SMALL.ending}`, bytes);
-      this.there.add(id); this.facts.packs.set(key, id); this.keep(key, new Blob([bytes]), own.list(SMALL.ending).find((f) => f.id === id)?.n);
+      const bytes = SMALL.write({ key, pics }), { id, n } = last ? { id: last.id, n: await own.write(last.id, bytes, last.p.n) } : await own.make(`Pictures ${key}.${SMALL.ending}`, bytes);
+      this.there.add(id); this.facts.packs.set(key, id); this.keep(key, new Blob([bytes]), n);
       for (const [i, p] of some) { const f = this.facts.facts.get(i); if (f) this.facts.facts.set(i, { ...f, pack: key }); const it = this.items.get(i); if (it) it.fact = this.facts.facts.get(i); if (this.fresh.get(i) === p) this.fresh.delete(i); }
       this.changedFacts = true;
     }
     if (!this.changedFacts && !this.several?.length) return;
     this.changedFacts = false;
     const now = own.list(FACTS.ending).sort((a, b) => F.order(a.id, b.id)), mine = now.find((f) => f.id === this.index?.id);
-    if (this.index && mine && mine.n !== this.index.n) { // another window wrote it in the meantime
-      const theirs = FACTS.read(new Uint8Array(await (await own.read(mine.id)).arrayBuffer()));
-      this.facts = FACTS.docs(this.base, this.facts, theirs);
+    let on = this.index?.n;
+    if (mine && mine.n !== on) { // another window wrote it in the meantime
+      const { facts, n } = await this.readFacts(mine.id);
+      this.facts = this.withTheirs(facts); on = n;
     }
     for (const id of this.facts.facts.keys()) if (!this.drive.has(id)) this.facts.facts.delete(id);
     const used = new Set([...this.facts.facts.values()].map((f) => f.pack)), gone = [];
     for (const [k, id] of this.facts.packs) if (!used.has(k)) { this.facts.packs.delete(k); if (this.there.has(id)) gone.push(id); }
-    const bytes = FACTS.write(this.facts), id = mine ? (await own.write(mine.id, bytes), mine.id) : await own.make(FACTS.name, bytes);
-    this.base = FACTS.read(bytes); this.index = { id, n: own.list(FACTS.ending).find((f) => f.id === id)?.n };
+    const bytes = FACTS.write(this.facts);
+    this.index = mine ? { id: mine.id, n: await own.write(mine.id, bytes, on) } : await own.make(FACTS.name, bytes);
+    this.base = FACTS.read(bytes);
     const away = [...gone, ...(this.several || [])]; this.several = null;
     if (away.length) own.remove(away);
   }
@@ -204,7 +218,7 @@ class Library {
       const pics = SMALL.read(new Uint8Array(await p.blob.arrayBuffer())).pics;
       for (const id of [...pics.keys()]) if (!this.drive.has(id)) pics.delete(id);
       const bytes = SMALL.write({ key, pics }), id = this.facts.packs.get(key);
-      if (pics.size) { await this.drive.own.write(id, bytes); this.keep(key, new Blob([bytes])); }
+      if (pics.size) this.keep(key, new Blob([bytes]), await this.drive.own.write(id, bytes, p.n));
       this.changedFacts = true;
     }
     if (this.changedFacts) this.flushSoon(500);
@@ -216,10 +230,10 @@ class Library {
   async pack(key) {
     let p = this.packs.get(key); if (p?.ready && !p.at) return p.ready; // it is being read
     const id = this.facts.packs.get(key), n = this.drive.own.list(SMALL.ending).find((f) => f.id === id)?.n;
-    if (p && (p.n === n || p.n === undefined || n === undefined)) { p.n = n; return p.ready ?? p; }
+    if (p && (p.n === n || n === undefined)) return p.ready ?? p;
     if (!id || n === undefined) return null;
     p = { n, at: null, ready: null };
-    p.ready = this.drive.own.read(id).then((blob) => this.keep(key, blob, n)).catch(() => { this.packs.delete(key); setTimeout(() => this.there.delete(id), 0); return null; });
+    p.ready = this.drive.own.read(id).then((got) => this.keep(key, got.blob, got.n)).catch(() => { this.packs.delete(key); setTimeout(() => this.there.delete(id), 0); return null; });
     this.packs.set(key, p);
     return p.ready;
   }
