@@ -1,7 +1,7 @@
 //! The part of the desktop app that isn't its window, for the app on a phone. shim.c calls these from Java.
 //!
-//! The page is in here, and so is the host that keeps the sealed files, or a way to a server that does. An answer begins with one byte that says how it went,
-//! as the codes of HTTP do: 0 for 200, 1 for 400, 2 for 404, 3 for 409 and 4 for 500. What comes after it is the answer, or why there is none.
+//! The page is in here, and so is the host that keeps the sealed files, or a way to a server that does. An answer begins with one byte that
+//! says how it went, which is the place of the code of HTTP in STATUS. What comes after it is the answer, or why there is none.
 
 use allodial_drive::page;
 use allodial_drive::pass::Pass;
@@ -26,6 +26,8 @@ const SALT: usize = 32;
 
 type Answer = Result<Vec<u8>, (u8, String)>;
 
+/// Web.java and web/phone/send.js have the same list. The page tells by these whether something can be asked again later.
+const STATUS: [u16; 10] = [200, 400, 404, 409, 500, 401, 403, 421, 503, 507];
 const OK: u8 = 0;
 const ODD: u8 = 1;
 const NOWHERE: u8 = 2;
@@ -49,16 +51,10 @@ fn answer(what: u8, a: &[u8], b: &[u8]) -> Answer {
         }
         2 => match server::reply(b, &*app()?.host) {
             (s, body) if s.starts_with("200") => Ok(body),
-            (s, body) => Err((
-                if s.starts_with("400") {
-                    ODD
-                } else if s.starts_with("409") {
-                    REFUSED
-                } else {
-                    TROUBLE
-                },
-                words(&body),
-            )),
+            (s, body) => {
+                let how = STATUS.iter().position(|n| s.starts_with(&n.to_string()));
+                Err((how.map_or(TROUBLE, |n| n as u8), words(&body)))
+            }
         },
         3 => PASS.get_or_init(Pass::default).answer(b).map_err(|e| (REFUSED, e)),
         4 => wrap(a, b).ok_or((TROUBLE, "this can't be sealed".into())),
@@ -197,6 +193,20 @@ mod tests {
     }
 
     #[test]
+    fn the_same_codes_everywhere() {
+        let list = STATUS.map(|n| n.to_string()).join(", ");
+        assert!(
+            include_str!("../../src/org/avilalabs/allodialsuite/Web.java").contains(&format!("STATUS = {{{list}}}"))
+        );
+        assert!(include_str!("../../../web/phone/send.js").contains(&format!("STATUS = [{list}]")));
+        // Everything that can be over later has a code of its own.
+        for kind in 0..=255 {
+            let Some(f) = Fail::of_kind(kind, String::new()) else { continue };
+            assert!(STATUS.contains(&f.kind().unwrap().1), "{f}");
+        }
+    }
+
+    #[test]
     fn from_the_page() {
         let d = std::env::temp_dir().join(format!("allodial-phone-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -214,7 +224,7 @@ mod tests {
         let is = |b: &[u8]| answer(7, &[], b).map(|b| String::from_utf8(b).unwrap());
         assert!(is(b"").unwrap().contains("\"server\":null"));
         assert_eq!(is(b"look nonsense").unwrap_err().0, REFUSED);
-        let folder = d.join("server");
+        let folder = d.join("elsewhere"); // the app has a file called server in its own folder
         std::fs::create_dir(&folder).unwrap();
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let door = guard::door(&folder).unwrap();
@@ -225,6 +235,18 @@ mod tests {
         assert!(is(format!("look {code}").as_bytes()).unwrap().contains("\"begun\":false"));
         answer(8, &[1], &[]).unwrap();
         assert_eq!(is(b"begin").map(|a| a.contains("\"begun\":true")), Ok(true));
+        answer(8, &[0], &[]).unwrap();
+        // What the page has to tell apart: the server doesn't know this key, and it can't be reached.
+        let (root, at) = ([1; 32], suite_host::places::Invitation::read(&code).unwrap().way.which());
+        is(b"stop").unwrap();
+        is(format!("look {code}").as_bytes()).unwrap();
+        is(b"first").unwrap();
+        let secret = suite_core::rows::place_secret(&root, &at);
+        let ask = suite_host::within(&at, &secret, &suite_host::Ask::Have(vec![]).write());
+        let how = |a: Answer| STATUS[a.unwrap_err().0 as usize];
+        assert_eq!(how(answer(2, &[], &ask)), 401);
+        answer(8, &[1], &[]).unwrap();
+        assert_eq!(how(answer(2, &[], &ask)), 503);
         answer(8, &[0], &[]).unwrap();
         // The other process, which only opens a connection
         assert_eq!(answer(9, b"127.0.0.1:1", &[]).unwrap_err(), (TROUBLE, "isn't running at that address".into()));

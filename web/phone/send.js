@@ -9,7 +9,7 @@
     for (let i = 0; i < b.length; i += STEP) s += String.fromCharCode.apply(null, b.subarray(i, i + STEP));
     return btoa(s);
   };
-  const HEAD = 'X-Body', STATUS = [200, 400, 404, 409, 500], ask = self.fetch.bind(self);
+  const HEAD = 'X-Body', STATUS = [200, 400, 404, 409, 500, 401, 403, 421, 503, 507], ask = self.fetch.bind(self);
   /** The answer may come much later than its beginning, so how it went is its first byte. */
   self.fetch = async (to, o) => {
     if (o?.method !== 'POST') return ask(to, o);
