@@ -423,6 +423,10 @@ impl Host for Guest {
         self.reads()?.have(names)
     }
 
+    fn shows(&self, salt: &[u8; 32], names: &[Name]) -> Result<Vec<Option<[u8; 32]>>> {
+        self.reads()?.shows(salt, names)
+    }
+
     fn leave(&self, pieces: &[Proof], go: bool) -> Result<()> {
         self.writes()?.leave(pieces, go)
     }

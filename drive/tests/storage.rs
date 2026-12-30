@@ -815,6 +815,73 @@ fn changing_the_key_stops_anywhere() {
     }
 }
 
+/// The bytes of a piece in the folder of a host, if it has it.
+fn piece(host: &Path, name: &Name) -> Option<PathBuf> {
+    let n = hex(name);
+    Some(host.join("pieces").join(&n[..2]).join(&n[2..])).filter(|p| p.is_file())
+}
+
+/// Copies here only go when the server shows that it has the same, and never while they could be the only ones.
+#[test]
+fn copies_go_when_the_server_has_them() {
+    let f = Folder::new("free");
+    let mut server = Server::new(f.0.join("server"));
+    let home = f.0.join("one");
+    let start = starts(&home);
+    let s = start().unwrap();
+    s.ask(&format!("look {}", server.code)).unwrap();
+    s.ask("first").unwrap();
+    s.ask("in").unwrap();
+    s.ask("near").unwrap();
+    let (_, host) = at(&s, &server.code);
+    host.let_in(&Invitation::read(&server.code).unwrap().word).unwrap();
+    let names: Vec<Name> = (1..=5).map(|i| [i; 32]).collect();
+    for n in &names {
+        host.put_piece(*n, &[n[0]; 5000]).unwrap();
+    }
+    let here = home.join("host");
+    let there = fs::read_dir(server.folder.join("places")).unwrap().next().unwrap().unwrap().path();
+    let left = || names.iter().filter(|n| piece(&here, n).is_some()).map(|n| n[0]).collect::<Vec<_>>();
+    assert_eq!(left(), [1, 2, 3, 4, 5]);
+    let salt = [9; 32];
+    // Not while they should be kept, and not while files are on their way somewhere.
+    assert!(host.only_there(&salt, &names).is_err());
+    s.ask("far").unwrap();
+    s.ask("home").unwrap();
+    s.ask("begin").unwrap();
+    assert!(host.only_there(&salt, &names).is_err());
+    s.ask("stop").unwrap();
+    assert_eq!(left(), [1, 2, 3, 4, 5]);
+    // One is missing at the server, one is damaged there, one says something else, and nobody is asked without a connection.
+    fs::remove_file(piece(&there, &names[0]).unwrap()).unwrap();
+    fs::write(piece(&there, &names[1]).unwrap(), [2; 5032]).unwrap();
+    let other = [&[7; 5000][..], &suite_core::crypto::sha256(&[7; 5000])].concat();
+    fs::write(piece(&there, &names[2]).unwrap(), other).unwrap();
+    server.kill();
+    assert!(host.only_there(&salt, &names).is_err());
+    assert_eq!(left(), [1, 2, 3, 4, 5]);
+    server.start();
+    let mut got = Err(Fail::Crash);
+    for _ in 0..100 {
+        got = host.only_there(&salt, &names);
+        match &got {
+            Err(e) if e.passes() => sleep(Duration::from_millis(100)),
+            _ => break,
+        }
+    }
+    assert_eq!(got.unwrap(), (2 * 5032, 3));
+    assert_eq!(left(), [1, 2, 3]);
+    assert_eq!(host.get_piece(names[3]).unwrap().unwrap(), [4; 5000]);
+    assert_eq!(left(), [1, 2, 3], "it isn't kept again");
+    // Back on this computer, whoever still talks to the server can't remove what is needed here now.
+    s.ask("home").unwrap();
+    s.ask("begin").unwrap();
+    s.ask("use").unwrap();
+    s.place(&[0; 32], &ROOT).unwrap().unwrap().put_piece(names[3], &[4; 5000]).unwrap();
+    assert!(host.only_there(&salt, &names).is_err());
+    assert_eq!(left(), [1, 2, 3, 4]);
+}
+
 fn one_has(dir: &Path, name: &str) -> bool {
     dir.join(name).exists()
 }

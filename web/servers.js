@@ -74,6 +74,7 @@ const Servers = (() => {
       : S.safe && !uploading().length ? ['Everything is on it, encrypted. It can’t read any of it.'] : ['The last changes are on their way.'];
     if (p.on && !wrong) says.push(`Another computer with your key has moved them to ${address(p.on)}. This one still uses the old server until you go along.`);
     if (p.copying) says.push(`Copying what isn’t on this ${IT} yet, ${p.copying.done} of ${p.copying.all} pieces.`);
+    if (p.freeing) says.push(`Removing the copies here, ${p.freeing.done} of ${p.freeing.all} pieces.`);
     if (known && full.leaving) parts.push(['Removed, gone within 30 days', full.leaving, 'leaving']);
     const free = known ? (full.limit == null ? full.free : Math.max(0, Math.min(full.limit - full.used, full.free ?? Infinity))) : null;
     const open = known && !wrong && full.next === false && S.how === 'words' && !S.over; // nobody has said there which key comes next
@@ -84,6 +85,7 @@ const Servers = (() => {
         ['Move to another server', () => own()],
         [`Move back to this ${IT}`, home],
         [`Keep everything on this ${IT} too`, () => near(!p.near), p.near],
+        !p.near && [`Remove the copies on this ${IT}`, removeCopies],
         open && ['Protect it from a stolen computer', protect],
       ].filter(Boolean)) }, 'Change')),
       open && !isAway(p.at) && h('div', { class: 'holds-open' }, h('p', {}, 'If a computer of yours is stolen, whoever has it could take over your place on this server.'), button('Prevent that', protect)),
@@ -163,6 +165,18 @@ const Servers = (() => {
     const box = dialog(), size = [...S.files.values()].reduce((n, f) => n + whole(f), 0);
     box.append(h('h2', {}, `Keep everything on this ${IT} too?`), h('p', {}, `Then every file opens without a connection. It takes about ${words.size(size)} here${is().free ? `, where ${words.size(is().free)} are free` : ''}.`),
       h('div', { class: 'actions end' }, button('Cancel', () => box.shut(), 'quiet'), button('Keep it here too', () => { box.shut(); go(); }, 'solid')));
+    box.showModal();
+  }
+
+  function removeCopies() {
+    const box = dialog();
+    box.append(h('h2', {}, `Remove the copies on this ${IT}?`), h('p', {}, `Your files stay on ${address(is().server)}, and after this they only open here with a connection to it.`),
+      h('p', {}, 'Drive removes a copy only after the server has shown that it has the same, whole.'), ...(Phone ? [] : [h('p', { class: 'note' }, 'Files in your Allodial Drive folder stay where they are.')]),
+      h('div', { class: 'actions end' }, button('Cancel', () => box.shut(), 'quiet'), button('Remove them', () => {
+        box.shut();
+        said(ask('free').then((r) => toast(r.stay ? `${words.size(r.bytes)} removed. ${words.count(r.stay, 'piece')} stayed, since the server couldn’t show that it has ${r.stay === 1 ? 'it' : 'them'}`
+          : r.stopped ? `${words.size(r.bytes)} removed. The rest stays, since something new has to be sent first` : r.bytes ? `${words.size(r.bytes)} on this ${IT} are free again` : `There were no copies on this ${IT}`)));
+      }, 'solid')));
     box.showModal();
   }
 

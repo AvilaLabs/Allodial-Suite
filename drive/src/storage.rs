@@ -38,6 +38,8 @@ pub struct Storage {
     here: Arc<DiskHost>,
     /// Whether what is at the server is also kept on this computer.
     keeps: Arc<AtomicBool>,
+    /// See `Near`. While files are on their way somewhere, no copy here goes.
+    frees: Arc<Mutex<Option<Name>>>,
     dial: Dial,
     rests: AtomicBool,
     known: Mutex<Known>,
@@ -171,7 +173,15 @@ impl Storage {
         known.begun = known.next.is_some();
         known.before = lines("server.before")?.iter().map(|l| server("server.before", l)).collect::<Result<_>>()?;
         let keeps = Arc::new(AtomicBool::new(now.iter().any(|l| l == "near")));
-        Ok(Storage { home, here, keeps, dial, rests: AtomicBool::new(false), known: Mutex::new(known) })
+        let rests = AtomicBool::new(false);
+        let s = Storage { home, here, keeps, frees: Arc::default(), dial, rests, known: Mutex::new(known) };
+        s.may_free(&s.known());
+        Ok(s)
+    }
+
+    fn may_free(&self, known: &Known) {
+        let one = known.server.as_ref().filter(|_| !known.begun && !known.new).map(Server::at);
+        *self.frees.lock().unwrap_or_else(|e| e.into_inner()) = one;
     }
 
     /// While it rests nothing is asked of a server and nothing connects to one, which is for a phone that shows something else. The host on this
@@ -300,6 +310,7 @@ impl Storage {
             "begin" => {
                 let mut known = self.known();
                 let Some(next) = &known.next else { return wrong("There is no server to begin with.") };
+                *self.frees.lock().unwrap_or_else(|e| e.into_inner()) = None; // before anybody counts on what is here
                 self.write_lines("server.next", &[next.line()])?;
                 known.begun = true;
             }
@@ -354,6 +365,7 @@ impl Storage {
             }
             _ => return wrong("The page asked for something that makes no sense."),
         }
+        self.may_free(&self.known());
         Ok(self.json())
     }
 
@@ -414,7 +426,7 @@ impl Host for Storage {
         let server = known.all().find(|s| s.at() == *at);
         let far = server.map(|s| s.far.place(at, secret)).transpose()?.flatten();
         let far = far.ok_or_else(|| Fail::Elsewhere("isn’t the one that Drive uses here".into()))?;
-        Ok(Some(Arc::new(Near { near: self.here.clone(), far, keeps: self.keeps.clone() })))
+        Ok(Some(Arc::new(Near { near: self.here.clone(), far, keeps: self.keeps.clone(), frees: self.frees.clone() })))
     }
 
     // Whoever doesn't say which one they mean gets the one in use.

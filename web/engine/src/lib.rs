@@ -20,7 +20,7 @@ use suite_core::share::{self, Offer, Sharing};
 use suite_core::web::{Change, New, Web};
 use suite_core::wire::{Reader, Writer};
 use suite_core::{keys, part, Fail, Result};
-use suite_host::{read_piece, refused, within, Ask, Carry, Far};
+use suite_host::{read_piece, refused, within, Ask, Carry, Far, SHOWN};
 
 /// Keys are copied from one list to the next, and no list wipes itself when it goes. So blocks are wiped as they are given back. The
 /// longest list of keys is an answer of the Allodial Key app, with 36 bytes for each. Larger blocks than this hold pieces of files and
@@ -608,7 +608,7 @@ impl Engine {
                 device::scrub();
                 format!("\"{}\"", self.sharing()?).into()
             }
-            40..=50 => self.about_places(what, r)?,
+            40..=50 | 52 => self.about_places(what, r)?,
             51 => {
                 // Somebody has thought better of it, so the keys that were given go.
                 self.given = None;
@@ -732,6 +732,25 @@ impl Engine {
                 let at = r.array().ok_or_else(odd)?;
                 let names = self.web()?.lacking_at(&at)?;
                 format!("[{}]", names.iter().map(|n| text(n)).collect::<Vec<_>>().join(",")).into()
+            }
+            // Removes the copies here of what the server shows to have, some at a time. Never while something here isn't there yet.
+            52 => {
+                let from = r.num().ok_or_else(odd)? as usize;
+                let web = self.web()?;
+                let (at, all_there) = (web.at(), web.status().online && web.status().safe && !web.is_elsewhere());
+                if at == [0; 32] || !all_there || !self.sending.is_empty() {
+                    return Err(Fail::Disk("Not everything is on the server yet, so nothing was removed.".into()));
+                }
+                if from == 0 {
+                    self.moving = self.web()?.all_pieces();
+                }
+                let some: Vec<Name> =
+                    self.moving.iter().skip(from).take(SHOWN).map(|(key, hash)| piece_name(key, hash)).collect();
+                let mut salt = [0; 32];
+                fill(&mut salt);
+                let (bytes, stay) = self.web()?.host_at(&at)?.only_there(&salt, &some)?;
+                let (all, next) = (self.moving.len(), from + some.len());
+                format!("{{\"all\":{all},\"next\":{next},\"bytes\":{bytes},\"stay\":{stay}}}").into()
             }
             _ => {
                 let web = self.web()?;

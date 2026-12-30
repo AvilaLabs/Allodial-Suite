@@ -149,6 +149,14 @@ fn do_it(a: Ask, host: &dyn Host) -> Result<Vec<u8>> {
         }
         Ask::LeaveLanes(lanes, go) => host.leave_lanes(&lanes, go)?.into_iter().map(u8::from).collect(),
         Ask::HowLanes(names) => write_how(&host.how_lanes(&names)?),
+        Ask::Shows(salt, names) => {
+            let all = host.shows(&salt, &names)?;
+            all.into_iter().flat_map(|s| s.map_or(vec![0], |s| [&[1], &s[..]].concat())).collect()
+        }
+        Ask::OnlyThere(salt, names) => {
+            let (bytes, stay) = host.only_there(&salt, &names)?;
+            [bytes.to_be_bytes(), stay.to_be_bytes()].concat()
+        }
         Ask::How => write_room(&host.how()?),
         Ask::LetIn(word) => write_room(&host.let_in(&word)?),
         Ask::NextKey(id) => {

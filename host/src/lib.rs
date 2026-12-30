@@ -85,6 +85,9 @@ pub enum Ask {
     How,
     LetIn([u8; 16]),
     NextKey(Name),
+    /// For removing the copies on this computer. The second one is only for the program there, which asks the first one of the server.
+    Shows([u8; 32], Vec<Name>),
+    OnlyThere([u8; 32], Vec<Name>),
 }
 
 impl Ask {
@@ -158,6 +161,11 @@ impl Ask {
                 w.byte(19);
                 w.raw(id);
             }
+            Ask::Shows(salt, names) | Ask::OnlyThere(salt, names) => {
+                w.byte(if matches!(self, Ask::Shows(..)) { 20 } else { 21 });
+                w.raw(salt);
+                names.iter().for_each(|n| w.raw(n));
+            }
         }
         w.0
     }
@@ -228,10 +236,28 @@ impl Ask {
             17 if r.is_empty() => Ask::How,
             18 => Ask::LetIn(r.0.try_into().ok()?),
             19 => Ask::NextKey(r.0.try_into().ok()?),
+            n @ (20 | 21) => {
+                let (salt, mut names) = (r.array()?, Vec::new());
+                while !r.is_empty() {
+                    names.push(r.array()?);
+                }
+                // Each of them is read from the disk for this.
+                if names.len() > SHOWN {
+                    return None;
+                }
+                if n == 20 {
+                    Ask::Shows(salt, names)
+                } else {
+                    Ask::OnlyThere(salt, names)
+                }
+            }
             _ => return None,
         })
     }
 }
+
+/// How many pieces a host shows at a time.
+pub const SHOWN: usize = 16;
 
 pub fn write_put(p: Put) -> Vec<u8> {
     vec![match p {
@@ -522,6 +548,20 @@ impl<C: Carry> Host for Far<C> {
             _ => None,
         };
         sense(b.iter().map(how).collect::<Option<Vec<_>>>().filter(|h| h.len() == names.len()))
+    }
+
+    fn shows(&self, salt: &[u8; 32], names: &[Name]) -> Result<Vec<Option<[u8; 32]>>> {
+        let b = self.ask(&Ask::Shows(*salt, names.to_vec()))?;
+        let mut r = Reader(&b);
+        let mut one = || Some(if r.byte()? == 1 { Some(r.array()?) } else { None });
+        let all = (0..names.len()).map(|_| one()).collect::<Option<Vec<_>>>();
+        sense(all.filter(|_| r.is_empty()))
+    }
+
+    fn only_there(&self, salt: &[u8; 32], names: &[Name]) -> Result<(u64, u64)> {
+        let b = self.ask(&Ask::OnlyThere(*salt, names.to_vec()))?;
+        let mut r = Reader(&b);
+        sense(r.array().zip(r.array()).map(|(n, m)| (u64::from_be_bytes(n), u64::from_be_bytes(m))))
     }
 
     fn leave(&self, pieces: &[Proof], go: bool) -> Result<()> {

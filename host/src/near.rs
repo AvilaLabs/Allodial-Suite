@@ -5,16 +5,19 @@
 
 use crate::disk::DiskHost;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-use suite_core::crypto::Proof;
+use std::sync::{Arc, Mutex};
+use suite_core::crypto::{sha256, Proof};
 use suite_core::host::{Blocks, By, Have, Host, LaneIs, Name, Put, Room, Sheet};
-use suite_core::Result;
+use suite_core::{Fail, Result};
 
 pub struct Near {
     pub near: Arc<DiskHost>,
     pub far: Arc<dyn Host>,
     /// Whether pieces that come by are kept here. Those that are here already are used in any case.
     pub keeps: Arc<AtomicBool>,
+    /// The server whose pieces need no copy here, if there is one at the moment. It is held while copies are removed, so that nobody begins to
+    /// use them as the only ones in between.
+    pub frees: Arc<Mutex<Option<Name>>>,
 }
 
 impl Near {
@@ -97,6 +100,32 @@ impl Host for Near {
 
     fn have(&self, names: &[Name]) -> Result<Vec<Have>> {
         self.far.have(names)
+    }
+
+    fn shows(&self, salt: &[u8; 32], names: &[Name]) -> Result<Vec<Option<[u8; 32]>>> {
+        self.far.shows(salt, names)
+    }
+
+    fn only_there(&self, salt: &[u8; 32], names: &[Name]) -> Result<(u64, u64)> {
+        let shown = self.far.shows(salt, names)?;
+        if shown.len() != names.len() {
+            return Err(Fail::Host("answered something else".into()));
+        }
+        let (mut bytes, mut stay) = (0, 0);
+        for (name, shown) in names.iter().zip(shown) {
+            // A damaged one opens nothing. It stays until something whole comes in its place.
+            let Some(b) = self.near.get_piece(*name)? else { continue };
+            if shown != Some(sha256(&[&salt[..], &b].concat())) {
+                stay += 1;
+                continue;
+            }
+            let frees = self.frees.lock().unwrap_or_else(|e| e.into_inner());
+            if *frees != Some(self.which()) || self.keeps.load(Ordering::Relaxed) {
+                return Err(Fail::Host("keeps the copies here for now".into()));
+            }
+            bytes += self.near.drop_copy(name)?;
+        }
+        Ok((bytes, stay))
     }
 
     fn leave(&self, pieces: &[Proof], go: bool) -> Result<()> {
