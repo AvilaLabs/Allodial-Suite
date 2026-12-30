@@ -126,10 +126,13 @@ on a second connection, while the first one goes on with what is known to work. 
 
 | *Receive messages* | While the phone sleeps |
 |---|---|
-| Right away | This is how a new app begins. Calls and messages come at once. The server sees when you write to somebody, but not to whom or what |
+| Right away | This is how a new app begins. Calls and messages come at once, a message up to ten seconds later if the phone was in use within the last minute. The server sees when you write to somebody, but not to whom or what |
 | Now and then | Calls ring at once, and messages come within about a quarter of an hour. The server doesn't see when you write |
 | Now and then, and this phone stays awake | The phone doesn't sleep, which takes much more of the battery |
 | Only while it is open | Nothing comes, and callers are told that the phone can't be reached |
+
+**Why a message can take ten seconds.** Whoever was heard within the last minute is probably still awake, and then the message comes by the usual way without a ring. Only if no answer has come after ten seconds does the phone ring for it. A phone that has just gone to sleep gets its message that much later. Without this rule each message of
+a conversation would ring, and the server would see when each one is written. After a minute without a word from them it rings at once. In a test with two programs on one computer it took 9.3 s within the minute, and 11 ms after it.
 
 **The app checks itself.** After the first contact it asks once for what Android wants to have allowed. Later it only speaks up when something that worked is gone, with one button that leads to the right page. *Settings, Calls, Does this phone ring?* lists everything that stands in the way, also Do Not Disturb and silent mode, and
 lets the host call the phone after 20 seconds to try it.
@@ -288,11 +291,15 @@ stops, the page says that the connection is weak, and the voice goes on.
 |---|---|---|
 | 1 | 540 lines, 15 a second | 540 lines |
 | 2 | 270 lines, 10 a second | 270 lines |
-| 3 | none, and the camera is closed | 180 lines |
-| 4 | none | none |
+| 3 | 180 lines, 3 a second | 180 lines |
+| 4 | none, and the camera is closed | 180 lines |
+| 5 | none | none |
 
-A single stop of the phone changes nothing. After 15 seconds without trouble it goes one step back up. If that was too early, it waits twice as long before the next try, up to two minutes. From step 3 on the page says that the phone has too much to do and that the picture waits. The other person
-only sees that the picture is off. An older app understands it as well, since the note about how many lines somebody looks at was there before.
+A single stop of the phone changes nothing. After 15 seconds without trouble it goes one step back up. If that was too early, it waits twice as long before the next try, up to two minutes. Without any picture of ours the first try comes after 3 seconds,
+since much begins at once with a call and may be over by then. The next ones come after 12 and 48 seconds, and then every two minutes. From step 4 on the page says that the phone has too much to do and that the picture waits. The other person reads that their phone has too much to do and that the picture comes back by itself, or that their network
+is too slow for one. An older app only takes it as a camera that was turned off.
+
+Each step is written down, with the time and the reason. The hidden page with the numbers has the list below each call, and the tests on the emulator print it.
 
 How quickly that happens, in the simulator:
 
@@ -301,7 +308,9 @@ How quickly that happens, in the simulator:
 | A good phone stands still for 0.2 s, or for a whole second, or for 0.2 s every five seconds | it stays at step 0. The picture stops for as long as the phone does, and goes on |
 | Three stops of 0.4, 0.2 and 0.1 s within 1.5 s, or 0.04 s ten times a second | step 0 as well |
 | 0.3 s in every second, for five seconds | step 2, so there still is a picture, and all of it is back 29 s after the last stop |
-| Much too slow for 30 s | the first step after 2 to 4 s. Once the phone is fast again, all of the picture is back after 19 to 85 s, the longest if it had been given up altogether |
+| Much too slow for 30 s | the first step after 2 to 4 s |
+| Much too slow for the first 15 s of a call, so that all pictures were given up under the rule before | the next picture 0.6 s later at the most, once the phone had recovered for 5 s. Under the rule before it took more than 25 s |
+| So slow that one picture takes a second or more, for five minutes | our picture goes once, after 9 to 19 s, and doesn't come back for a moment again and again. After the first half minute 0.4 to 1.2 % of the voice is made up. Until then it is 28 to 67 %, since the simulator lets the pictures go before the voice, which a phone doesn't |
 | Much too slow for ten minutes | 10 to 15 changes in that time. It tries to go up after 15 s, and later about every two minutes |
 
 **Together with the voice.** Both carry the time at which they were recorded. The picture waits if it is early. If it is late, the voice waits up to 40 ms for it and no more.

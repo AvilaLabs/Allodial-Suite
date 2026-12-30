@@ -141,12 +141,14 @@ final class Gauge {
         if (rows.length() < LONGEST) to.postDelayed(this::row, EACH);
     }
 
-    void end() {
+    /** `steps` are the lines about when the pictures gave way, or null. */
+    void end(JSONArray steps) {
         to.removeCallbacksAndMessages(null);
         to.post(() -> {
             try {
-                call.put("charge_after", charge()).put("rows", rows);
-                if (rows.length() > 0) keep(on, call);
+                JSONArray all = steps != null ? steps : before.optJSONArray("steps");
+                call.put("charge_after", charge()).put("rows", rows).put("steps", all);
+                if (rows.length() > 0 || all != null && all.length() > 0) keep(on, call);
             } catch (JSONException | IOException e) {
                 // One call less to look at.
             }
@@ -221,7 +223,14 @@ final class Gauge {
         return String.format(java.util.Locale.US, "%s, app %s, %d s | camera %.1f/s, longest gap %d ms | sent %s | shown %s | up %.0f kbit/s, down %.0f, room %.0f, round %.0f ms, loss %.1f %%, %s | voice made up %.1f %%, waits %.0f ms"
             + " | step %d, most %d, changed %d | %.1f \u00b0C, heat %.0f, processor %.0f %%", x.optString("phone"), x.optString("app"), r.length() * EACH / 1000, middle(r, "film"), most(r, "film_gap"),
             pictures(r, "out", "encoded"), pictures(r, "in", "decoded"), middle(r, "up") * 8 / 1000, middle(r, "down") * 8 / 1000, middle(r, "rate"), middle(r, "round"), middle(r, "loss") / 10,
-            end.optBoolean("direct") ? "direct" : "through the server", middle(r, "made") / 10, middle(r, "waits"), end.optInt("step"), end.optInt("step_most"), end.optInt("steps"), hot, middle(r, "heat"), middle(r, "cpu"));
+            end.optBoolean("direct") ? "direct" : "through the server", middle(r, "made") / 10, middle(r, "waits"), end.optInt("step"), end.optInt("step_most"), end.optInt("steps"), hot, middle(r, "heat"), middle(r, "cpu"))
+            + (x.optJSONArray("steps") == null || x.optJSONArray("steps").length() == 0 ? "" : " | " + join(x.optJSONArray("steps")));
+    }
+
+    private static String join(JSONArray a) {
+        StringBuilder s = new StringBuilder();
+        for (int i = 0; i < a.length(); i++) s.append(i == 0 ? "" : "; ").append(a.optString(i));
+        return s.toString();
     }
 
     /** One call in words, for the page and for copying. */
@@ -243,11 +252,13 @@ final class Gauge {
         if (middle(r, "in") > 0) s.append(String.format(java.util.Locale.US, "Seen %s, %s\n", codec(middle(r, "in_codec")), pictures(r, "in", "decoded")));
         JSONObject end = r.optJSONObject(r.length() - 1);
         int steps = end.optInt("steps");
-        s.append(steps == 0 ? "The picture never gave way to the voice\n" : "The picture gave way to the voice, up to step " + end.optInt("step_most") + " of 4. The step changed "
+        s.append(steps == 0 ? "The picture never gave way to the voice\n" : "The picture gave way to the voice, up to step " + end.optInt("step_most") + " of 5. The step changed "
             + (steps == 1 ? "once" : steps + " times") + " and was " + end.optInt("step") + " at the end\n");
         s.append(String.format(java.util.Locale.US, "Round trip %.0f ms, voice waits %.0f ms, queue %.0f ms, %.1f %% lost, %.1f %% of the voice made up, room for %.0f kbit/s, %s, %s", middle(r, "round"),
             middle(r, "waits"), middle(r, "queue"), middle(r, "loss") / 10, middle(r, "made") / 10, middle(r, "rate"), r.optJSONObject(r.length() - 1).optBoolean("direct") ? "direct" : "through the server",
             r.optJSONObject(r.length() - 1).optString("sound").toLowerCase(java.util.Locale.ROOT)));
+        JSONArray all = x.optJSONArray("steps");
+        for (int i = 0; all != null && i < all.length(); i++) s.append('\n').append(all.optString(i));
         return s.toString();
     }
 

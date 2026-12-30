@@ -5,7 +5,7 @@
 //
 // The files and ports are those of try_calls.mjs. The browser isn't used, and may be any word. In an emulator the processors do what a phone has a
 // chip for, so its numbers say nothing about a phone. What this shows is that the pictures come back and are counted.
-import { APP, begin, check, end, inCall, picture, say, screen, sh, sleep, talk, told, touch, until } from './calls_setup.mjs';
+import { APP, begin, check, end, inCall, last, picture, say, screen, sh, sleep, steps, talk, told, touch, until } from './calls_setup.mjs';
 
 const seconds = Number(process.argv[7] || 45), codec = process.argv[8] || '';
 try {
@@ -23,8 +23,8 @@ try {
   await until('the program says what came', () => told.length, 10000);
   told.forEach((l) => console.log(`     ${l}`));
   check('pictures came', /[1-9][\d.]* pictures\/s/.test(told.join()), told);
-  await sleep(3000);
-  adbRows();
+  await last(); await sleep(3000);
+  adbRows(); steps();
 } catch (e) { check('no error', false, e.stack); }
 await end();
 

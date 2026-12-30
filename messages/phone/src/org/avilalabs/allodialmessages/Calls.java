@@ -285,7 +285,7 @@ final class Calls {
     @SuppressLint("NotificationPermission") private static void post(NotificationManager m, int no, Notification n) { m.notify(no, n); }
 
     private static void over(JSONObject s, String before, boolean other) {
-        if (gauge != null) gauge.end();
+        if (gauge != null) gauge.end(s.optJSONArray("steps"));
         gauge = null;
         CallLog.finish();
         String why = s.optString("why");

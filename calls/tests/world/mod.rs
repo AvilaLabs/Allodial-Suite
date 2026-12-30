@@ -151,6 +151,10 @@ pub struct Phone {
     busy: Time,
     looks: Time,
     mic: VecDeque<Time>,
+    /// When each frame of the voice was recorded, and when each picture was taken. A phone that stands still loses some of the voice, so the
+    /// numbers alone don't tell the time.
+    said: HashMap<u32, Time>,
+    taken: HashMap<u32, Time>,
     ticks: u64,
     /// How many times 10 ms the speaker got nothing.
     pub holes: Vec<Time>,
@@ -318,6 +322,8 @@ impl World {
                 busy: 0,
                 looks: 0,
                 mic: VecDeque::new(),
+                said: HashMap::new(),
+                taken: HashMap::new(),
                 ticks: 0,
                 holes: vec![],
             }
@@ -440,9 +446,10 @@ impl World {
     fn live(&mut self, i: usize) {
         let now = self.now;
         // When the other one's first frame was recorded.
-        let zero = self.phones[1 - i].begun;
-        let theirs = self.phones[1 - i].seen.lines.last().map_or(0, |l| l.1);
-        let p = &mut self.phones[i];
+        let [a, b] = &mut self.phones;
+        let (p, other) = if i == 0 { (a, &*b) } else { (b, &*a) };
+        let zero = other.begun;
+        let theirs = other.seen.lines.last().map_or(0, |l| l.1);
         if p.call.state() != State::Talking {
             return;
         }
@@ -473,6 +480,7 @@ impl World {
             }
             if p.busy <= now {
                 for at in p.mic.drain(..) {
+                    p.said.insert(p.call.frames(), at);
                     p.call.say(&f, at, now);
                 }
             } else if p.mic.len() > 4 {
@@ -494,6 +502,7 @@ impl World {
                 e.debt = (e.debt + len - even).max(-even * 5.0);
                 e.count += 1;
                 let spare = e.layers && !key && e.count.is_multiple_of(2);
+                p.taken.insert(p.next_picture, now);
                 p.encoded.push_back((now + 15 * MS, now, paint(p.next_picture, len as usize), key, spare));
                 p.next_picture += 1;
                 p.seen.lines.push((now, o.lines));
@@ -516,8 +525,10 @@ impl World {
         }
         while p.ticks > 0 && p.busy <= now {
             p.ticks -= 1;
-            if let Some(at) = p.call.ear.position().filter(|_| zero > 0) {
-                p.seen.voice.push((now, (now as i64 - zero as i64 - at).max(0) as Time + DEVICES));
+            if let Some(at) = p.call.ear.position().filter(|at| zero > 0 && *at >= 0) {
+                let (frame, rest) = ((at as Time / (20 * MS)) as u32, at as Time % (20 * MS));
+                let was = other.said.get(&frame).map_or(zero + at as Time, |t| t + rest);
+                p.seen.voice.push((now, now.saturating_sub(was) + DEVICES));
             }
             let out: [i16; TICK] = p.call.ear.play(now);
             assert!(out.len() == RATE / 100);
@@ -543,9 +554,9 @@ impl World {
             }
         }
         while p.shown.peek().is_some_and(|s| s.0 .0 <= now) {
-            let (_, _, time) = p.shown.pop().unwrap().0;
+            let (_, number, time) = p.shown.pop().unwrap().0;
             let time = u64::from(time) * MS;
-            p.seen.pictures.push((now, (now + p.call.screen).saturating_sub(zero + time)));
+            p.seen.pictures.push((now, (now + p.call.screen).saturating_sub(other.taken[&number])));
             if let Some(v) = p.call.ear.position() {
                 p.seen.apart.push((now, v - p.call.speaker as i64 - (time as i64 - p.call.screen as i64)));
             }

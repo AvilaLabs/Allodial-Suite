@@ -6,6 +6,7 @@
 // browser makes its sound and pictures itself, with the time written into them, and the emulator has a camera that is made up too. It uses the
 // ports 7640 (host) and 7642 (page) of 127.0.0.1. The emulator gets to the first one, over UDP as well, as 10.0.2.2.
 import { readFileSync } from 'node:fs';
+import { cpus, loadavg } from 'node:os';
 import { APP, adb, begin, check, end, find, inCall, isSmall, last, none, on, page, picture, press, say, screen, seen, sh, sleep, talk, touch, until } from './calls_setup.mjs';
 
 try {
@@ -50,7 +51,15 @@ try {
   console.log('\nThe app calls with video');
   await talk(); await picture('03-conversation');
   await dial('Video call');
-  await until('the browser gets pictures', () => seen?.pictures.length > 5, 40000);
+  // An emulator encodes with the processor, so on a busy computer it may give the pictures up. Then the other side has to be told why. With a
+  // free one there is no excuse.
+  const why = [], busy = loadavg()[0] > cpus().length;
+  await until('the browser gets pictures, or knows why there are none', async () => {
+    const s = await last();
+    if (s.their_busy || s.their_narrow) why.push(s.their_busy ? 'their phone has too much to do' : 'their network is too slow');
+    return seen?.pictures.length > 5 || busy && why.length > 20;
+  }, 40000);
+  if (why.length) console.log(`     the browser was told: ${[...new Set(why)].join(', ')}. The load is ${loadavg()[0]} with ${cpus().length} processors`);
   await sleep(3000); await picture('04-video');
   // An emulator can't keep up on a busy computer. Then the picture gives way, and the voice has to be there.
   { const r = await measure('video'), off = !(await last()).their_picture; check(off ? 'the voice goes on without a picture' : 'the picture moves', off ? r.heard > 40 : r.pictures > 3, [r, off]); }

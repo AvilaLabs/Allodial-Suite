@@ -3,7 +3,7 @@
 mod world;
 
 use suite_calls::call::{Means, State, Why};
-use suite_calls::note::Codec;
+use suite_calls::note::{Blank, Codec};
 use suite_calls::{Time, MS, SECOND};
 use world::{Line, Plan, Sum, Usual, World};
 
@@ -401,6 +401,63 @@ fn steps(plan: Plan, seconds: u64) -> (World, Vec<(u64, u8)>) {
         }
     }
     (w, all)
+}
+
+/// The longest time in which no new picture of the first phone was seen, in milliseconds, from `from` on.
+fn without(w: &World, from: Time, until: Time) -> u64 {
+    let mut at = vec![from];
+    let seen = w.phones[1].seen.pictures.iter().map(|p| p.0 - w.phones[1].begun);
+    at.extend(seen.filter(|t| (from..until).contains(t)));
+    at.push(until);
+    at.windows(2).map(|x| x[1] - x[0]).max().unwrap_or(0) / MS
+}
+
+/// The camera, the encoder and the pages all begin at once, and other programs may be busy too. If all pictures had to give way for that, there
+/// is a small one again soon, and the other side knows why none came.
+#[test]
+fn a_rush_at_the_beginning() {
+    for (until, each) in [(5, 400.0), (8, 400.0), (8, 1500.0), (15, 1500.0), (15, 200.0), (15, 80.0)] {
+        let mut w = World::new(Plan { slow: Some((0, until * SECOND, each)), ..Plan::new(5e6, 40 * MS) });
+        let (mut told, mut unknown) = (0, 0);
+        for t in 1..=1200 {
+            w.talk(t * 50 * MS);
+            let o = &w.phones[1].call.other;
+            told += u64::from(!o.picture && o.blank == Blank::Busy);
+            unknown += u64::from(t > 60 && !o.picture && o.blank != Blank::Busy);
+        }
+        let (gap, after) = (without(&w, 3 * SECOND, 60 * SECOND), without(&w, (until + 5) * SECOND, 60 * SECOND));
+        println!(
+            "{each} ms a picture for {until} s: {gap} ms without a picture, {after} ms from 5 s after the end, told {} ms, made {:.2} % {:#?}",
+            told * 50,
+            w.sum(3 * SECOND, 60 * SECOND).made,
+            w.phones[0].call.story()
+        );
+        assert!(after <= 5000 && unknown == 0, "{after} {unknown}");
+    }
+}
+
+/// One that is really too slow doesn't show a picture, take it away, and show it again every few seconds.
+#[test]
+fn a_phone_that_is_always_too_slow_does_not_swing() {
+    for each in [1000.0, 2000.0, 5000.0] {
+        let mut w = World::new(Plan { slow: Some((0, 300 * SECOND, each)), ..Plan::new(5e6, 40 * MS) });
+        let (mut was, mut gone) = (true, vec![]);
+        for t in 1..=6000 {
+            w.talk(t * 50 * MS);
+            let is = w.phones[1].call.other.picture;
+            if was && !is && t > 20 {
+                gone.push(t as f64 / 20.0);
+            }
+            was = is;
+        }
+        // With the last one a single picture takes seconds, and it needs some of them to find out.
+        let (first, made) = (w.sum(3 * SECOND, 30 * SECOND).made, w.sum(30 * SECOND, 300 * SECOND).made);
+        println!("{each} ms a picture: gone at {gone:?} s, made {first:.2} % in the first 30 s and {made:.2} % after");
+        println!("{:#?}", w.phones[0].call.story());
+        // The tries come further and further apart.
+        assert!(gone.len() <= 5 && gone.windows(2).skip(2).all(|g| g[1] - g[0] > 40.0), "{gone:?}");
+        assert!(made < 2.0, "{made}");
+    }
 }
 
 /// A good phone that stands still for a moment keeps its picture.

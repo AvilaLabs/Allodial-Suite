@@ -3,6 +3,17 @@
 use std::net::{IpAddr, SocketAddr};
 use suite_core::wire::{Reader, Writer};
 
+/// Why somebody sends no picture.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Blank {
+    #[default]
+    Chosen,
+    /// Their phone has too much to do, and the voice goes first.
+    Busy,
+    /// Their network has no room for it.
+    Narrow,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Codec {
     H264 = 1,
@@ -38,6 +49,8 @@ pub enum Note {
     Picture {
         on: bool,
         turn: u8,
+        /// If none comes although the camera is on.
+        blank: Blank,
     },
     Muted(bool),
     /// Data shall be saved.
@@ -72,7 +85,7 @@ impl Note {
                     w.raw(&c.decode.to_be_bytes());
                 }
             }
-            Note::Picture { on, turn } => w.raw(&[7, (*on).into(), *turn]),
+            Note::Picture { on, turn, blank } => w.raw(&[7, (*on).into(), *turn | (*blank as u8) << 2]),
             Note::Muted(on) => w.raw(&[8, (*on).into()]),
             Note::Thrifty(on) => w.raw(&[9, (*on).into()]),
             Note::Places(all) => {
@@ -107,7 +120,11 @@ impl Note {
                 }
                 Some(Note::Can(all))
             }
-            Some(7) => flag(&mut r).zip(r.byte()).map(|(on, turn)| Note::Picture { on, turn: turn % 4 }),
+            Some(7) => flag(&mut r).zip(r.byte()).map(|(on, b)| {
+                let blank =
+                    [Blank::Chosen, Blank::Busy, Blank::Narrow].get(usize::from(b >> 2)).copied().unwrap_or_default();
+                Note::Picture { on, turn: b % 4, blank }
+            }),
             Some(8) => flag(&mut r).map(Note::Muted),
             Some(9) => flag(&mut r).map(Note::Thrifty),
             Some(10) => {
@@ -176,7 +193,9 @@ mod tests {
                 Can { codec: Codec::Av1, encode: 1080, decode: 2160 },
                 Can { codec: Codec::H264, encode: 1080, decode: 0 },
             ]),
-            Note::Picture { on: true, turn: 3 },
+            Note::Picture { on: true, turn: 3, blank: Blank::Chosen },
+            Note::Picture { on: false, turn: 2, blank: Blank::Busy },
+            Note::Picture { on: false, turn: 0, blank: Blank::Narrow },
             Note::Muted(true),
             Note::Thrifty(false),
             Note::Places(places),

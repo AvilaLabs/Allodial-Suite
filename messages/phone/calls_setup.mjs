@@ -104,14 +104,35 @@ function browse(link, to) {
     '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--window-size=1280,800', `${link}:${to}`], { detached: true, stdio: 'ignore' });
 }
 
-export const last = async () => JSON.parse(await say('call-state|0|0'));
+let over = {};
+export const last = async () => {
+  const s = JSON.parse(await say('call-state|0|0'));
+  if (s.state === 'over') over = s;
+  return s;
+};
 export const inCall = async (what) => (await last()).state === what;
 /** To the conversation. The list has the last call in it, with the same words as the buttons. */
 export const talk = async () => { sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1200); if (!find('Check who it is')) await press('Ben', 1500, true); };
 /** Whether the call is a small window in the corner of other apps. */
 export const isSmall = () => /mWindowingMode=pinned|windowingMode=2|mode=pinned/.test(sh('dumpsys activity activities | grep -A12 CallPage'));
 export const on = async () => ['calling', 'rings', 'incoming', 'talking'].includes((await last()).state);
-export const none = () => until('there is no call left', async () => !(await on()) && !/CallPage/.test(sh('dumpsys activity activities | grep ResumedActivity')));
+let shown = '';
+export const none = async () => {
+  await last();
+  const ok = await until('there is no call left', async () => !(await on()) && !/CallPage/.test(sh('dumpsys activity activities | grep ResumedActivity')));
+  steps();
+  return ok;
+};
+/** When the pictures gave way or came back, and why, as both sides wrote it down. */
+export function steps() {
+  for (const l of over.steps || []) console.log(`     Ben, ${l}`);
+  over = {};
+  let g = [];
+  try { g = JSON.parse(sh(`cat /data/data/${APP}/no_backup/gauge.json`)); } catch { /* no call yet that was long enough */ }
+  const id = JSON.stringify([g[0]?.at, g[0]?.steps]);
+  if (g[0] && id !== shown) for (const l of g[0].steps || []) console.log(`     the app, ${l}`);
+  shown = id;
+}
 
 /** A host, somebody on this computer, and the app from its first start until the two are connected. Without `allowed`, Android still has to be asked. */
 export async function begin(allowed = ['CAMERA', 'RECORD_AUDIO', 'POST_NOTIFICATIONS']) {

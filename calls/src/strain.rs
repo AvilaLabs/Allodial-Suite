@@ -7,10 +7,12 @@
 use crate::{Time, MS, SECOND};
 
 /// What is left at each step: the lines of a picture, our own and theirs, and how many of ours there are in a second.
-const STEPS: [(u16, u16, u8); 5] = [(u16::MAX, u16::MAX, 30), (540, 540, 15), (270, 270, 10), (0, 180, 0), (0, 0, 0)];
+/// Three small ones a second cost next to nothing, and are more than none.
+const STEPS: [(u16, u16, u8); 6] =
+    [(u16::MAX, u16::MAX, 30), (540, 540, 15), (270, 270, 10), (180, 180, 3), (0, 180, 0), (0, 0, 0)];
 /// So much of the time may be lost without a consequence.
 const FREE: f64 = 0.08;
-/// More than this is too much, and a single stop never counts for as much.
+/// More than this is too much, and a single stop never counts for as much. If another one follows within a second, it counts in full.
 const MUCH: Time = 350 * MS;
 const ONE: Time = 240 * MS;
 /// Another app that opens is over by then, and no reason to take anything away.
@@ -20,6 +22,9 @@ const SETTLES: Time = 700 * MS;
 /// After a step back up it is tried this much later again, and later each time that it was too early.
 const REST: Time = 15 * SECOND;
 const REST_MOST: Time = 120 * SECOND;
+/// Without any picture the first try comes this much sooner. What was too much may be long over, as when a call has just begun. A phone that
+/// is really too slow gets there after a few tries: 3, 12 and 48 seconds, and then two minutes. So it doesn't swing.
+const SOONER: Time = 5;
 
 #[derive(Default)]
 struct Late {
@@ -32,7 +37,8 @@ struct Late {
 
 impl Late {
     fn add(&mut self, now: Time, late: Time) {
-        self.much = self.now(now) + late.min(ONE);
+        let again = self.last > 0 && now.saturating_sub(late) < self.last + SECOND;
+        self.much = self.now(now) + late.min(if again { 2 * MUCH } else { ONE });
         self.at = now;
         if late > 0 {
             self.last = now;
@@ -51,6 +57,8 @@ pub struct Strain {
     /// The highest one so far, and how often it changed, for the page that shows how a call was.
     most: usize,
     changes: u32,
+    /// Why it changed the last time.
+    pub why: &'static str,
     since: Time,
     rest: Time,
     /// When it last went back up, and whether that has been too early already. Several steps down after one try count once.
@@ -76,6 +84,7 @@ impl Default for Strain {
             step: 0,
             most: 0,
             changes: 0,
+            why: "",
             since: 0,
             rest: REST,
             rose: 0,
@@ -123,7 +132,15 @@ impl Strain {
         let gap = self.sent.replace(now).map_or(0, |s| now.saturating_sub(s + 60 * MS + self.slack));
         self.out.add(now, gap);
         let was = self.step;
-        let much = [&self.voice, &self.ear, &self.out].iter().map(|l| l.now(now)).max().unwrap_or(0);
+        let (much, what) = [
+            (&self.voice, "the microphone came late"),
+            (&self.ear, "the speaker came late"),
+            (&self.out, "packets went out late"),
+        ]
+        .map(|(l, what)| (l.now(now), what))
+        .into_iter()
+        .max_by_key(|x| x.0)
+        .unwrap_or_default();
         // Going back up is only a try, and the voice pays for it if it was too early. After a step down the next one may be needed soon. The
         // ones that take a picture away altogether need more of a reason, which a single stop isn't.
         let near = |t: Time| t > 0 && now < t + 5 * SECOND;
@@ -139,7 +156,7 @@ impl Strain {
         let lasts = tries || now >= self.bad + LASTS && now < last + SECOND;
         if !pictures {
             // There is nothing that could give way.
-            (self.step, self.rest) = (0, REST);
+            (self.step, self.rest, self.why) = (0, REST, "there are no pictures");
             self.clear();
         } else if now < self.since + SETTLES {
             self.clear();
@@ -147,24 +164,34 @@ impl Strain {
             if self.rose > 0 && now < self.rose + self.rest && !self.early {
                 (self.rest, self.early) = ((self.rest * 2).min(REST_MOST), true);
             }
-            (self.step, self.since) = (self.step + 1, now);
+            (self.step, self.since, self.why) = (self.step + 1, now, what);
             self.clear();
         } else if much > MUCH / 4 {
             // Not good enough for more.
-            self.since = self.since.max(now.saturating_sub(self.rest / 2));
-        } else if self.step > 0 && now > self.since + self.rest {
+            self.since = self.since.max(now.saturating_sub(self.rest() / 2));
+        } else if self.step > 0 && now > self.since + self.rest() {
             (self.step, self.since, self.rose, self.early) = (self.step - 1, now, now, false);
+            self.why = "it went well";
         }
         self.most = self.most.max(self.step);
         self.changes += u32::from(self.step != was);
         self.step != was
     }
 
+    /// How long it stays at a step that is good enough, before it tries the next one.
+    fn rest(&self) -> Time {
+        if self.lines() == 0 {
+            (self.rest / SOONER * (self.rest / REST)).min(REST_MOST)
+        } else {
+            self.rest
+        }
+    }
+
     fn clear(&mut self) {
         (self.voice.much, self.ear.much, self.out.much) = (0, 0, 0);
     }
 
-    /// 0 if all is well, and up to 4.
+    /// 0 if all is well, and up to 5.
     pub fn step(&self) -> u8 {
         self.step as u8
     }
@@ -224,11 +251,15 @@ mod tests {
     fn one_that_does_not() {
         let mut s = Strain::default();
         let all = run(&mut s, 10, 12, 40 * MS, 400 * MS, true);
-        assert_eq!(all.last(), Some(&4), "{all:?}");
+        assert_eq!(all.last(), Some(&5), "{all:?}");
         assert!(all.windows(2).all(|w| w[0] <= w[1]), "{all:?}");
         // It gets better, and all comes back one after the other.
         let all = run(&mut s, 22, 80, 40 * MS, 0, true);
-        assert!(all[5] == 4 && all.last() == Some(&0) && all.windows(2).all(|w| w[0] >= w[1]), "{all:?}");
+        // A small picture first, after a few seconds.
+        assert!(
+            all[1] == 5 && all[20] == 3 && all.last() == Some(&0) && all.windows(2).all(|w| w[0] >= w[1]),
+            "{all:?}"
+        );
         // Old frames alone are enough, even if they come evenly.
         assert!(run(&mut s, 102, 20, 200 * MS, 0, true).iter().any(|n| *n > 0));
     }

@@ -5,7 +5,7 @@ use crate::eye::{Eye, Shown};
 use crate::keys::{Ends, Once, Ring, AROUND, JOIN};
 use crate::lag::Lag;
 use crate::mend;
-use crate::note::{is_fit, plain, Can, Codec, Note};
+use crate::note::{is_fit, plain, Blank, Can, Codec, Note};
 use crate::rate::{Came, Control, Rate};
 use crate::relay::{seen, show, Mood, Ticket, SEEN};
 use crate::strain::Strain;
@@ -22,6 +22,8 @@ pub const VOICE_THRIFTY: usize = 41;
 pub const RINGS: Time = 45 * SECOND;
 /// Nothing is heard for this long, and the call is over.
 const GIVE_UP: Time = 20 * SECOND;
+/// So many lines about the pictures are kept.
+const STORY: usize = 200;
 /// The voice comes every 20 ms, so after this something is wrong with the way.
 const SILENT: Time = 400 * MS;
 /// Five packets of the voice in a row are missing. From then on it goes both ways, until it is clear which one works.
@@ -90,6 +92,8 @@ pub struct Other {
     pub muted: bool,
     pub picture: bool,
     pub turn: u8,
+    /// Why none comes.
+    pub blank: Blank,
     pub thrifty: bool,
     /// Our call waits there.
     pub held: bool,
@@ -188,6 +192,7 @@ struct Burst {
 
 pub struct Call {
     strain: Strain,
+    story: Vec<String>,
     lag: Lag,
     /// There is no room for even the smallest picture, and since when it is the other way than this says.
     narrow: (bool, Time),
@@ -278,6 +283,7 @@ pub struct Call {
     pub eye: Eye,
     on: bool,
     turn: u8,
+    blank: Blank,
     picture: u32,
     base: Option<u32>,
     whole: bool,
@@ -389,6 +395,7 @@ impl Call {
             eye: Eye::default(),
             on: false,
             turn: 0,
+            blank: Blank::Chosen,
             picture: 0,
             base: None,
             whole: true,
@@ -417,6 +424,7 @@ impl Call {
             screen: 20 * MS,
             means: Means { copies: true, repairs: true, again: true, yields: true },
             strain: Strain::default(),
+            story: vec![],
             lag: Lag::default(),
             narrow: (false, now),
             patience: 2 * SECOND,
@@ -576,10 +584,14 @@ impl Call {
         self.yields();
     }
 
-    /// How much the pictures give way here, because the phone has too much to do: from 0 for not at all to 4 for no pictures. From 3 on ours
-    /// don't go out.
+    /// How much the pictures give way here, because the phone has too much to do: from 0 for not at all to 5 for no pictures.
     pub fn strain(&self) -> u8 {
         self.strain.step()
+    }
+
+    /// Whether so much has given way that no picture goes out, and that none is wanted from them.
+    pub fn waiting(&self) -> (bool, bool) {
+        (self.strain.lines() == 0, self.strain.their_lines() == 0)
     }
 
     /// The network has no room for a picture, so ours doesn't go out, and the other side knows it.
@@ -633,9 +645,31 @@ impl Call {
         if less {
             self.eye.log.add('m', &[now, self.lag.lines().into()]);
         }
-        if self.strain.sent(now, pictures && begun && self.means.yields) || less {
+        let was = self.strain.step();
+        let other = self.strain.sent(now, pictures && begun && self.means.yields);
+        if other {
+            self.note_step(now, format!("step {was} to {}, {}", self.strain.step(), self.strain.why));
+        }
+        if less {
+            let lines = self.lag.lines();
+            let what = if lines == u16::MAX { "as many lines as we like".into() } else { format!("{lines} lines") };
+            self.note_step(now, format!("we ask for {what}, by how late their pictures are shown"));
+        }
+        if other || less {
             self.yields();
         }
+    }
+
+    /// For the page with the numbers: when the pictures gave way or came back, and why.
+    fn note_step(&mut self, now: Time, what: String) {
+        if self.story.len() < STORY {
+            let at = now.saturating_sub(self.began.unwrap_or(now)) as f64 / SECOND as f64;
+            self.story.push(format!("{at:.1} s: {what}"));
+        }
+    }
+
+    pub fn story(&self) -> &[String] {
+        &self.story
     }
 
     /// Tells the other side what is wanted now and possible.
@@ -646,19 +680,24 @@ impl Call {
             self.sees = sees;
             self.tell(Note::Sees(sees.unwrap_or(u16::MAX)));
         }
-        self.shows(self.films.0 && self.strain.lines() > 0 && !self.narrow.0, self.films.1);
+        let blank = match self.films.0 {
+            true if self.strain.lines() == 0 => Blank::Busy,
+            true if self.narrow.0 => Blank::Narrow,
+            _ => Blank::Chosen,
+        };
+        self.shows(self.films.0 && blank == Blank::Chosen, self.films.1, blank);
     }
 
-    fn shows(&mut self, on: bool, turn: u8) {
-        if (self.on, self.turn) != (on, turn) {
+    fn shows(&mut self, on: bool, turn: u8, blank: Blank) {
+        if (self.on, self.turn, self.blank) != (on, turn, blank) {
             self.whole |= on && !self.on;
             // What the encoder makes in the meantime goes nowhere, and the next pictures would build on it.
             self.base = self.base.filter(|_| on);
-            (self.on, self.turn) = (on, turn);
+            (self.on, self.turn, self.blank) = (on, turn, blank);
             if !on {
                 self.fresh.clear();
             }
-            self.tell(Note::Picture { on, turn });
+            self.tell(Note::Picture { on, turn, blank });
         }
     }
 
@@ -995,7 +1034,9 @@ impl Call {
                 self.over(why, now);
             }
             Note::Can(can) => self.other.can = can,
-            Note::Picture { on, turn } => (self.other.picture, self.other.turn) = (on, turn),
+            Note::Picture { on, turn, blank } => {
+                (self.other.picture, self.other.turn, self.other.blank) = (on, turn, blank);
+            }
             Note::Muted(on) => self.other.muted = on,
             Note::Held(on) if self.state == State::Talking && self.other.held != on => {
                 self.other.held = on;
@@ -1282,6 +1323,11 @@ impl Call {
         }
     }
 
+    /// How many frames of the voice there have been. The next one has this number.
+    pub fn frames(&self) -> u32 {
+        self.voice
+    }
+
     /// Whether the microphone isn't needed now.
     pub fn is_silent(&self) -> bool {
         self.muted || self.rests()
@@ -1426,7 +1472,8 @@ impl Call {
         if !begun || !self.on || self.rests() || seen == 0 || self.zero.is_none() {
             self.painted = now;
         }
-        let stuck = now > self.painted + 3 * SECOND;
+        // With enough room it's the encoder that gives nothing, and the network has no part in it.
+        let stuck = now > self.painted + 3 * SECOND && bits < 90_000.0;
         if narrow == self.narrow.0 || !begun || !self.films.0 || self.rests() {
             self.narrow.1 = now;
         }
@@ -1439,6 +1486,8 @@ impl Call {
             };
             self.back = if self.narrow.0 { now } else { self.back };
             self.narrow = (!self.narrow.0, now);
+            let what = if self.narrow.0 { "no picture goes out" } else { "pictures go out again" };
+            self.note_step(now, format!("{what}, room for {:.0} kbit/s", bits / 1000.0));
             self.yields();
         }
         let enough = bits > 10_000.0 && !self.rests() && seen > 0;

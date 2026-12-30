@@ -368,7 +368,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         }
         if (over) films(false);
         else films(wants && !incoming && !now.optBoolean("held"));
-        boolean waits = now.optBoolean("held") || now.optBoolean("their_held"), sees = talking && agreed && !waits && now.optBoolean("their_picture") && now.optInt("strain") < 4;
+        boolean waits = now.optBoolean("held") || now.optBoolean("their_held"), sees = talking && agreed && !waits && now.optBoolean("their_picture") && !now.optBoolean("their_waits");
         if (waits) Gauge.sent.rests();
         if (sees && theirs.getVisibility() != View.VISIBLE) {
             theirs.setAlpha(1);
@@ -682,9 +682,11 @@ public final class CallPage extends Activity implements Calls.Seer {
             else if (s.optBoolean("held")) more = "They hear and see nothing of you.";
             else if (s.optBoolean("their_held")) more = Calls.short_(s) + " will be back.";
             else if (s.optBoolean("gone")) more = "Nothing comes through. It goes on by itself.";
-            else if (s.optInt("strain") >= 3 && (camera != null || s.optBoolean("their_picture"))) more = "This phone has too much to do. "
-                + (camera == null ? "Their picture waits" : s.optInt("strain") == 3 ? "Your picture waits" : "The pictures wait") + ", so that the voice goes on.";
+            else if (rests() && camera != null || s.optBoolean("their_waits") && s.optBoolean("their_picture")) more = "This phone has too much to do. "
+                + (camera == null ? "Their picture waits" : s.optBoolean("their_waits") && s.optBoolean("their_picture") ? "The pictures wait" : "Your picture waits") + ", so that the voice goes on.";
             else if (s.optBoolean("narrow") && camera != null) more = "The network is too slow for your picture. The voice goes on.";
+            else if (s.optBoolean("their_busy")) more = "Their phone has too much to do. Their picture comes back by itself.";
+            else if (s.optBoolean("their_narrow")) more = "Their network is too slow for a picture. It comes back by itself.";
             else if (s.optBoolean("weak")) more = "Weak connection";
             else if (s.optBoolean("their_weak")) more = "Their connection is weak";
             else if (sound != null && sound.lost()) more = "Hold the phone to your ear, or turn on the speaker.";
@@ -967,7 +969,7 @@ public final class CallPage extends Activity implements Calls.Seer {
     }
 
     /** The phone has too much to do, and the camera is closed so that the voice goes on. */
-    private boolean rests() { return s.optInt("strain") >= 3; }
+    private boolean rests() { return s.optBoolean("waits"); }
 
     private void films(boolean on) {
         boolean may = on && !stopped;

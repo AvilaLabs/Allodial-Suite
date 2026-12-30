@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use suite_calls::call::{Call, State, Way, Why};
 use suite_calls::ear::RATE;
 use suite_calls::keys::{Once, Ring};
-use suite_calls::note::{Can, Codec};
+use suite_calls::note::{Blank, Can, Codec};
 use suite_calls::MS;
 use suite_core::crypto::{sha256, BLOCK};
 use suite_core::tunnel;
@@ -1207,6 +1207,7 @@ impl Live {
             };
             j.put("why", why);
             j.put("trouble", &self.trouble);
+            story(j, &self.call);
         }
         j.num("n", self.n);
         j.put("id", &hexed(&self.id));
@@ -1226,8 +1227,13 @@ impl Live {
         let n = self.call.numbers(now);
         j.flag("direct", n.direct);
         j.flag("weak", n.weak);
-        // The phone has too much to do, and the pictures give way: 3 without ours, 4 without any.
-        j.num("strain", self.call.strain());
+        // The phone has too much to do, so ours doesn't go out, or theirs isn't asked for.
+        let (ours, theirs) = self.call.waiting();
+        j.flag("waits", ours);
+        j.flag("their_waits", theirs);
+        // The camera there is on, and this is why nothing comes.
+        j.flag("their_busy", o.blank == Blank::Busy);
+        j.flag("their_narrow", o.blank == Blank::Narrow);
         j.flag("narrow", self.call.is_narrow());
         j.flag("their_weak", o.weak);
         j.flag("gone", n.gone);
@@ -1259,6 +1265,11 @@ fn hexed(id: &Id) -> String {
     id.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// When the pictures gave way to the voice, how far, and why.
+fn story(j: &mut Json, call: &Call) {
+    j.list("steps", |j| call.story().iter().for_each(|s| j.text(s)));
+}
+
 /// For a page that shows how good the call is.
 fn numbers(l: &Live, now: u64) -> String {
     let n = l.call.numbers(now);
@@ -1282,5 +1293,6 @@ fn numbers(l: &Live, now: u64) -> String {
         j.num("strain", l.call.strain());
         j.num("strain_most", most);
         j.num("strain_changes", changes);
+        story(j, &l.call);
     })
 }
