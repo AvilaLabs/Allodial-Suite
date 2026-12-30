@@ -16,7 +16,7 @@ await live('device', 7464, async (w) => {
   await fill(a, 'four quiet hedgehogs'); await press(a, 'Continue'); await is(a, 'Scan the code on the new device'); await a.shot('device-old-1');
   // codes that aren't one
   const off = [1, 2, ...Array(31).fill(0), 5];
-  for (const [what, bytes, re] of [['something else', [1, 2, 3], /isn’t a sign-in code/], ['a link', [...Buffer.from('https://example.org/')], /isn’t a sign-in code/], ['a cut one', first.slice(0, 33), /isn’t a sign-in code/], ['one that is no point', off, /isn’t a sign-in code/], ['another version', [0, ...first.slice(1)], /another version/]]) await says(a, bytes, re), w.check(`${what} changes nothing`, await title(a) === 'Scan the code on the new device');
+  for (const [what, bytes, re] of [['something else', [1, 2, 3], /isn’t a sign-in code/], ['a link', [...Buffer.from('https://example.org/')], /isn’t a sign-in code/], ['a cut one', first.slice(0, 33), /isn’t a sign-in code/], ['one that is no point', off, /isn’t a sign-in code/], ['another version', [0, ...first.slice(1)], /different version/]]) await says(a, bytes, re), w.check(`${what} changes nothing`, await title(a) === 'Scan the code on the new device');
   // the letters differ
   await see(a, first); await is(a, 'Do both devices show the same letters?'); await a.shot('device-old-2');
   w.check('they are those of the new one', await letters(a) === await letters(b), [await letters(a), await letters(b)]); w.check('and nothing else is shown yet', await shown(a) === null);
