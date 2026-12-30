@@ -62,6 +62,7 @@ files! {
     "style.css" "text/css; charset=utf-8";
     "keymark.css" "text/css; charset=utf-8";
     "font/inter.woff2" "font/woff2";
+    "font/sats.ttf" "font/ttf";
     "engine.wasm" "application/wasm";
     "worker.js" SCRIPT;
     "icons.js" SCRIPT;
