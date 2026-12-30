@@ -275,6 +275,7 @@ class Grid {
   }
   scrub() {
     const to = (e, go) => { const r = this.strip.getBoundingClientRect(), k = Math.max(0, Math.min(1, (e.clientY - r.top - 12) / (r.height - 24))), y = k * this.layout.height; if (go) this.scroll.scrollTop = k * (this.layout.height + 40 - this.scroll.clientHeight); this.say(e.clientY - r.top, this.layout.timeAt(go ? this.scroll.scrollTop + 60 : y)); this.bubble.classList.add('on'); };
+    follows(this.strip);
     this.strip.addEventListener('pointerdown', (e) => { if (e.button || !this.layout) return; e.preventDefault(); this.scrubbing = true; clearTimeout(this.fade); this.strip.classList.add('on', 'held'); this.strip.setPointerCapture(e.pointerId); to(e, true); });
     this.strip.addEventListener('pointermove', (e) => { if (this.layout) to(e, this.scrubbing); });
     for (const what of ['pointerup', 'pointercancel']) this.strip.addEventListener(what, () => { this.scrubbing = false; this.strip.classList.remove('held'); this.show(); });

@@ -139,6 +139,7 @@ class Viewer {
     const at = new Map(); let one = null, two = null, last = null, wait = 0, touched = -1e4;
     const s = this.stage, black = () => this.el.querySelector('.alp-black'), mid = () => { const [a, b] = [...at.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) }; };
     const twice = (x, y) => (this.k > 1 ? this.zoom(1) : this.zoom(Math.max(2, Math.min(this.base.most, this.w / this.base.w)), x, y));
+    follows(s);
     s.addEventListener('pointerdown', (e) => {
       const film = e.target.closest('video');
       // The buttons of a film are its own, at the bottom of it. A finger anywhere else on it can still go to the next one.

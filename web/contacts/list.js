@@ -31,6 +31,7 @@ class List {
     this.space.addEventListener('pointerdown', (e) => { if (e.shiftKey) e.preventDefault(); });
     this.space.addEventListener('contextmenu', (e) => { const r = e.target.closest('.alc-row'); if (r) { e.preventDefault(); if (this.held !== undefined || e.pointerType === 'touch') return; this.on.menu(r.dataset.id, { x: e.clientX, y: e.clientY }); } });
     const at = (e) => { const all = [...this.side.children]; let best = null; for (const s of all) { const r = s.getBoundingClientRect(); if (e.clientY >= r.top || !best) best = s; } if (best) this.jump(best.dataset.letter); };
+    follows(this.side);
     this.side.addEventListener('pointerdown', (e) => { if (e.button) return; e.preventDefault(); this.side.setPointerCapture(e.pointerId); this.sliding = true; at(e); });
     this.side.addEventListener('pointermove', (e) => { if (this.sliding) at(e); });
     for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) this.side.addEventListener(n, () => { this.sliding = false; this.bubble.hidden = true; });

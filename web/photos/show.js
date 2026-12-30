@@ -270,6 +270,7 @@ class Show {
   hands() {
     let at = null;
     this.el.addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch' && (Math.abs(e.movementX) + Math.abs(e.movementY) > 1)) this.awake(); });
+    follows(this.stage);
     this.stage.addEventListener('pointerdown', (e) => { at = e.isPrimary ? { x: e.clientX, y: e.clientY } : null; });
     this.stage.addEventListener('pointerup', (e) => { if (!at || !e.isPrimary) return; const dx = e.clientX - at.x, dy = e.clientY - at.y; at = null; if (e.pointerType !== 'touch') { this.awake(); return; } if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) this.go(dx < 0 ? 1 : -1); else if (dy > 90) this.close(); else if (Math.hypot(dx, dy) < 12) this.el.classList.contains('awake') ? this.doze() : this.awake(); });
     this.stage.addEventListener('pointercancel', () => { at = null; });

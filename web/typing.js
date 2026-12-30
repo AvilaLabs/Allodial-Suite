@@ -113,6 +113,9 @@ const stays = (() => {
   };
 })();
 
+/** For something that follows a finger itself. The browser would take a quick end of that for a throw, and then the next tap only stops the throw and does nothing. */
+const follows = (e) => e.addEventListener('touchmove', (v) => { if (v.cancelable) v.preventDefault(); }, { passive: false });
+
 /** Shows the buttons `extra` in a bar as far as there is room. `rest` opens a list with all of them, and goes when none is missing.
  *  Gives a function that looks again, for when something else in the bar came or went. */
 function fitBar(bar, extra, rest) {

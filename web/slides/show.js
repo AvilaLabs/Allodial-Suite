@@ -32,6 +32,7 @@
       this.i = at < 0 ? this.slides.length - 1 : at; this.n = 0;
       this.wall = h('div', { class: 'sl-wall' });
       this.page = h('div', { class: 'sl-screen' }, this.wall);
+      follows(this.page);
       this.dot = h('div', { class: 'sl-laser', hidden: true });
       this.cover = h('div', { class: 'sl-cover', hidden: true });
       const b = (icon, label, act, k) => h('button', { type: 'button', 'aria-label': label, title: k ? `${label}  ${k}` : label, onclick: (e) => { e.stopPropagation(); act(); } }, pic(icon));
