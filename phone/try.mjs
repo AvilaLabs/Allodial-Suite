@@ -109,7 +109,17 @@ try {
   const PICS = process.env.SHOTS, shot = (n) => { if (PICS) writeFileSync(join(PICS, `phone-${n}.png`), raw('exec-out', 'screencap', '-p')); };
   // Android draws the bars, and the page says which color they have. At the edge nothing else is drawn.
   const plain = () => { const b = raw('exec-out', 'screencap'), [w, high] = [b.readUInt32LE(0), b.readUInt32LE(4)], from = b.length - w * high * 4, at = (y) => b.subarray(from + (y * w + 2) * 4).subarray(0, 3).toString('hex'); plain.saw = [at(4), at(high >> 1), at(high - 4)]; return new Set(plain.saw).size === 1; };
-  const title = () => js(`document.querySelector('dialog.start h1')?.textContent`), touch = async (e) => { const name = await js(`(${e})?.textContent?.slice(0, 40)`) || e; const at = await js(`(() => { const r = (${e}).getBoundingClientRect(); return [(r.left + r.width / 2) * devicePixelRatio, (r.top + r.height / 2) * devicePixelRatio]; })()`); await js(`window.clicks === undefined && (window.clicks = 0, addEventListener('click', () => window.clicks++, true)), window.clicks = 0`);
+  // The page can begin below the bar at the top, and a finger is counted from the edge of the screen. So the first press, at a place where nothing
+  // is, tells how far that is.
+  let below = null;
+  const edge = async () => {
+    await js(`addEventListener('pointerdown', (e) => { window.edge = (e.screenY - e.clientY) * devicePixelRatio; }, { capture: true, once: true })`);
+    const [w, high] = sh('wm size').match(/\d+x\d+/g).at(-1).split('x').map(Number);
+    sh(`input tap ${w >> 1} ${Math.round(high * 0.8)}`);
+    await until('a press arrives', () => js(`window.edge !== undefined`), 5000);
+    return js(`window.edge`);
+  };
+  const title = () => js(`document.querySelector('dialog.start h1')?.textContent`), touch = async (e) => { below ??= await edge(); const name = await js(`(${e})?.textContent?.slice(0, 40)`) || e; const at = await js(`(() => { const r = (${e}).getBoundingClientRect(); return [(r.left + r.width / 2) * devicePixelRatio, (r.top + r.height / 2) * devicePixelRatio]; })()`); at[1] += below; await js(`window.clicks === undefined && (window.clicks = 0, addEventListener('click', () => window.clicks++, true)), window.clicks = 0`);
     // On a busy computer the finger comes up so late that Android takes it for a long press. Then it taps again, as anybody would.
     let i = 0;
     for (; i < 4 && !await js('window.clicks'); i++) { sh(`input tap ${at.map(Math.round).join(' ')}`); for (let k = 0; k < 20 && !await js('window.clicks'); k++) await sleep(150); }

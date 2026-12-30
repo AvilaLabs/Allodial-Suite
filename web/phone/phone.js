@@ -298,48 +298,52 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
       Device.section(),
       ...[Kind.section()].filter(Boolean),
       h('div', { class: 'conn' }, h('strong', {}, 'Opening Drive'), switch_('Ask who it is', hello.can ? 'With your fingerprint or your screen lock, each time it starts and after a minute away' : 'Set a screen lock on this phone first', !!hello.lock, async (on) => { const r = await ask('lock', { on }); if (r.on !== undefined) hello.lock = r.on; return r; })),
-      ...(S.how === 'try' ? [] : [shared()]),
+      ...(S.how === 'try' ? [] : Object.keys(APPS).map(shared)),
       h('div', { class: 'conn' }, h('strong', {}, 'Programs among your apps'), h('p', {}, 'Each program can have a sign of its own beside Drive. It opens straight there.'),
         h('div', { class: 'signs' }, OWN.map(([k, p]) => { const b = switch_(p.name, '', !!hello.signs?.[p.app], async (on) => { const r = await ask('sign', { kind: p.app, on }); if (r.on !== undefined) (hello.signs ??= {})[p.app] = r.on; return r; }); b.prepend(signOf(k)); return b; })))];
   }
 
-  // ---- Messages, which can have the same key ---------------------------------------------------------------------------
+  // ---- our other apps, which can have the same key ---------------------------------------------------------------------
 
-  const CHOICES = [['Keep a part for Messages', 'If you install it, it opens with this key, and you don’t type it. This is how it is if you choose nothing.'],
-    ['Keep nothing', 'Messages asks for your key. Drive has nothing on this phone with which somebody could write as you.'],
-    ['Another key for Messages', 'Nobody can tell that the two belong to one person, not even with both keys. You have a second paper to look after.']];
-  const LOCK = 'This phone has no screen lock, so nothing is kept for Messages, whatever you choose. Set one in Android’s settings first.';
-  /** `there` is whether Messages is on this phone, `can` whether there is a screen lock, `kept` whether there is a part, and `choice` what somebody wants. The page can
-   *  put a part there and never gets it back. */
-  const both = { CHOICES, LOCK, look: () => ask('both'), choose: (choice) => ask('choose', { choice }), keep: (part) => ask('keep', { part }), fetch: () => ask('fetch') };
-  function shared() {
-    const box = h('div', { class: 'conn' });
+  const other = (name, can, could) => ({ name, can, lock: `This phone has no screen lock, so nothing is kept for ${name}, whatever you choose. Set one in Android’s settings first.`,
+    choices: [[`Keep a part for ${name}`, 'If you install it, it opens with this key, and you don’t type it. This is how it is if you choose nothing.'],
+      ['Keep nothing', `${name} asks for your key. Drive has nothing on this phone with which somebody could ${could}.`],
+      [`Another key for ${name}`, 'Nobody can tell that the two belong to one person, not even with both keys. You have a second paper to look after.']] });
+  const APPS = { messages: other('Messages', 'write and answer as you', 'write as you'), pay: other('Pay', 'spend what you have there, and talk to people as you', 'spend what you have in Pay') };
+  /** `there` is whether that app is on this phone, `can` whether there is a screen lock, `kept` whether there is a part, `choice` what somebody wants, and `people`
+   *  whether both show the same people, if that can be said yet. The page can put a part there and never gets it back. */
+  const both = { APPS, look: (app) => ask('both', { app }), choose: (app, choice) => ask('choose', { app, choice }), keep: (app, part) => ask('keep', { app, part }), fetch: () => ask('fetch'),
+    people: (app, on) => ask('people', { app, on }), have: (on) => say('have', { on }), forget: () => ask('forget') };
+  const shared = (app) => {
+    const o = APPS[app], box = h('div', { class: 'conn' });
     const show = async () => {
-      const is = await both.look(), on = is.kept ? 0 : is.choice || -1;
-      box.replaceChildren(h('strong', {}, 'Messages and this key'), h('p', {}, !is.can ? LOCK : is.kept ? 'There is a part for Messages. It’s sealed, and opens with your fingerprint or your screen lock. With it, Messages can write and answer as you. It’s deleted as soon as Messages has it.'
-        : is.choice ? 'There is no part for Messages.' : 'There is no part for Messages now. Messages has it already, or it couldn’t be kept when you typed your key.'),
-      h('div', { class: 'ways' }, CHOICES.map(([name, small], i) => h('button', { class: 'way', 'aria-pressed': String(i === on), onclick: async () => {
-        if (i) { await both.choose(i); return show(); }
+      const is = await both.look(app), on = is.kept ? 0 : is.choice || -1;
+      box.replaceChildren(h('strong', {}, `${o.name} and this key`), h('p', {}, !is.can ? o.lock : is.kept ? `There is a part for ${o.name}. It’s sealed, and opens with your fingerprint or your screen lock. With it, ${o.name} can ${o.can}. It’s deleted as soon as ${o.name} has it.`
+        : is.choice ? `There is no part for ${o.name}.` : !['made', 'typed', 'used'].includes(Kind.now()) ? `There is no part for ${o.name}. Drive has never seen your words on this phone, so it couldn’t make any.`
+          : `There is no part for ${o.name} now. ${o.name} has it already, or it couldn’t be kept when you typed your key.`),
+      h('div', { class: 'ways' }, o.choices.map(([name, small], i) => h('button', { class: 'way', 'aria-pressed': String(i === on), onclick: async () => {
+        if (i) { await both.choose(app, i); return show(); }
         if (is.kept) return;
         if (!is.can) return toast('Set a screen lock in Android’s settings first');
-        type(show);
-      } }, h('strong', {}, name), h('span', {}, small)))));
+        type(app, show);
+      } }, h('strong', {}, name), h('span', {}, small)))),
+      ...(is.people === undefined ? [] : [switch_('Both show the same people', `Whoever you add in Drive shows up in ${o.name}, and the other way round. Turning it off ends that at once. Whoever is in ${o.name} by then stays there.`, is.people, (yes) => both.people(app, yes))]));
     };
     show();
     return box;
-  }
+  };
   /** The app doesn't have the words any more, so they are needed once to make the part. */
-  function type(then) {
-    const box = dialog();
+  function type(app, then) {
+    const o = APPS[app], box = dialog();
     const f = wordsField(async (list) => {
       await real.keys.check(list);
-      await both.choose(0);
-      const r = await both.keep(await real.keys.forMessages(list));
+      await both.choose(app, 0);
+      const r = await both.keep(app, await real.keys.forApp(app, list));
       if (!r.on) throw new Error('The phone’s key store doesn’t work');
       box.shut();
       then();
-    }, 'Keep a part for Messages');
-    box.append(h('h2', {}, 'Type your key once'), h('p', {}, 'The app has forgotten it, and the part for Messages can only be made from it. It forgets it again right after.'), h('p', { class: 'note' }, FIRST.asked), f.area, f.hint,
+    }, o.choices[0][0]);
+    box.append(h('h2', {}, 'Type your key once'), h('p', {}, `The app has forgotten it, and the part for ${o.name} can only be made from it. It forgets it again right after.`), h('p', { class: 'note' }, FIRST.asked), f.area, f.hint,
       h('div', { class: 'actions' }, h('button', { class: 'quiet', onclick: box.shut }, 'Cancel'), f.ok));
     box.showModal();
   }

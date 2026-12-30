@@ -1,6 +1,7 @@
 use super::super::list::{tests::Dice, Why as Out};
 use super::super::row::Row;
 use super::*;
+use crate::tree::{replace_hash, Renewal};
 
 /// As the host names them: the day and then the number, which goes on over the days here.
 fn place(time: u64, number: u64) -> Place {
@@ -384,7 +385,9 @@ impl World {
         let Some(book) = p.book.filter(|_| p.group.as_ref().is_some_and(|g| g.is_member())) else { return };
         p.generation += 1;
         p.key = Pair::new(&mut |b| d.fill(b));
-        let proof = p.owner.sign(&replace_hash(&p.context, p.generation, &p.key.point), &mut |b| d.fill(b));
+        let signature =
+            p.owner.sign(&replace_hash(&p.context, p.generation, &p.key.point, &[9; 32]), &mut |b| d.fill(b));
+        let proof = [&[9; 32][..], &signature].concat().try_into().unwrap();
         if std::env::var("TELL").is_ok() {
             println!("{now} {i} has a new phone, and had {}", p.group.as_ref().map_or(String::new(), Group::inside));
         }
@@ -394,7 +397,7 @@ impl World {
         self.knock(i, book, Some(proof));
     }
 
-    fn knock(&mut self, i: usize, (group, door, by): (Cid, Key, Mid), proof: Option<[u8; 64]>) {
+    fn knock(&mut self, i: usize, (group, door, by): (Cid, Key, Mid), proof: Option<Renewal>) {
         let d = &mut self.d;
         let p = &mut self.all[i];
         let pair = Pair::new(&mut |b| d.fill(b));

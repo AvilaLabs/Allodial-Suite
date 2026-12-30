@@ -7,6 +7,7 @@ use crate::device::wipe;
 use crate::host::{By, Gone, Have, Host, Name, Put, LEAVING, NUMBERS};
 use crate::keys::drawn;
 use crate::model::*;
+use crate::share::{self, Sharing};
 use crate::stream::{record, Incoming, Message, Seen, APART, HEAD};
 use crate::wire::{Reader, Writer};
 use crate::{Fail, Result};
@@ -87,17 +88,20 @@ pub trait Keep: Send {
     fn load(&self, name: &str) -> Result<Vec<u8>>;
     /// Notes which key is in use, which is the last one, without the key itself. The ones from before are sealed under it.
     fn keys(&mut self, roots: &[Key]) -> Result<()> {
-        self.save("key", &note_keys(roots))
+        self.save("key", &note_keys(roots, None))
     }
 }
 
 /// What the notes are written as. Until the first release this program reads no others.
-const NOTES: &[u8; 8] = b"notes 5\n";
+const NOTES: &[u8; 8] = b"notes 6\n";
 
-/// What the notes say about the keys. Only somebody who has the last one gets anything out of it.
-pub fn note_keys(roots: &[Key]) -> Vec<u8> {
+/// What the notes say about the keys, and what Drive has for sharing. Only somebody who has the last key gets anything out of it.
+///
+/// Sealed are how many keys there were before (4), these keys (32 each), and the rest as `share` writes it.
+pub fn note_keys(roots: &[Key], sharing: Option<&Sharing>) -> Vec<u8> {
     let (last, before) = roots.split_last().expect("there is always one in use");
-    let sealed = crypto::seal_salted(&th("allodial-suite/v0/keys-before", &[last]), &before.concat());
+    let plain = [&(before.len() as u32).to_be_bytes()[..], &before.concat(), &share::write(sharing)].concat();
+    let sealed = crypto::seal_salted(&th("allodial-suite/v0/keys-before", &[last]), &plain);
     [&NOTES[..], &th("allodial-suite/v0/key-in-use", &[last]), &sealed].concat()
 }
 
@@ -111,12 +115,14 @@ pub fn is_readable(note: &[u8]) -> bool {
     note.starts_with(NOTES)
 }
 
-/// All the keys that are needed with these notes, if the one in use is among those that somebody has.
-pub fn known_keys(have: &[Key], note: &[u8]) -> Option<Vec<Key>> {
+/// All the keys that are needed with these notes, if the one in use is among those that somebody has, and what there is for sharing.
+pub fn known_keys(have: &[Key], note: &[u8]) -> Option<(Vec<Key>, Option<Sharing>)> {
     let (name, sealed) = note.strip_prefix(NOTES)?.split_at_checked(32)?;
     let last = have.iter().find(|k| th("allodial-suite/v0/key-in-use", &[*k]) == *name)?;
-    let before = crypto::open_salted(&th("allodial-suite/v0/keys-before", &[last]), sealed)?;
-    Some([before.as_chunks::<32>().0, &[*last]].concat())
+    let plain = crypto::open_salted(&th("allodial-suite/v0/keys-before", &[last]), sealed)?;
+    let (count, rest) = plain.split_first_chunk()?;
+    let (before, sharing) = rest.split_at_checked((u32::from_be_bytes(*count) as usize).checked_mul(32)?)?;
+    Some(([before.as_chunks::<32>().0, &[*last]].concat(), share::read(sharing)?))
 }
 
 /// What the host at `at` knows a key by that has a place there. The id is its hash. Each host gets another one, so none of them can go to
@@ -314,7 +320,7 @@ impl Rows {
                     .into(),
             ));
         }
-        let roots = known_keys(have, &note).ok_or_else(other)?;
+        let roots = known_keys(have, &note).ok_or_else(other)?.0;
         let mut rows = Rows::blank(keep, roots, out);
         let mut key = None;
         let bytes = rows.keep.entries()?;
@@ -1895,7 +1901,7 @@ impl Rows {
     /// counts. Those that follow bring what they said themselves, and of the others only what counts.
     pub fn next_generation(&mut self, roots: &[Key]) -> Result<()> {
         let Some(at) = roots.iter().position(|r| r == self.root()) else {
-            return Err(Fail::Disk("these words aren't the ones this folder was set up with".into()));
+            return Err(Fail::Disk("this isn't the key that this folder was set up with".into()));
         };
         let later = &roots[at + 1..];
         let last = later.last().ok_or_else(|| Fail::Disk("there is no key after this one".into()))?;

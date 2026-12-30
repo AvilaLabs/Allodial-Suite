@@ -77,7 +77,8 @@ jobs:
         - group: core
           packages: -p suite-core
         - group: messages
-          packages: -p suite-messages -p suite-messages-run
+          # The skipped one counts connections against the clock, and runs with the long ones.
+          packages: -p suite-messages -p suite-messages-run -- --skip no_ring_is_missed_while_it_finds_out
         - group: calls-mail
           packages: -p suite-calls -p allodial-mail
         - group: rest
@@ -274,6 +275,8 @@ jobs:
       run: tar -xzf built.tar.gz web
     # The desktop app turns `inside` on when the whole workspace is tested, so it is on here too.
     - run: cargo test --no-fail-fast -p suite-host -p allodial-drive --features allodial-drive/inside
+    - run: cargo test -p suite-messages-run --test bell
+      if: always()
 
   desktop:
     name: long desktop ${{ matrix.inside }}

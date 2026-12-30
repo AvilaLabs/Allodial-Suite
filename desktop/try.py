@@ -35,7 +35,7 @@ WORDS = 'abandon ' * 11 + 'about'
 # From the first page to the Allodial Key app.
 FIRST = "(['I’ve used an Allodial app before','In the Allodial Key app'].forEach(t=>[...document.querySelectorAll('dialog button')].find(b=>b.textContent.startsWith(t)).click()),1)"
 BUTTON = "([...document.querySelectorAll('dialog button')].find(b=>b.textContent==='%s').click(),1)"
-ROOT_KEY = bytes.fromhex('10f3a266dbd13f5a965b05cd8695ea13294cf8b82a8364f9af2c0a97aba7344b')
+ROOT_KEY = bytes.fromhex('61ebb87a093ba7c67f395150adb0a4a13df08db761db8aa05ce09dad254c4a38')
 
 
 class App:

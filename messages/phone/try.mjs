@@ -243,6 +243,9 @@ all: try {
   await fingers(...'thwre', 'space');
   await sees('what fingers hit beside the keys comes out right', /^There ?$/);
   await fingers(...'how');
+  // A thumb in a hurry slips on the space bar. That used to take the word with it.
+  const bar = key('space'), mid = (bar.left + bar.right) >> 1, y = (bar.top + bar.low) >> 1;
+  sh(`input swipe ${mid} ${y} ${mid + 58} ${y + 2} 90`); await sleep(300);
   await glide('are'); await glide('things');
   await sees('gliding writes words and keeps the ones before', /^There how are things ?$/);
   await fingers('signs'); await holdKey('bitcoin sign'); await holdKey('bitcoin sign');

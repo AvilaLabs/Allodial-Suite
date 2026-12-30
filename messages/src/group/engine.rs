@@ -14,7 +14,7 @@ use super::row::{Boxes, Eid, Epoch, Row, AHEAD, BEHIND, ROOM};
 use crate::pool::{day_of, Place, DAY};
 use crate::ratchet::Tag;
 use crate::seal::{hash, open, seal, signed, Key, Pair, Point, Random};
-use crate::tree::replace_hash;
+use crate::tree::renews;
 use crate::what::Id;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use suite_core::wire::{Reader, Writer};
@@ -1374,8 +1374,7 @@ impl Group {
             Who::Back { by, generation, key, proof, .. } => {
                 // Nothing has to be known of what they know, only that it is them.
                 let (owner, context) = self.words.owner(by).filter(|_| *by != self.me)?;
-                let hash = replace_hash(&context, *generation, key);
-                let new = proof.is_some_and(|p| signed(&owner, &hash, &p));
+                let new = proof.is_some_and(|p| renews(&owner, &context, *generation, key, &p));
                 let Some(m) = self.state().member(by) else {
                     // They hear that they aren't in it any more and why, and nothing else.
                     let theirs = new || self.words.key_of(by, *generation) == Some(*key);

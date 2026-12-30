@@ -12,7 +12,7 @@ const at = (...path) => path.reduce((i, step) => {
 }, root);
 const context = th('authority/v0/context', 'program:allodial-suite'), everyday = (g) => at(75698983, 0, 1, g, ...[0, 4, 8, 12].map((n) => context.readUInt32BE(n)));
 /** What Drive encrypts with, by generation, and what that is made from. */
-const own = (g) => th('authority/v0/encryption-key', everyday(g).subarray(0, 32));
+const own = (g) => th('authority/v0/encryption-key-2', th('authority/v0/everyday-hash', everyday(g)));
 
 await live('later-keys', 7469, async (w) => {
   const { window, eyes, is, fill, press, own: typed, opened } = signing(w);

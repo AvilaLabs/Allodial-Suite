@@ -5,6 +5,7 @@ use super::*;
 use crate::away;
 use crate::device::SoftDevice;
 use crate::games::{Turn as Ply, FOUR};
+use crate::tree::watches;
 use crate::turn::{Change, Keep, Turn};
 use std::sync::{Arc, Mutex};
 use suite_core::host::{By, Host, MemoryHost};
@@ -47,13 +48,9 @@ fn dice(s: &mut u64) -> impl FnMut(&mut [u8]) + '_ {
 }
 
 fn given(d: &SoftDevice, generation: u32, seal_generation: u32) -> Given {
-    let mut a = Given::requests(generation, seal_generation).into_iter().map(|q| d.answer(&q, &mut |b| b.fill(1)));
-    let (Some(Ok(Answer::Watch(watch))), Some(Ok(Answer::Everyday(branch))), Some(Ok(Answer::Everyday(seal)))) =
-        (a.next(), a.next(), a.next())
-    else {
-        panic!()
-    };
-    Given { watch, branch, generation, old: None, seal: Given::seal(&seal), seal_generation }
+    let answer = |q: &Request| d.answer(q, &mut |b| b.fill(1)).unwrap();
+    let a: Vec<Answer> = Given::requests(generation, seal_generation).iter().map(answer).collect();
+    Given::from(&a, generation, seal_generation).unwrap()
 }
 
 impl One {
@@ -557,6 +554,7 @@ fn a_hostile_contact_breaks_nothing() {
     turns(&mut [&mut a, &mut b], 10);
     let empty = b.with(|p, _, _| p.contact(k).unwrap().entry(&game).unwrap().play.as_ref().unwrap().known_now());
     let sent = |number, bytes| Sent { number, seen: 0, known: empty, turn: Ply { bytes, mark: [0; 8] } };
+    let others = List::of(&watches(&[5; 64]), "chat/x").unwrap();
     let samples = [
         What::Text { text: "a\u{202e}b\0c".into(), reply: Some(good), effect: 255, gone: u32::MAX },
         What::React { to: good, mark: "\u{202e}\u{1f600}".into() },
@@ -570,7 +568,7 @@ fn a_hostile_contact_breaks_nothing() {
         What::Game(Start { kind: 99, version: 9, begins: Begins::Coin, dice: [1; 32] }),
         What::Game(Start { kind: 3, version: 1, begins: Begins::Coin, dice: [1; 32] }),
         What::Lanes { game, lanes: [vec![sent(0, vec![1]).turn], vec![]] },
-        What::Hi { name: "New".into(), context: "chat/x".into(), owner: [5; 32], number: None },
+        What::Hi { name: "New".into(), context: "chat/x".into(), keys: others.clone(), number: None },
         What::Got { no: 0 },
         What::Used,
         What::Unknown(200),
@@ -630,7 +628,7 @@ fn a_hostile_contact_breaks_nothing() {
         assert_ne!(c.entry(&ask).unwrap().proof, Proof::Proven);
         let play = c.entry(&game).unwrap().play.as_ref().unwrap();
         assert!(play.bad && play.lanes[0].is_empty(), "{play:?}");
-        assert!(c.owner != Some([5; 32]), "the device's key is taken once");
+        assert!(c.owner != Some(others.who().0) && c.list != others.bytes(), "the keys are taken once");
         assert!(c.clock < (h.now().unwrap() + 2 * DAY) << 10);
         for e in c.log.values() {
             if let Some(What::Text { text, .. }) = e.what() {

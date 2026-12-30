@@ -170,15 +170,7 @@ fn given(device: &SoftDevice, requests: &[Request], random: &mut dyn FnMut(&mut 
 }
 
 fn give(a: Vec<Answer>, generation: u32, seal_generation: u32) -> Given {
-    let [Answer::Watch(watch), Answer::Everyday(branch), Answer::Everyday(seal)] = &a[..] else { panic!() };
-    Given {
-        watch: watch.clone(),
-        branch: branch.clone(),
-        generation,
-        old: None,
-        seal: Given::seal(seal),
-        seal_generation,
-    }
+    Given::from(&a, generation, seal_generation).unwrap()
 }
 
 const PACE: u64 = 2;

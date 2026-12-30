@@ -109,6 +109,7 @@ else {
   check('a wrong call gives null', odd.every((a) => Scan.read(...a) === null));
   const straight = Scan.make('mirrored', { level: 'Q' }), turned = straight.map((_, y) => straight.map((row) => row[y])); check('a mirrored picture', text(Scan.read(film(turned, { w: 400, h: 300 }), 400, 300)) === 'mirrored');
   check('too much for one code', Scan.make(new Uint8Array(3000)) === null);
+  const long = [154, 192, 193].map((n) => Scan.make(new Uint8Array(n).fill(200), { level: 'L' }).length); check('the longest code of a device takes 49x49 cells', long[1] === 49 && long[0] <= 49 && long[2] === 53, long);
   let read = 0, theirs = 0, many = 0;
   out.push(`\n     ${'of ' + MANY + ' pictures each'.padEnd(38)} read${process.env.COMPARE ? '   OpenCV' : ''}`);
   for (const job of jobs.slice(5)) { const r = res.get(job), k = job[1], least = LEAST[k] ?? 90; read += r.read; many += MANY; theirs += r.other || 0; const ok = !r.wrong && r.read >= Math.floor((MANY * least) / 100); if (!ok) wrong++; out.push(`${ok ? '    ' : 'BAD '} ${k.padEnd(42)} ${String(r.read).padStart(4)}${r.other === null ? '' : String(r.other).padStart(9)}${r.wrong ? `   ${r.wrong} read as something else` : ''}${r.missed.length ? '   missed ' + r.missed.slice(0, 8).join(' ') : ''}`); }

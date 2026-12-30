@@ -9,6 +9,7 @@ import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -16,12 +17,16 @@ import java.util.Set;
  * that asks. So no certificate has to be written down, and test builds only know other test builds that have their key.
  */
 public final class Kin {
-    public static final String DRIVE = "org.avilalabs.allodialsuite", MESSAGES = "org.avilalabs.allodialmessages";
+    public static final String DRIVE = "org.avilalabs.allodialsuite", MESSAGES = "org.avilalabs.allodialmessages", PAY = "org.avilalabs.allodialpay";
+    static final List<String> ALL = List.of(DRIVE, MESSAGES, PAY);
 
     private Kin() { }
 
+    /** What people call it. */
+    public static String called(String name) { return name.equals(DRIVE) ? "Drive" : name.equals(PAY) ? "Pay" : "Messages"; }
+
     public static boolean is(Context c, String name) {
-        if (!DRIVE.equals(name) && !MESSAGES.equals(name) || name.equals(c.getPackageName())) return false;
+        if (name == null || !ALL.contains(name) || name.equals(c.getPackageName())) return false;
         Set<ByteBuffer> ours = signers(c, c.getPackageName());
         return !ours.isEmpty() && ours.equals(signers(c, name));
     }

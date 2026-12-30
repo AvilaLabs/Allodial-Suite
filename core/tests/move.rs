@@ -11,6 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::ops::AddAssign;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -18,7 +19,8 @@ use suite_core::crypto::{open_piece, piece_name, seal_piece, sha256, Proof, PIEC
 use suite_core::drive::{Drive, Outside};
 use suite_core::host::{Blocks, By, Have, Host, LaneIs, MemoryHost, Name, Put, Sheet};
 use suite_core::model::{file_key, Content, FileData, Id, State};
-use suite_core::rows::Keep;
+use suite_core::rows::{known_keys, note_keys, place_secret, Keep};
+use suite_core::share::{after, Offer, Sharing};
 use suite_core::web::{Change, New, Web};
 use suite_core::{Fail, Result};
 
@@ -851,4 +853,442 @@ fn the_old_one_is_gone() {
         }
         w.end();
     }
+}
+
+// ---- what is only in the notes ------------------------------------------------------------------------
+
+const WORDS: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+
+fn number(root: &[u8; 32]) -> u32 {
+    ROOTS.iter().position(|r| r == root).unwrap() as u32
+}
+
+/// The storage of a browser, with what Drive has for sharing. It does with that what the page does. It can stop before anything is written.
+#[derive(Clone, Default)]
+struct Page {
+    notes: Notes,
+    /// What somebody gave, until it was used.
+    offer: Arc<Mutex<Offer>>,
+    /// How often it still writes.
+    left: Arc<Mutex<Option<u32>>>,
+}
+
+impl Page {
+    fn point(&self) -> Result<()> {
+        match &mut *self.left.lock().unwrap() {
+            Some(0) => Err(Fail::Crash),
+            Some(n) => {
+                *n -= 1;
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// What the notes say to whoever has these keys.
+    fn know(&self, have: &[[u8; 32]]) -> Option<(Vec<[u8; 32]>, Option<Sharing>)> {
+        known_keys(have, &self.load("key").ok()?)
+    }
+}
+
+impl Keep for Page {
+    fn entries(&self) -> Result<Vec<u8>> {
+        self.notes.entries()
+    }
+    fn add(&mut self, b: &[u8]) -> Result<()> {
+        self.point()?;
+        self.notes.add(b)
+    }
+    fn cut(&mut self, len: u64) -> Result<()> {
+        self.point()?;
+        self.notes.cut(len)
+    }
+    fn save(&mut self, name: &str, b: &[u8]) -> Result<()> {
+        self.point()?;
+        self.notes.save(name, b)
+    }
+    fn load(&self, name: &str) -> Result<Vec<u8>> {
+        self.notes.load(name)
+    }
+    fn keys(&mut self, roots: &[[u8; 32]]) -> Result<()> {
+        let last = roots.last().unwrap();
+        let was = self.know(&ROOTS);
+        let moved = was.as_ref().is_some_and(|w| w.0.last() != Some(last));
+        let sharing = after(was.and_then(|w| w.1).as_ref(), &self.offer.lock().unwrap(), number(last), moved);
+        self.save("key", &note_keys(roots, sharing.as_ref()))
+    }
+}
+
+/// A server with a place for one key and those that come after it.
+struct Server {
+    line: Arc<Line>,
+    ids: Arc<Mutex<Ids>>,
+}
+
+#[derive(Default)]
+struct Ids {
+    now: Option<Name>,
+    next: Option<Name>,
+    old: Vec<Name>,
+}
+
+/// Somebody with a key there.
+struct Guest {
+    line: Arc<Line>,
+    ids: Arc<Mutex<Ids>>,
+    id: Name,
+}
+
+impl Guest {
+    fn reads(&self) -> Result<&Line> {
+        let ids = self.ids.lock().unwrap();
+        match ids.now == Some(self.id) || ids.next == Some(self.id) || ids.old.contains(&self.id) {
+            true => Ok(&self.line),
+            false => Err(Fail::Stranger("doesn't know this key".into())),
+        }
+    }
+
+    /// The next key is the one in use from the first time that it writes.
+    fn writes(&self) -> Result<&Line> {
+        let mut ids = self.ids.lock().unwrap();
+        if ids.next == Some(self.id) {
+            let was = ids.now.replace(self.id).unwrap();
+            ids.old.push(was);
+            ids.next = None;
+        }
+        if ids.old.contains(&self.id) {
+            return Err(Fail::Closed("has these files under a later key by now".into()));
+        }
+        drop(ids);
+        self.reads()
+    }
+}
+
+impl Host for Guest {
+    fn which(&self) -> Name {
+        self.line.which()
+    }
+    fn let_in(&self, _: &[u8; 16]) -> Result<suite_core::host::Room> {
+        self.ids.lock().unwrap().now.get_or_insert(self.id);
+        self.how()
+    }
+    fn next_key(&self, id: &Name) -> Result<()> {
+        let mut ids = self.ids.lock().unwrap();
+        match ids.now == Some(self.id) && ids.next.is_none_or(|n| n == *id) {
+            true => ids.next = Some(*id),
+            false => return Err(Fail::Closed("expects another key".into())),
+        }
+        Ok(())
+    }
+    fn now(&self) -> Result<u64> {
+        self.line.now()
+    }
+    fn put_block(&self, lane: Name, by: By, number: u32, block: &[u8]) -> Result<Put> {
+        let old = self.ids.lock().unwrap().old.contains(&self.id);
+        let line = if old { self.reads() } else { self.writes() };
+        line?.put_block(lane, by, number, block)
+    }
+    fn get_blocks(&self, lanes: &[(Name, u32)]) -> Result<Blocks> {
+        self.reads()?.get_blocks(lanes)
+    }
+    fn put_common(&self, _: Sheet, _: u32, _: &[u8]) -> Result<Put> {
+        unreachable!("Drive has no use for these")
+    }
+    fn get_common(&self, _: &[(Sheet, u32)]) -> Result<Blocks> {
+        unreachable!("Drive has no use for these")
+    }
+    fn put_piece(&self, name: Name, body: &[u8]) -> Result<Put> {
+        self.writes()?.put_piece(name, body)
+    }
+    fn get_piece(&self, name: Name) -> Result<Option<Vec<u8>>> {
+        self.reads()?.get_piece(name)
+    }
+    fn have(&self, names: &[Name]) -> Result<Vec<Have>> {
+        self.reads()?.have(names)
+    }
+    fn leave(&self, pieces: &[Proof], go: bool) -> Result<()> {
+        self.writes()?.leave(pieces, go)
+    }
+    fn leave_lanes(&self, lanes: &[(Name, [u8; 32])], go: bool) -> Result<Vec<bool>> {
+        self.writes()?.leave_lanes(lanes, go)
+    }
+    fn how_lanes(&self, names: &[Name]) -> Result<Vec<LaneIs>> {
+        self.reads()?.how_lanes(names)
+    }
+}
+
+/// A computer that begins with a host of its own, and can go to the server.
+#[derive(Clone)]
+struct Way {
+    away: Arc<Mutex<bool>>,
+    own: Arc<Line>,
+    server: Arc<Server>,
+}
+
+impl Host for Way {
+    fn which(&self) -> Name {
+        if *self.away.lock().unwrap() { &self.server.line } else { &self.own }.which()
+    }
+    fn place(&self, at: &Name, secret: &[u8; 32]) -> Result<Option<Arc<dyn Host>>> {
+        if *at == self.own.which() {
+            return Ok(Some(self.own.clone()));
+        }
+        assert_eq!(*at, self.server.line.which());
+        let Server { line, ids } = &*self.server;
+        Ok(Some(Arc::new(Guest { line: line.clone(), ids: ids.clone(), id: sha256(secret) })))
+    }
+    passed_on!(self, |_: &dyn Fn(&dyn Host) -> _| panic!("this doesn't say for which key"));
+}
+
+/// A browser with its own way to the hosts.
+struct Browser {
+    page: Page,
+    way: Way,
+    web: Option<Web>,
+    seed: u64,
+}
+
+impl Browser {
+    /// `own` is the byte of the host that it begins with. It has the words, and opens with the first `keys` keys of them.
+    fn new(own: u8, server: &Arc<Server>, keys: usize) -> Browser {
+        let way = Way { away: Default::default(), own: Line::new(own, 4096), server: server.clone() };
+        let mut b = Browser { page: Page::default(), way, web: None, seed: u64::from(own) << 32 };
+        b.offer(true);
+        b.open(&ROOTS[..keys]).unwrap();
+        b.offer(false);
+        b
+    }
+
+    fn open(&mut self, roots: &[[u8; 32]]) -> Result<()> {
+        self.seed += 1;
+        let out = outside(Arc::new(self.way.clone()), self.way.server.line.clone(), self.seed);
+        let first = roots.len() as u32 - 1;
+        self.web = Some(Web::open(Box::new(self.page.clone()), roots.to_vec(), first, out, "Browser")?);
+        Ok(())
+    }
+
+    /// The words are there, or whatever could lead to a later key is gone again.
+    fn offer(&self, there: bool) {
+        *self.page.offer.lock().unwrap() = if there { Offer::from_words(WORDS, 2).unwrap() } else { Offer::default() };
+    }
+
+    fn web(&mut self) -> &mut Web {
+        self.web.as_mut().unwrap()
+    }
+
+    /// Goes on from the notes, with nothing but the key that it had last.
+    fn again(&mut self) {
+        self.web = None;
+        let last = *self.page.know(&ROOTS).unwrap().0.last().unwrap();
+        self.open(&[last]).unwrap();
+    }
+
+    fn rounds(&mut self) {
+        for _ in 0..3 {
+            self.way.server.line.host.time.lock().unwrap().add_assign(5);
+            self.way.own.host.time.lock().unwrap().add_assign(5);
+            self.web().round().unwrap();
+            self.web().beat().unwrap();
+        }
+    }
+
+    fn write(&mut self, name: &str) {
+        let at = self.web().at();
+        let root = *self.web().roots().last().unwrap();
+        let host = self.way.place(&at, &place_secret(&root, &at)).unwrap().unwrap();
+        let (body, (sealed, key)) = (content(name), self.web().new_seal());
+        let p = seal_piece(&key, &body);
+        host.put_piece(p.name, &p.body).unwrap();
+        let hash = sha256(&body);
+        let f =
+            FileData { size: body.len() as u64, hash, executable: false, modified: (0, 0), sealed, parts: vec![hash] };
+        self.seed += 1;
+        let file = sha256(&self.seed.to_be_bytes())[..16].try_into().unwrap();
+        let (place, content) = (Some((None, name.as_bytes().to_vec())), Some(New::File(f)));
+        self.web().change(&[Change { file, place, content, base: None, with: None, goes_on: false }]).unwrap();
+    }
+
+    /// Every file, read from the host that the notes belong to.
+    fn reads(&mut self) -> Vec<String> {
+        let w = self.web();
+        let host = w.host_at(&w.at()).unwrap();
+        let mut all = vec![];
+        for (_, e) in w.state().layout() {
+            let Content::File(f) = &e.content else { continue };
+            let key = file_key(w.roots(), f.sealed).expect("one of the keys from before is missing");
+            let body = host.get_piece(piece_name(&key, &f.parts[0])).unwrap().expect("a piece is missing");
+            all.push(label(&open_piece(&key, &f.parts[0], &body).unwrap()));
+        }
+        all.sort();
+        all
+    }
+
+    /// The notes have these keys, and the branch of the last one. Whoever only has an earlier key gets nothing out of them.
+    fn knows(&self, keys: usize) {
+        let last = keys - 1;
+        let (roots, sharing) = self.page.know(&ROOTS[last..=last]).expect("the notes are under another key");
+        assert_eq!(roots, ROOTS[..keys]);
+        assert_eq!(sharing, after(None, &Offer::from_words(WORDS, 2).unwrap(), last as u32, false));
+        assert!(sharing.unwrap().done);
+        assert_eq!(self.page.know(&ROOTS[..last]), None);
+    }
+
+    fn stop_after(&self, n: Option<u32>) {
+        *self.page.left.lock().unwrap() = n;
+    }
+
+    /// What Drive does when somebody replaces the key and types the words.
+    fn next_key(&mut self, to: usize) -> Result<()> {
+        let from = self.web().roots().len() - 1;
+        self.offer(true);
+        let r = self.web().next_key(&ROOTS[from..to]);
+        self.offer(false);
+        r
+    }
+}
+
+fn server() -> Arc<Server> {
+    Arc::new(Server { line: Line::new(9, 4096), ids: Default::default() })
+}
+
+fn let_in(b: &Browser, root: &[u8; 32]) {
+    let at = b.way.server.line.which();
+    b.way.place(&at, &place_secret(root, &at)).unwrap().unwrap().let_in(&[0; 16]).unwrap();
+}
+
+/// The keys from before and what there is for sharing are only in the notes of a page. They are the same after it went to a server, wherever it
+/// was stopped on the way.
+#[test]
+fn keys_and_sharing_go_along() {
+    let mut stops = 0;
+    for stop in 0.. {
+        let server = server();
+        let mut a = Browser::new(7, &server, 1);
+        a.write("content0 900");
+        a.rounds();
+        a.next_key(2).unwrap();
+        a.write("content1 900");
+        a.rounds();
+        a.knows(2);
+        let who = a.web().who();
+        // Somebody with the same words has begun at the server.
+        let mut b = Browser::new(8, &server, 2);
+        let_in(&b, &ROOTS[1]);
+        *b.way.away.lock().unwrap() = true;
+        b.web().go_to(false).unwrap();
+        b.write("content2 900");
+        b.rounds();
+
+        a.again();
+        *a.way.away.lock().unwrap() = true;
+        a.stop_after(Some(stop));
+        let r = a.web().go_to(false);
+        a.stop_after(None);
+        a.knows(2);
+        let done = r.is_ok();
+        if !done {
+            assert_eq!(r, Err(Fail::Crash));
+            stops += 1;
+            a.again();
+        }
+        a.rounds();
+        a.again();
+        a.rounds();
+        b.rounds();
+        assert_eq!(a.web().at(), server.line.which());
+        for one in [&mut a, &mut b] {
+            one.knows(2);
+            assert_eq!(one.reads(), ["content0 900", "content1 900", "content2 900"]);
+            assert_eq!(one.web().who(), who);
+        }
+        // Nothing of it is needed from the first host any more, and the newest key alone brings all of it.
+        a.way.own.fail.store(1000, Ordering::Relaxed);
+        let mut c = Browser::new(6, &server, 2);
+        c.page = Page::default();
+        *c.way.away.lock().unwrap() = true;
+        c.open(&ROOTS[1..2]).unwrap();
+        assert_eq!(c.reads().len(), 3);
+        if done {
+            break;
+        }
+    }
+    assert!(stops > 1, "it was never stopped in the middle");
+}
+
+/// The key is replaced while the files are at a server, which has a place for one key and lets the next one take it. One computer is there
+/// too, and another one still has its files at home.
+#[test]
+fn a_replaced_key_with_a_server() {
+    let mut stops = 0;
+    for stop in 0.. {
+        let server = server();
+        let mut all: Vec<Browser> = [7, 8, 6].map(|own| Browser::new(own, &server, 1)).into();
+        let_in(&all[0], &ROOTS[0]);
+        for (i, one) in all.iter_mut().enumerate() {
+            one.write(&format!("content{i} 900"));
+            one.rounds();
+        }
+        for one in &mut all[..2] {
+            *one.way.away.lock().unwrap() = true;
+            one.web().go_to(false).unwrap();
+            one.rounds();
+        }
+        let [a, b, c] = &mut all[..] else { unreachable!() };
+        a.rounds();
+
+        a.stop_after(Some(stop));
+        let r = a.next_key(2);
+        a.stop_after(None);
+        let done = r.is_ok();
+        if !done {
+            assert_eq!(r, Err(Fail::Crash));
+            stops += 1;
+            // The key in the notes and the branch beside it are always from the same time.
+            let keys = a.page.know(&ROOTS).unwrap().0.len();
+            a.knows(keys);
+            a.again();
+            if a.web().roots().len() == 1 {
+                a.next_key(2).unwrap();
+            }
+        }
+        a.write("content3 900");
+        a.rounds();
+        a.again();
+        a.knows(2);
+        assert_eq!(a.web().at(), server.line.which());
+
+        // Whoever has the stolen key can't store anything there.
+        let at = server.line.which();
+        let thief = a.way.place(&at, &place_secret(&ROOTS[0], &at)).unwrap().unwrap();
+        assert!(matches!(thief.put_piece([1; 32], &[1; 100]), Err(Fail::Closed(_))));
+
+        // The other computer hears of it, and goes on when somebody gives it the key.
+        b.rounds();
+        assert!(b.web().state().over);
+        b.knows(1);
+        b.next_key(2).unwrap();
+        b.rounds();
+
+        // The one at home can't bring its files under the old key. It changes the key there first, and then it can.
+        *c.way.away.lock().unwrap() = true;
+        let r = c.web().go_to(false);
+        assert!(matches!(r, Err(Fail::Host(_) | Fail::Closed(_))), "{r:?}");
+        c.knows(1);
+        c.next_key(2).unwrap();
+        c.knows(2);
+        assert_eq!(c.web().at(), [6; 32]);
+        c.web().go_to(false).unwrap();
+        c.rounds();
+        for one in &mut all {
+            one.rounds();
+            one.again();
+            one.rounds();
+            one.knows(2);
+            assert_eq!(one.reads(), ["content0 900", "content1 900", "content2 900", "content3 900"]);
+        }
+        if done {
+            break;
+        }
+    }
+    assert!(stops > 1, "it was never stopped in the middle");
 }

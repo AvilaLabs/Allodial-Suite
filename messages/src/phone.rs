@@ -8,19 +8,20 @@ use crate::device::{Answer, Request};
 use crate::games::{self, Begins, Play, Sent, Start, Taken};
 use crate::group::list::may;
 use crate::hello::{self, hear, say, To};
-use crate::invite::{self, commit, Invitation, Mine};
+use crate::invite::{self, commit, Invitation, Mine, Server};
+use crate::kin::List;
 use crate::knock::{self, Knocks};
 use crate::pool::{day_of, Place, Pool, BACK, DAY};
 use crate::prove;
 use crate::ratchet::Tag;
-use crate::seal::signed;
 use crate::seal::{hash, open, pad, seal, unpad, Key, Pair, Point, Random};
 use crate::talk::{Session, Waiting};
-use crate::tree::{replace_hash, Branch, Watch, CHAT, SEAL};
+use crate::tree::{renews, Branch, Renewal, Watch, CHAT, SEAL};
 use crate::what::{clean, File, Id, Record, What, NAME_MOST, PARTS_MOST, RECORD_MOST, TEXT_MOST};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use suite_core::crypto::{open_piece, piece_name, seal_piece, BLOCK, PIECE_LARGE, PIECE_ROOM, PIECE_SMALL};
 use suite_core::host::{Blocks, Name, Put, Sheet};
+use suite_core::keys::WALLETS;
 use suite_core::wire::{Reader, Writer};
 
 const INVITATION_DAYS: u64 = 14;
@@ -48,8 +49,8 @@ pub type Sealed = Vec<(Name, Vec<u8>)>;
 pub const HIDDEN: u8 = 4;
 /// So many files can be put to one message.
 pub const TRAY_MOST: usize = 20;
-/// All of them have to fit into one book.
-pub(crate) const CONTACTS_MOST: usize = 140;
+/// All of them have to fit into one book, as if each had replaced their key.
+pub(crate) const CONTACTS_MOST: usize = 128;
 /// The number of the notes to oneself. The others count up from 1 and never get there, and a contact keeps its number, so this alone
 /// says which kind it is. It fits into 31 bits, for the app.
 pub const SELF: u32 = 0x7fff_ffff;
@@ -61,7 +62,8 @@ const CLOCK_JUMP: u64 = 900 << CLOCK_SECOND;
 #[derive(Clone)]
 pub(crate) struct Me {
     pub name: String,
-    pub watch: Watch,
+    /// The owner keys for each app, Messages first.
+    pub watches: [Watch; 3],
     pub branch: Branch,
     pub generation: u32,
     /// The generation before, on a phone that replaced another. Only somebody else's new phone may still use it.
@@ -193,9 +195,20 @@ pub struct Contact {
     pub(crate) theirs: Option<Point>,
     pub(crate) their_generation: u32,
     pub(crate) their_context: String,
+    /// Their owner key in Messages, or a hash of all of them if they have `many` seeds. This version can't check those.
     pub(crate) owner: Option<Point>,
+    pub many: bool,
+    /// A number of our own for this person, by which our other apps know them.
+    pub person: [u8; 16],
+    /// The mark of their owner keys, from the first day. The keys themselves are missing on a new phone until they come again.
+    pub(crate) mark: Key,
+    pub(crate) list: Vec<u8>,
+    /// What came again was something else.
+    pub strange: bool,
+    /// A new phone of theirs says hello in a way that only a later version knows.
+    pub newer: bool,
     /// The signature for their present key, if it isn't the first one.
-    pub(crate) replaced: Option<[u8; 64]>,
+    pub(crate) replaced: Option<Renewal>,
     pub(crate) pair: Key,
     /// The invitation we answer, until they reply.
     answering: Option<Invitation>,
@@ -221,7 +234,7 @@ pub struct Contact {
     hello: Option<(u64, u64)>,
     /// Our device's signature for our present key, if this phone replaced another. Every hello has it, since
     /// somebody whose notes were set back doesn't know the key any more.
-    moved: Option<[u8; 64]>,
+    moved: Option<Renewal>,
     pub(crate) needs_device: bool,
     hellos: Vec<Tag>,
     pub(crate) session: Option<Session>,
@@ -269,6 +282,8 @@ struct Pending {
 
 pub struct Phone {
     pub(crate) me: Me,
+    /// What an invitation says about our server. It isn't written down, since the program sets it at each start.
+    pub server: Server,
     pub(crate) pool: Pool,
     pub contacts: Vec<Contact>,
     pending: Option<Pending>,
@@ -550,6 +565,12 @@ impl Contact {
             their_generation: 0,
             their_context: String::new(),
             owner: None,
+            many: false,
+            person: [0; 16],
+            mark: [0; 32],
+            list: vec![],
+            strange: false,
+            newer: false,
             replaced: None,
             pair: [0; 32],
             answering: None,
@@ -731,7 +752,11 @@ impl Contact {
             self.words.is_some(),
         ];
         w.byte(flags.iter().enumerate().map(|(i, f)| u8::from(*f) << i).sum());
-        let mine = self.mine.as_ref().map(|m| [&m.secret[..], &m.once.secret(), &m.number].concat());
+        w.byte(u8::from(self.many) | u8::from(self.strange) << 1 | u8::from(self.newer) << 2);
+        w.raw(&self.person);
+        w.raw(&self.mark);
+        w.bytes(&self.list);
+        let mine = self.mine.as_ref().map(|m| [&m.server[..], &m.secret, &m.once.secret(), &m.number].concat());
         w.bytes(&mine.unwrap_or_default());
         w.bytes(self.theirs.as_ref().map_or(&[], |p| &p[..]));
         w.bytes(self.owner.as_ref().map_or(&[], |p| &p[..]));
@@ -791,18 +816,25 @@ impl Contact {
         (c.name, c.their_name, c.their_context) = (name, their_name, their_context);
         (c.met, c.compared, c.second, c.used, c.copied, c.needs_device) =
             (flag(1), flag(2), flag(3), flag(4), flag(5), flag(6));
+        let more = r.byte()?;
+        (c.many, c.strange, c.newer) = (more & 1 != 0, more & 2 != 0, more & 4 != 0);
+        (c.person, c.mark, c.list) = (r.array()?, r.array()?, r.bytes()?.to_vec());
         let mut m = Reader(r.bytes()?);
         if !m.is_empty() {
-            c.mine = Some(Mine { secret: m.array()?, once: Pair::from(&m.array()?)?, number: m.array()? });
+            c.mine = Some(Mine {
+                server: m.array()?,
+                secret: m.array()?,
+                once: Pair::from(&m.array()?)?,
+                number: m.array()?,
+            });
         }
         c.theirs = r.bytes()?.try_into().ok();
         c.owner = r.bytes()?.try_into().ok();
         c.replaced = r.bytes()?.try_into().ok();
         c.pair = r.array()?;
-        let mut i = Reader(r.bytes()?);
-        if i.byte().is_some() {
-            c.answering =
-                Some(Invitation { secret: i.array()?, once: i.array()?, known: i.array()?, commit: i.array()? });
+        let i = r.bytes()?;
+        if !i.is_empty() {
+            c.answering = Some(Invitation::kept(i)?);
         }
         (c.committed, c.number, c.second_code) = (r.array()?, r.array()?, r.array()?);
         c.scanned = r.bytes()?.try_into().ok();
@@ -839,8 +871,12 @@ impl Me {
     fn write(&self) -> Vec<u8> {
         let mut w = Writer::default();
         w.bytes(self.name.as_bytes());
-        w.raw(&self.watch.key);
-        w.raw(&self.watch.chain);
+        for watch in &self.watches {
+            w.raw(&watch.wallet.to_be_bytes());
+            w.raw(&watch.key);
+            w.raw(&watch.chain);
+            w.raw(&watch.hash_owner);
+        }
         w.raw(&self.branch.key);
         w.raw(&self.branch.chain);
         w.num(self.generation.into());
@@ -858,13 +894,17 @@ impl Me {
 
     fn read(r: &mut Reader) -> Option<Me> {
         let name = String::from_utf8(r.bytes()?.to_vec()).ok()?;
-        let watch = Watch { key: r.array()?, chain: r.array()? };
+        let mut watch = || {
+            let wallet = u32::from_be_bytes(r.array()?);
+            Some(Watch { wallet, key: r.array()?, chain: r.array()?, hash_owner: r.array()? })
+        };
+        let watches = [watch()?, watch()?, watch()?];
         let branch = Branch { key: r.array()?, chain: r.array()? };
         let generation = r.num()?.try_into().ok()?;
         let old = if r.byte()? == 1 { Some(Branch { key: r.array()?, chain: r.array()? }) } else { None };
         Some(Me {
             name,
-            watch,
+            watches,
             branch,
             generation,
             old,
@@ -879,7 +919,8 @@ impl Me {
 
 /// What the device gave when the phone was set up.
 pub struct Given {
-    pub watch: Watch,
+    /// The owner keys for each app, Messages first.
+    pub watches: [Watch; 3],
     pub branch: Branch,
     pub generation: u32,
     pub old: Option<Branch>,
@@ -896,11 +937,28 @@ impl Given {
 
     /// The requests for a first phone. The next ones are for a phone that replaces another.
     pub fn requests(generation: u32, seal_generation: u32) -> Vec<Request> {
-        vec![
-            Request::Watch,
-            Request::Everyday { wallet: CHAT, generation },
-            Request::Everyday { wallet: SEAL, generation: seal_generation },
-        ]
+        let everyday = [(CHAT, generation), (SEAL, seal_generation)];
+        let watches = WALLETS.map(|wallet| Request::Watch { wallet });
+        watches
+            .into_iter()
+            .chain(everyday.map(|(wallet, generation)| Request::Everyday { wallet, generation }))
+            .collect()
+    }
+
+    /// From the answers to those requests.
+    pub fn from(a: &[Answer], generation: u32, seal_generation: u32) -> Option<Given> {
+        use Answer::{Everyday, Watch};
+        let [Watch(chat), Watch(pay), Watch(file), Everyday(branch), Everyday(seal)] = a else { return None };
+        let watches = [chat.clone(), pay.clone(), file.clone()];
+        let seal = Given::seal(seal);
+        (watches.each_ref().map(|w| w.wallet) == WALLETS).then(|| Given {
+            watches,
+            branch: branch.clone(),
+            generation,
+            old: None,
+            seal,
+            seal_generation,
+        })
     }
 }
 
@@ -911,7 +969,7 @@ impl Phone {
         let name: String = clean(name, false).chars().take(NAME_MOST / 4).collect();
         let me = Me {
             name,
-            watch: given.watch,
+            watches: given.watches,
             branch: given.branch,
             generation: given.generation,
             old: given.old,
@@ -929,6 +987,7 @@ impl Phone {
     fn with(me: Me, pool: Pool) -> Phone {
         Phone {
             me,
+            server: [0; 8],
             pool_kept: pool.read_to(),
             pool,
             contacts: vec![],
@@ -1178,12 +1237,14 @@ impl Phone {
 
     fn add(&mut self, name: &str, first: bool, now: u64, random: Random) -> Result<usize, Problem> {
         if self.contacts.iter().filter(|c| !c.is_alone() && c.crowd.is_none()).count() >= CONTACTS_MOST {
-            return Err("There is room for 140 contacts in this version.");
+            return Err("You have 128 people here, which is the most this version can keep. Delete somebody first.");
         }
         let n = self.me.next_contact;
         self.me.next_contact += 1;
         self.me_dirty = true;
-        self.contacts.push(Contact::new(n, name, context_for(name, random), first, now));
+        let mut c = Contact::new(n, name, context_for(name, random), first, now);
+        random(&mut c.person);
+        self.contacts.push(c);
         self.tags_for = None;
         let i = self.contacts.len() - 1;
         self.touch(i);
@@ -1202,7 +1263,7 @@ impl Phone {
 
     pub fn invite(&mut self, name: &str, now: u64, random: Random) -> Result<u32, Problem> {
         let i = self.add(name, true, now, random)?;
-        self.contacts[i].mine = Some(Mine::new(random));
+        self.contacts[i].mine = Some(Mine::new(self.server, random));
         self.say_hi(i, now, random);
         Ok(self.contacts[i].n)
     }
@@ -1214,8 +1275,10 @@ impl Phone {
     }
 
     pub fn accept(&mut self, letters: &str, name: &str, now: u64, random: Random) -> Result<u32, Problem> {
-        let inv =
-            Invitation::read(letters).ok_or("This isn't a whole invitation. A letter may be wrong or missing.")?;
+        let inv = Invitation::read(letters)?;
+        if inv.server != self.server {
+            return Err("This invitation is for another server than yours, and both of you have to use the same one.");
+        }
         let own = |c: &Contact| c.mine.as_ref().is_some_and(|m| m.secret == inv.secret);
         if self.contacts.iter().any(own) {
             return Err("This is your own invitation. The other person has to open it.");
@@ -1330,7 +1393,7 @@ impl Phone {
         let what = What::Hi {
             name: self.me.name.clone(),
             context: c.context.clone(),
-            owner: self.me.watch.owner(&c.context).unwrap_or_default(),
+            keys: List::of(&self.me.watches, &c.context).expect("our own names and keys"),
             number,
         };
         self.push(i, what, now, random);
@@ -1641,7 +1704,7 @@ impl Phone {
         let q = self.proof_request(n, id).ok_or("There is no open question.")?;
         let signature = match answer {
             None => None,
-            Some(a) if !q.fits(a, Some(&self.me.watch)) => return Err("This isn't your device's answer to it."),
+            Some(a) if !q.fits(a, Some(&self.me.watches[0])) => return Err("This isn't your device's answer to it."),
             Some(Answer::Signature(s)) => Some(*s),
             Some(_) => return Err("This isn't an answer to it."),
         };
@@ -2283,11 +2346,18 @@ impl Phone {
             return;
         }
         match &r.what {
-            What::Hi { name, context, owner, number } => {
+            What::Hi { name, context, keys, number } => {
                 c.their_name = name.clone();
                 if c.owner.is_none() {
-                    // The device's key is taken once. A later one would be the phone's word only.
-                    (c.owner, c.their_context, c.added) = (Some(*owner), context.clone(), now);
+                    // The owner keys are taken once. Later ones would be the phone's word only.
+                    let (owner, many) = keys.who();
+                    (c.owner, c.many, c.their_context, c.added) = (Some(owner), many, context.clone(), now);
+                    (c.mark, c.list) = (keys.mark(), keys.bytes().to_vec());
+                } else if c.list.is_empty() {
+                    c.strange = keys.mark() != c.mark;
+                    if !c.strange {
+                        c.list = keys.bytes().to_vec();
+                    }
                 }
                 if let (false, None, Some(n)) = (c.first, c.words, number) {
                     c.words = (commit(n) == c.committed).then(|| invite::words(&c.words_key, n));
@@ -2301,7 +2371,7 @@ impl Phone {
                 }
             }
             What::Proof { ask, signature } => {
-                let (ask, owner, context) = (*ask, c.owner, c.their_context.clone());
+                let (ask, owner, context) = (*ask, c.owner.filter(|_| !c.many), c.their_context.clone());
                 let Some(e) = c.entry_mut(&ask).filter(|e| e.mine && e.proof != Proof::Proven) else { return };
                 let Some(q @ What::Ask { .. }) = e.what() else { return };
                 let good = |s| owner.is_some_and(|o| prove::holds(q, &context, &o, s));
@@ -2386,7 +2456,8 @@ impl Phone {
         let mine = c.mine.as_ref()?;
         let me = self.me.branch.at(&c.context);
         let secret = invite::secret(&mine.secret);
-        let h = hear(block, &secret, &[&me.point], &me, Some(&mine.once), random)?;
+        let whole = mine.invitation(me.point).whole();
+        let h = hear(block, &secret, &[&me.point, &whole], &me, Some(&mine.once), random)?;
         let mut r = Reader(&h.more);
         let (counter, number) = (r.num()?, r.array::<16>()?);
         let code = invite::second(&number, &mine.invitation(me.point), &h.from);
@@ -2445,18 +2516,26 @@ impl Phone {
             return None;
         }
         if new_phone {
-            let signature = r.array::<64>()?;
-            let hash = replace_hash(&c.their_context, generation, &h.from);
-            if generation <= c.their_generation || !signed(&c.owner?, &hash, &signature) {
+            let kind = r.byte()?;
+            if kind != 1 {
+                self.contacts[i].newer = true;
+                self.touch(i);
+                return None;
+            }
+            let renewal: Renewal = r.array()?;
+            let good = |o| !c.many && renews(&o, &c.their_context, generation, &h.from, &renewal);
+            if generation <= c.their_generation || !c.owner.is_some_and(good) {
                 return None;
             }
             let c = &mut self.contacts[i];
-            (c.theirs, c.their_generation, c.replaced) = (Some(h.from), generation, Some(signature));
+            (c.theirs, c.their_generation, c.replaced) = (Some(h.from), generation, Some(renewal));
             // It numbers its records by its own clock, and the old one's may have been ahead.
-            c.got_no = 0;
+            (c.got_no, c.newer) = (0, false);
             let n = c.n;
             self.forget_wishes(n);
             self.note(i, Note::NewPhone, now, random);
+            // It has only the mark of our owner keys.
+            self.hi(i, None, now, random);
         }
         let again = Some((now, self.me.pace * 30));
         let c = &mut self.contacts[i];
@@ -2506,12 +2585,15 @@ impl Phone {
             w.raw(&c.number);
             let (secret, to) = (invite::secret(&a.secret), To { once: Some(a.once), known });
             let tag = word_tag(&secret, false, day, slot);
-            let (b, a, r) = say(tag, &secret, &[&known], &me, &to, &w.0, random)?;
+            let (b, a, r) = say(tag, &secret, &[&known, &a.whole()], &me, &to, &w.0, random)?;
             (tag, b, a, r)
         } else {
             w.num(c.got_no);
             w.num(self.me.generation.into());
-            w.raw(c.moved.as_ref().map_or(&[], |s| &s[..]));
+            if let Some(renewal) = &c.moved {
+                w.byte(1);
+                w.raw(renewal);
+            }
             let tag = word_tag(&c.pair, c.first, day, slot);
             let (b, a, r) = say(tag, &c.pair, &[&known], &me, &To { once: None, known }, &w.0, random)?;
             (tag, b, a, r)
@@ -2695,22 +2777,23 @@ impl Phone {
 
     /// Whether this is the watch-only key that this phone was set up with.
     pub fn is_owner(&self, watch: &crate::tree::Watch) -> bool {
-        self.me.watch == *watch
+        self.me.watches[0] == *watch
     }
 
     pub fn moved(&mut self, n: u32, a: &Answer) -> Result<(), Problem> {
         let i = self.here(n)?;
         let c = &mut self.contacts[i];
         let q = Request::Replace { context: c.context.clone(), generation: self.me.generation };
-        let Answer::Replaced { key, signature } = a else { return Err("This isn't an answer to it.") };
-        if !q.fits(a, Some(&self.me.watch)) || *key != self.me.branch.at(&c.context).point {
+        let Answer::Replaced { key, renewal } = a else { return Err("This isn't an answer to it.") };
+        let (own, half) = (self.me.branch.at(&c.context).point, self.me.branch.half(&c.context));
+        if !q.fits(a, Some(&self.me.watches[0])) || *key != own || renewal[..32] != half {
             return Err("This isn't your device's answer to it.");
         }
         if c.crowd.is_some() {
-            self.crowd_moved(i, *signature);
+            self.crowd_moved(i, *renewal);
             return Ok(());
         }
-        (c.moved, c.needs_device) = (Some(*signature), false);
+        (c.moved, c.needs_device) = (Some(*renewal), false);
         c.hello = Some((0, self.me.pace * 30));
         self.touch(i);
         Ok(())
@@ -2731,6 +2814,7 @@ impl Phone {
         // The books of this key begin now, so the next new phone looks for the first one from here on.
         (c.pair, c.got_no, c.added) = (k.pair, k.got_no.min(now << 12), now);
         (c.met, c.compared, c.needs_device) = (k.met, k.compared, true);
+        (c.many, c.person, c.mark) = (k.many, k.person, k.mark);
         self.contacts.push(c);
         self.note(self.contacts.len() - 1, Note::Restored, now, random);
     }
@@ -2752,6 +2836,9 @@ impl Phone {
                 added: c.added,
                 met: c.met,
                 compared: c.compared,
+                many: c.many,
+                person: c.person,
+                mark: c.mark,
             })
         };
         self.contacts.iter().filter_map(of).collect()
@@ -2769,12 +2856,15 @@ pub(crate) struct Known {
     pub owner: Point,
     pub theirs: Point,
     pub their_generation: u32,
-    pub replaced: Option<[u8; 64]>,
+    pub replaced: Option<Renewal>,
     pub pair: Key,
     pub got_no: u64,
     pub added: u64,
     pub met: bool,
     pub compared: bool,
+    pub many: bool,
+    pub person: [u8; 16],
+    pub mark: Key,
 }
 
 #[cfg(test)]

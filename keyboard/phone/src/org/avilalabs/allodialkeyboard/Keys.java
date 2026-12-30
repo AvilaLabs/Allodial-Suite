@@ -58,7 +58,8 @@ final class Keys extends View {
         Plan.Key key;
         float x, y, downX, downY, letX;
         long at;
-        boolean moved;
+        /** `went`: the cursor has moved with it. */
+        boolean moved, went;
     }
 
     final Typist typist;
@@ -316,7 +317,7 @@ final class Keys extends View {
         // The next finger settles what the ones before it have begun.
         for (Finger f : fingers) {
             if (f.id < 0) continue;
-            if (f.is == WAIT || f.is == SPACE || f.is == HOLD || f.is == GLIDE) up(f, e.getEventTime());
+            if (f.is == WAIT || f.is == SPACE || f.is == CURSOR || f.is == HOLD || f.is == GLIDE) up(f, e.getEventTime());
             if (f.is == LETTER || f.is == DELETE) skin.up(f.key);
             if (f.is == LETTER) f.is = DONE;
             if (f.is == DELETE) f.is = DONE;
@@ -329,7 +330,7 @@ final class Keys extends View {
         f.x = f.downX = f.letX = e.getX(i);
         f.y = f.downY = e.getY(i);
         f.at = e.getEventTime();
-        f.moved = false;
+        f.moved = f.went = false;
         touched = Latency.on ? Latency.time(e) : 0;
         // A thumb that is a little too high while somebody types means the letter below, and not a word up there.
         float reach = f.at - lettered < 350 ? .34f : .16f;
@@ -530,7 +531,8 @@ final class Keys extends View {
                 pick(f);
             }
             case SPACE -> {
-                if (Math.abs(dx) > 14 * dp) {
+                // A thumb in a hurry slips on it, and still means a space.
+                if (Math.abs(dx) > 14 * dp && t - f.at > 120) {
                     f.is = CURSOR;
                     f.moved = true;
                     f.letX = x;
@@ -543,6 +545,7 @@ final class Keys extends View {
                 int n = (int) ((x - f.letX) / step);
                 if (n != 0) {
                     f.letX += n * step;
+                    f.went = true;
                     typist.go(n);
                     tick();
                 }
@@ -578,7 +581,7 @@ final class Keys extends View {
         Plan.Key k = f.key;
         skin.up(k);
         // On a busy phone, the wait for a long press can end before a finger that left in time is heard of.
-        if (t - f.at < Set.hold(getContext()) && !f.moved && (f.is == HOLD || f.is == CURSOR)) {
+        if (t - f.at < Set.hold(getContext()) && (f.is == HOLD && !f.moved || f.is == CURSOR && !f.went)) {
             f.is = f.is == CURSOR ? SPACE : held.letter() ? LETTER : WAIT;
             held = null;
             back0 = typist.page;

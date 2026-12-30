@@ -26,7 +26,6 @@ import java.util.stream.IntStream;
 import org.avilalabs.allodialhandover.Ask;
 import org.avilalabs.allodialhandover.Kin;
 import org.avilalabs.allodialhandover.Part;
-import org.avilalabs.allodialhandover.Rust;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -537,10 +536,12 @@ final class Start extends Page {
         room(false);
         LinearLayout c = page();
         boolean another = why == Ask.ANOTHER;
-        title(c, another ? "You wanted another key here" : why == Ask.WRONG ? "Drive's answer can't be read" : "Drive has nothing for Messages", 28);
+        title(c, another ? "You wanted another key here" : why == Ask.WRONG ? "Drive's answer can't be read" : why == Ask.UPDATE ? "Update both apps first" : "Drive has nothing for Messages", 28);
         text(c, another ? "That's what you chose in Drive. So Messages gets a key of its own, with its own sheet of paper."
             : why == Ask.WRONG ? "Nothing was used of it. The key on your paper opens Messages too."
-            : "Maybe Drive isn't set up yet, or it has given Messages its part before. It also keeps none if the phone had no screen lock, or if you turned it off. "
+            : why == Ask.UPDATE ? ForApp.update("Drive") + " Or type the key from your paper, which opens Messages too."
+            : "Maybe Drive isn't set up yet, or it has given Messages its part before. It also keeps none if the phone had no screen lock, if you turned it off, or if Drive "
+            + "got its key from another app itself. "
             + "The key on your paper opens Messages too.");
         gap(c);
         if (another) way(c, "Get another key", "Have a pen and paper ready", this::first);
@@ -617,17 +618,28 @@ final class Start extends Page {
     private View share() {
         room(true);
         LinearLayout c = page();
-        title(c, ForDrive.TITLE, 28);
-        text(c, ForDrive.can(on) ? "Drive is another app from us. This is about what it gets if you install it." : ForDrive.LOCK);
+        title(c, "Our other apps and this key", 28);
+        text(c, "This is about what they get if you install them.");
+        gap(c);
+        for (String app : ForApp.ALL) way(c, Kin.called(app), ForApp.names(app)[Part.choice(on, app)], () -> go(() -> share(app)));
+        ends(c, null, null);
+        return c;
+    }
+
+    private View share(String app) {
+        room(true);
+        LinearLayout c = page();
+        title(c, ForApp.title(app), 28);
+        text(c, ForApp.can(on) ? Kin.called(app) + " is another app from us. This is about what it gets if you install it." : ForApp.lock(app));
         gap(c);
         for (int i = 0; i < 3; i++) {
             int k = i;
-            way(c, ForDrive.NAMES[i], ForDrive.SAYS[i], () -> {
-                Part.choose(on, k);
+            way(c, ForApp.names(app)[i], ForApp.says(app)[i], () -> {
+                Part.choose(on, app, k);
                 back();
             });
             View w = c.getChildAt(c.getChildCount() - 1);
-            w.setSelected(Part.choice(on) == i);
+            w.setSelected(Part.choice(on, app) == i);
             if (w.isSelected()) ((GradientDrawable) ((android.graphics.drawable.RippleDrawable) w.getBackground()).getDrawable(0)).setStroke(Look.dp(look, 2), look.getColor(R.color.key));
         }
         ends(c, null, null);
@@ -856,7 +868,7 @@ final class Start extends Page {
         Draft d = draft;
         on.act(() -> attempt(() -> {
             if ((part != null ? Core.json("begin-part", part, d.code, pace(), d.name) : Core.json("begin", w, d.code, pace(), d.name)).optBoolean("before")) return BEFORE;
-            if (part == null) keep(w);
+            if (part == null) ForApp.keep(on, w);
             return d.invitation ? Core.json("accept", d.code, d.them, d.scanned && d.met ? 1 : 0).optInt("n") : 0;
         }), r -> {
             if (r.n != BEFORE) {
@@ -868,18 +880,15 @@ final class Start extends Page {
         });
     }
 
-    /** What Drive needs, for when somebody installs it. It can only be made as long as the words are here. */
-    private void keep(String words) {
-        byte[] part = Give.RUST.run(Rust.DRIVE, words.getBytes(StandardCharsets.UTF_8), new byte[0]);
-        Part.keep(on, Give.RUST, part);
-        if (part != null) java.util.Arrays.fill(part, (byte) 0);
-    }
-
     private View failed(String why) {
         LinearLayout c = page();
         title(c, "That didn't work yet", 28);
         text(c, why == null ? "Try it again." : why);
         text(c, "Nothing is lost. The key on your paper is still right.");
+        if (given != null) {
+            gap(c);
+            way(c, "Type my key", "From the paper with the one that you want to use here", this::typed);
+        }
         ends(c, "Try again", () -> {
             if (busy) return;
             steps.pop();
@@ -929,7 +938,7 @@ final class Start extends Page {
                 left = (k == 0 ? "The list is there, and nobody is in it." : k == 1 ? "One contact is back." : k + " contacts are back.")
                     + (out == null || out.length() == 0 ? "" : " " + out.length()
                     + " more didn't agree with what was written when you added them, and are left out.");
-                keep(w);
+                ForApp.keep(on, w);
                 return x.invitation ? Core.json("accept", x.code, x.them, x.scanned && x.met ? 1 : 0).optInt("n") : 0;
             }), r -> ended(r, () -> {
                 on(go[0], true);
@@ -973,6 +982,9 @@ final class Start extends Page {
             on.fresh(s);
             if (r.n > 0) on.push(new Person(on, r.n));
             on.keep("kind", from ? "given" : made ? "made" : "typed");
+            Part.opened(on);
+            // Drive may still keep something for this app, or this one for Drive, and nobody needs that any more.
+            if (!from) Ask.have(on, Kin.DRIVE);
             if (made || from) on.push(new Opened(on, of, r.wrong, from));
             else if (r.wrong != null) on.tell(r.wrong);
             else if (!left.isEmpty()) on.tell(left);

@@ -8,7 +8,7 @@
 //! changes nothing. docs/GROUPS.md has all of the rule.
 
 use crate::seal::{hash, signed, Pair, Point, Random};
-use crate::tree::{is_context, replace_hash, GENERATIONS};
+use crate::tree::{is_context, renews, Renewal, GENERATIONS};
 use crate::what::{clean, NAME_MOST};
 use std::cell::RefCell;
 use std::cmp::Reverse;
@@ -139,7 +139,7 @@ pub enum Act {
         generation: u32,
         key: Point,
         box_key: Point,
-        proof: [u8; 64],
+        proof: Renewal,
         upto: Ends,
     },
     /// "That was me": what came from their old phone and wasn't known when the new one was signed.
@@ -299,7 +299,7 @@ pub enum Kind {
         generation: u32,
         key: Point,
         box_key: Point,
-        proof: [u8; 64],
+        proof: Renewal,
         upto: Ends,
     },
     Keep {
@@ -1001,7 +1001,7 @@ impl Words {
                 return Taken::Waits(vec![if e.word.kind.is_bare() { w.key } else { e.word.key }]);
             };
             if let Kind::Phone { generation, key, proof, .. } = &w.kind {
-                if !signed(&card.owner, &replace_hash(&card.context, *generation, key), proof) {
+                if !renews(&card.owner, &card.context, *generation, key, proof) {
                     return Taken::Bad;
                 }
             }

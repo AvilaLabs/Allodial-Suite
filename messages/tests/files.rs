@@ -152,15 +152,7 @@ impl World {
                 .iter()
                 .map(|q: &Request| device.answer(q, &mut |b| fill(&mut dice, b)).unwrap())
                 .collect();
-            let [Answer::Watch(watch), Answer::Everyday(branch), Answer::Everyday(seal)] = &a[..] else { panic!() };
-            let g = Given {
-                watch: watch.clone(),
-                branch: branch.clone(),
-                generation: 0,
-                old: None,
-                seal: Given::seal(seal),
-                seal_generation: 0,
-            };
+            let g = Given::from(&a, 0, 0).unwrap();
             w.people.push(Person {
                 phone: Mutex::new(Phone::new("Somebody", g, 2, real.now().unwrap())),
                 notes: Notes::default(),

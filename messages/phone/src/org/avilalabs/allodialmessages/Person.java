@@ -53,7 +53,7 @@ final class Person extends Page {
             on.main.post(() -> { if (on.front() == this) on.swap(new Talk(on, n)); });
             return;
         }
-        String key = st + p.optString("words") + p.optBoolean("met") + p.optBoolean("compared")
+        String key = st + p.optString("words") + p.optBoolean("met") + p.optBoolean("compared") + p.optBoolean("strange") + p.optBoolean("many") + p.optBoolean("newer")
             + p.optLong("kept_at") + p.optBoolean("second") + p.optString("name") + p.optString("letters") + p.optString("their_name")
             + p.optInt("drawn") + p.optString("face") + p.optBoolean("muted") + p.optInt("pin") + p.optInt("gone") + p.has("confirm") + way;
         if (key.equals(shown)) return;
@@ -323,6 +323,12 @@ final class Person extends Page {
         boolean met = p.optBoolean("met"), compared = p.optBoolean("compared");
         if (p.optBoolean("second") && !met && !compared) note(in, R.drawable.i_info, "Two people answered", "Your invitation was answered twice. Compare the words before you "
             + "write anything.");
+        if (p.optBoolean("strange")) note(in, R.drawable.i_info, "Other keys than on the day you met", who + "'s app has sent other keys for Pay and Drive than back then. "
+            + "The ones from that day stay in use. Ask " + who + " about it when you meet.");
+        if (p.optBoolean("newer")) note(in, R.drawable.i_info, "This app needs an update", who + " has a new phone with a newer version. Update this app, so that it can check that it's really "
+            + who + "'s.");
+        if (p.optBoolean("many")) note(in, R.drawable.i_info, "Several keys together", who + " keeps their key on several devices. This version can't follow them to a new phone yet. "
+            + "If they get one, you add each other again.");
         if (met || compared) {
             LinearLayout k = note(in, R.drawable.i_shield, met ? "Checked in person" : "Checked by phone", met ? "You scanned the code on " + who + "'s phone, so nobody is in between."
                 : "You both had the same four words, so nobody is in between.");

@@ -9,8 +9,8 @@
 use crate::crowd::{Way, GROUPS_MOST};
 use crate::device::Request;
 use crate::phone::{Contact, Given, Known, Me, Phone, CONTACTS_MOST};
-use crate::seal::{hash, open, pad_large, seal, signed, unpad_large, Key, Random};
-use crate::tree::{is_context, replace_hash, Branch, CHAT, SEAL};
+use crate::seal::{hash, open, pad_large, seal, unpad_large, Key, Random};
+use crate::tree::{is_context, renews, Branch};
 use crate::what::{clean, NAME_MOST};
 use suite_core::crypto::PIECE_SMALL;
 use suite_core::host::{Have, Name};
@@ -21,6 +21,8 @@ use suite_core::{Fail, Result};
 const SLOT: u64 = 360;
 /// How far back a book is looked for, in seconds.
 const BACK: u64 = 90 * 86_400;
+/// The first byte of the first page.
+const VERSION: u8 = 1;
 const ROOM: usize = PIECE_SMALL - 24 - 16;
 
 fn name_of(b: &Branch, slot: u64) -> Name {
@@ -51,7 +53,7 @@ fn write_known(k: &Known, w: &mut Writer) {
     for s in [&k.name, &k.their_name, &k.context, &k.their_context] {
         w.bytes(s.as_bytes());
     }
-    w.byte(u8::from(k.first) | u8::from(k.met) << 1 | u8::from(k.compared) << 2);
+    w.byte(u8::from(k.first) | u8::from(k.met) << 1 | u8::from(k.compared) << 2 | u8::from(k.many) << 3);
     w.raw(&k.owner);
     w.raw(&k.theirs);
     w.num(k.their_generation.into());
@@ -59,6 +61,8 @@ fn write_known(k: &Known, w: &mut Writer) {
     w.raw(&k.pair);
     w.num(k.got_no);
     w.num(k.added);
+    w.raw(&k.person);
+    w.raw(&k.mark);
 }
 
 fn read_known(r: &mut Reader) -> Option<Known> {
@@ -73,6 +77,7 @@ fn read_known(r: &mut Reader) -> Option<Known> {
         first: flags & 1 != 0,
         met: flags & 2 != 0,
         compared: flags & 4 != 0,
+        many: flags & 8 != 0,
         owner: r.array()?,
         theirs: r.array()?,
         their_generation: r.num()?.try_into().ok()?,
@@ -80,6 +85,8 @@ fn read_known(r: &mut Reader) -> Option<Known> {
         pair: r.array()?,
         got_no: r.num()?,
         added: r.num()?,
+        person: r.array()?,
+        mark: r.array()?,
     })
 }
 
@@ -107,6 +114,7 @@ impl Phone {
         }
         let known = self.known();
         let mut w = Writer::default();
+        w.byte(VERSION);
         w.bytes(self.me.name.as_bytes());
         for n in [self.me.pace, self.me.seal_generation.into(), self.me.seal_days.into(), known.len() as u64] {
             w.num(n);
@@ -157,7 +165,7 @@ impl Phone {
             let Some(there) = read_page(&self.me.branch, slot, body) else { return false };
             return self.ways().iter().all(|k| there.iter().any(|o| o.context == k.context));
         }
-        let Some(book) = read_book(&self.me.branch, slot, body) else { return false };
+        let Ok(Some(book)) = read_book(&self.me.branch, slot, body) else { return false };
         let old = self.known().into_iter().filter(|k| self.slot(k.added) < slot);
         old.into_iter().all(|k| book.known.iter().any(|o| same(o, &k)))
     }
@@ -177,8 +185,8 @@ impl Phone {
 
 /// What can't change about a contact, except for their key when they get a new phone.
 fn same(a: &Known, b: &Known) -> bool {
-    let of = |k: &Known| (k.context.clone(), k.their_context.clone(), k.owner, k.first, k.added, k.pair);
-    of(a) == of(b)
+    let of = |k: &Known| (k.context.clone(), k.their_context.clone(), k.owner, k.many, k.first, k.added, k.pair);
+    of(a) == of(b) && (a.person, a.mark) == (b.person, b.mark)
 }
 
 fn write_way(k: &Way, w: &mut Writer) {
@@ -207,17 +215,34 @@ fn read_page(b: &Branch, slot: u64, body: &[u8]) -> Option<Vec<Way>> {
     Some(all)
 }
 
-fn read_book(b: &Branch, slot: u64, body: &[u8]) -> Option<Book> {
-    let (salt, sealed) = body.split_at_checked(24)?;
-    let plain = open(&key_of(b, slot, salt), &name_of(b, slot), sealed)?;
-    let mut r = Reader(unpad_large(&plain)?);
-    let name = String::from_utf8(r.bytes()?.to_vec()).ok()?;
-    // Somebody with a copy of the phone could have written it, so nothing in it is taken as it comes.
-    let (pace, seal_generation) = (r.num()?.clamp(1, 60), r.num()?.try_into().ok()?);
-    let seal_days = r.num()?.try_into().ok()?;
-    let mut known = (0..r.num()?).map(|_| read_known(&mut r)).collect::<Option<Vec<_>>>()?;
-    known.truncate(CONTACTS_MOST);
-    Some(Book { name, pace, seal_generation, seal_days, known })
+/// None if somebody else wrote it, or if there is something wrong with it. A version that isn't known yet is an error, or an older book
+/// would come back without a word.
+fn read_book(b: &Branch, slot: u64, body: &[u8]) -> Result<Option<Book>> {
+    let open = || {
+        let (salt, sealed) = body.split_at_checked(24)?;
+        Some(unpad_large(&open(&key_of(b, slot, salt), &name_of(b, slot), sealed)?)?.to_vec())
+    };
+    let Some(plain) = open() else { return Ok(None) };
+    if plain.first().is_some_and(|v| *v > VERSION) {
+        return Err(Fail::Host(
+            "Your contacts were written by a newer version of the app. Update this one first".into(),
+        ));
+    }
+    let read = || {
+        let mut r = Reader(&plain);
+        r.byte().filter(|v| *v == VERSION)?;
+        let name = String::from_utf8(r.bytes()?.to_vec()).ok()?;
+        // Somebody with a copy of the phone could have written it, so nothing in it is taken as it comes.
+        let (pace, seal_generation) = (r.num()?.clamp(1, 60), r.num()?.try_into().ok()?);
+        let seal_days = r.num()?.try_into().ok()?;
+        let count = r.num()?;
+        if count > CONTACTS_MOST as u64 {
+            return None;
+        }
+        let known = (0..count).map(|_| read_known(&mut r)).collect::<Option<Vec<_>>>()?;
+        Some(Book { name, pace, seal_generation, seal_days, known })
+    };
+    Ok(read())
 }
 
 /// The part of a host that is needed here.
@@ -241,7 +266,8 @@ fn books<P: Pieces + ?Sized>(b: &Branch, h: &P, slots: &[u64], most: usize) -> R
     for some in slots.chunks(500) {
         let there = h.have(&some.iter().map(|s| name_of(b, *s)).collect::<Vec<_>>())?;
         for (slot, _) in some.iter().zip(there).filter(|(_, there)| *there) {
-            if let Some(book) = h.get(name_of(b, *slot))?.and_then(|body| read_book(b, *slot, &body)) {
+            let Some(body) = h.get(name_of(b, *slot))? else { continue };
+            if let Some(book) = read_book(b, *slot, &body)? {
                 out.push((*slot, book));
                 if out.len() == most {
                     return Ok(out);
@@ -277,7 +303,7 @@ pub fn find<P: Pieces + ?Sized>(old: &Branch, pace: u64, h: &P, now: u64, lost: 
             same(o, &k)
                 && match &k.replaced {
                     None => o.theirs == k.theirs,
-                    Some(s) => signed(&k.owner, &replace_hash(&k.their_context, k.their_generation, &k.theirs), s),
+                    Some(r) => !k.many && renews(&k.owner, &k.their_context, k.their_generation, &k.theirs, r),
                 }
         });
         if fits {
@@ -322,11 +348,7 @@ impl Found {
 
     /// What the device has to give for the new phone, after the old branch.
     pub fn requests(&self, generation: u32) -> Vec<Request> {
-        vec![
-            Request::Watch,
-            Request::Everyday { wallet: CHAT, generation },
-            Request::Everyday { wallet: SEAL, generation: self.book.seal_generation },
-        ]
+        Given::requests(generation, self.book.seal_generation)
     }
 
     /// The new phone. Its contacts wait for the device to sign for each of them.
@@ -336,7 +358,7 @@ impl Found {
         }
         let me = Me {
             name: self.book.name,
-            watch: given.watch,
+            watches: given.watches,
             branch: given.branch,
             generation: given.generation,
             old: Some(self.old),
@@ -360,31 +382,36 @@ impl Found {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kin::CONTEXT_MOST;
 
     #[test]
     fn a_full_book_fits() {
         let long = "x".repeat(NAME_MOST);
         let k = Known {
             name: long.clone(),
-            their_name: long.clone(),
-            context: long.clone(),
-            their_context: long,
+            their_name: long,
+            context: "x".repeat(CONTEXT_MOST),
+            their_context: "x".repeat(CONTEXT_MOST),
             first: true,
             owner: [1; 32],
             theirs: [2; 32],
             their_generation: u32::MAX,
-            replaced: Some([3; 64]),
+            replaced: Some([3; 96]),
             pair: [4; 32],
             got_no: u64::MAX,
             added: u64::MAX,
             met: true,
             compared: true,
+            many: true,
+            person: [5; 16],
+            mark: [6; 32],
         };
         let mut w = Writer::default();
         write_known(&k, &mut w);
         assert_eq!(read_known(&mut Reader(&w.0)), Some(k));
-        // Besides them there is a name, a few numbers, and the length.
-        assert!(w.0.len() * CONTACTS_MOST + NAME_MOST + 60 <= ROOM);
+        // As if everybody had replaced their key, since anybody can do that later. Besides them there is a name, a few numbers, and
+        // the length.
+        assert!(w.0.len() <= 487 && w.0.len() * CONTACTS_MOST + NAME_MOST + 60 <= ROOM, "{}", w.0.len());
     }
 
     #[test]

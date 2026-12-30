@@ -16,30 +16,37 @@ import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 /**
- * The page where somebody allows the other app its part of the key. Each app has one of its own with the name `Give`, which says what the
- * part can do. Any app can open it, but Android says which one did, and only one from the same maker gets anything.
+ * The page where somebody allows another app its part of the key, or to show the same people. Each app has one of its own with the name
+ * `Give`. Any app can open it, but Android says which one did, and only one from the same maker gets anything.
  *
  * It has the colors of Allodial Key (web/keymark.css), in light surroundings too.
  */
 public abstract class Allow extends Activity {
-    static final int NONE = RESULT_FIRST_USER, ANOTHER = RESULT_FIRST_USER + 1;
+    static final int NONE = RESULT_FIRST_USER, ANOTHER = RESULT_FIRST_USER + 1, UPDATE = RESULT_FIRST_USER + 2;
     private static final int MAIN = 0xff0f0d0c, INK = 0xfff2efed, MID = 0xffc2bab5, DIM = 0xff9a918b, COPPER = 0xffe39468, ON = 0xff2a2522;
 
     private String who;
     private byte[] question;
     private TextView hint;
     private Button yes;
+    private Switch people;
 
     protected abstract Rust rust();
 
-    /** What the other app is called, and what it can and can't do with its part. */
-    protected abstract String name();
-
-    protected abstract String does();
+    /** All that somebody can do with the part for an app. Whatever a part can do more than before has to be said here first. */
+    private static String does(String app) {
+        return switch (app) {
+            case Kin.DRIVE -> "With that it can open and change your files in Drive, and share as you. It can't read your messages.";
+            case Kin.PAY -> "With that it can spend what you have in Pay, and talk to people as you there. It can't open your files or read your messages.";
+            default -> "With that it can write and answer as you in Messages. It can't open your files.";
+        };
+    }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -53,43 +60,107 @@ public abstract class Allow extends Activity {
             refuse();
             return;
         }
+        int version = 0;
+        boolean have = false;
+        byte[] theirs = null;
         try {
             Intent i = getIntent();
-            question = i.getIntExtra("version", 0) == Ask.VERSION ? i.getByteArrayExtra("question") : null;
+            version = i.getIntExtra("version", 0);
+            have = i.getBooleanExtra("have", false);
+            question = i.getByteArrayExtra("question");
+            theirs = i.getByteArrayExtra("people");
         } catch (RuntimeException e) {
-            question = null;
+            // Something in it that this app doesn't know, and what was read by then is judged below.
         }
-        if (question == null || question.length != 33) {
+        if (version != Ask.VERSION) end(UPDATE);
+        else if (have) {
+            // It has a key, so nobody needs what is kept for it. If this app has one too, the same goes for what is kept there.
+            Part.drop(this, who);
+            if (Part.isOpen(this)) setResult(RESULT_OK);
             finish();
+        } else if (question != null && question.length == 33) part(theirs != null);
+        else if (question == null && theirs != null && theirs.length == 8) people(theirs);
+        else finish();
+    }
+
+    /** `too` is whether the app that asks knows about showing the same people. With its part it has the same key, so there is no mark to compare. */
+    private void part(boolean too) {
+        if (Part.choice(this, who) == Part.ANOTHER || !Part.is(this, who) || !Part.can(this)) {
+            if (!Part.can(this)) Part.drop(this, who);
+            end(Part.choice(this, who) == Part.ANOTHER ? ANOTHER : NONE);
             return;
         }
-        if (Part.choice(this) == Part.ANOTHER || !Part.is(this) || !Part.can(this)) {
-            if (!Part.can(this)) Part.drop(this);
-            end(Part.choice(this) == Part.ANOTHER ? ANOTHER : NONE);
-            return;
-        }
+        String name = Kin.called(who);
         LinearLayout c = page();
-        text(c, "Let " + name() + " use your key?", 26, INK, 28);
-        text(c, "It gets its own part of your key. " + does(), 15.5f, MID, 10);
+        text(c, "Let " + name + " use your key?", 26, INK, 28);
+        text(c, "It gets its own part of your key. " + does(who), 15.5f, MID, 10);
+        text(c, "It can also show people that you are the same person in our other apps.", 15.5f, MID, 10);
         text(c, "The 12 words aren't on this phone, and nobody has to type them.", 15.5f, MID, 10);
+        if (too && Same.shown(this)) {
+            people = new Switch(this);
+            people.setText("Both show the same people");
+            people.setTextSize(15.5f);
+            people.setTextColor(INK);
+            people.setChecked(true);
+            people.setMinHeight(dp(48));
+            people.setThumbTintList(android.content.res.ColorStateList.valueOf(INK));
+            people.setTrackTintList(new android.content.res.ColorStateList(new int[][] {{android.R.attr.state_checked}, {}}, new int[] {COPPER, DIM}));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            p.topMargin = dp(18);
+            c.addView(people, p);
+            text(c, shares(name), 14, DIM, 2);
+        }
         hint = text(c, "", 14, COPPER, 10);
         hint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         yes = ends(c, "Not now", this::finish, "Allow", this::allow);
     }
 
+    private String shares(String name) {
+        return "Whoever you add in " + Kin.called(getPackageName()) + " shows up in " + name + ", and the other way round. You can turn it off in the settings of either app.";
+    }
+
+    /** The other app has a key already. Only with the same one are they the same people. */
+    private void people(byte[] theirs) {
+        byte[] ours = Same.mark(this);
+        if (ours == null || !Same.shown(this)) {
+            end(NONE);
+            return;
+        }
+        String name = Kin.called(who), here = Kin.called(getPackageName());
+        LinearLayout c = page();
+        if (!Arrays.equals(ours, theirs)) {
+            setResult(ANOTHER);
+            text(c, name + " has another key", 26, INK, 28);
+            text(c, "Nobody can tell that the two keys belong to one person, so " + here + " and " + name + " keep their people apart. Nothing was changed.", 15.5f, MID, 10);
+            ends(c, null, null, "Close", this::finish);
+            return;
+        }
+        text(c, "Show the same people in " + here + " and " + name + "?", 26, INK, 28);
+        text(c, shares(name), 15.5f, MID, 10);
+        ends(c, "Not now", this::finish, "Allow", () -> {
+            if (Kin.is(this, who)) {
+                Same.set(this, who, true);
+                setResult(RESULT_OK);
+            }
+            finish();
+        });
+    }
+
     private void allow() {
         yes.setEnabled(false);
         hint.setText("");
-        Part.open(this, rust(), "Let " + name() + " use your key", part -> {
+        boolean same = people != null && people.isChecked();
+        Part.open(this, who, rust(), "Let " + Kin.called(who) + " use your key", part -> {
             byte[] answer = Kin.is(this, who) ? rust().run(Rust.ANSWER, Part.both(question, who.getBytes(StandardCharsets.UTF_8)), part) : null;
-            java.util.Arrays.fill(part, (byte) 0);
+            Arrays.fill(part, (byte) 0);
             if (answer == null) {
                 finish();
                 return;
             }
-            setResult(RESULT_OK, new Intent().putExtra("answer", answer));
+            setResult(RESULT_OK, new Intent().putExtra("answer", answer).putExtra("people", same));
+            Same.set(this, who, same);
             // It isn't needed a second time, and what isn't there can't be taken.
-            Part.drop(this);
+            Part.drop(this, who);
             finish();
         }, why -> {
             if (why == null) {

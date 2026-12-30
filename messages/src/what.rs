@@ -3,6 +3,7 @@
 use crate::bell::{Ended, Ring};
 use crate::games::{read_lanes, write_lanes, Begins, Lanes, Sent, Start, Turn, MOVE_MOST};
 use crate::group::list::{Card, Cid, Mid};
+use crate::kin::List;
 use crate::seal::Point;
 use suite_core::crypto::Seal;
 use suite_core::wire::{Reader, Writer};
@@ -53,7 +54,8 @@ pub enum What {
     Hi {
         name: String,
         context: String,
-        owner: Point,
+        /// Their owner keys for each app.
+        keys: List,
         number: Option<[u8; 16]>,
     },
     Text {
@@ -278,11 +280,11 @@ impl File {
 impl What {
     pub fn write(&self, w: &mut Writer) {
         match self {
-            What::Hi { name, context, owner, number } => {
+            What::Hi { name, context, keys, number } => {
                 w.byte(1);
                 w.bytes(name.as_bytes());
                 w.bytes(context.as_bytes());
-                w.raw(owner);
+                w.raw(keys.bytes());
                 put_maybe(w, number.as_ref().map(|n| &n[..]));
             }
             What::Text { text, reply, effect, gone } => {
@@ -435,8 +437,8 @@ impl What {
         Some(match r.byte()? {
             1 => What::Hi {
                 name: text(r, NAME_MOST, false)?,
-                context: String::from_utf8(r.bytes()?.to_vec()).ok().filter(|c| crate::tree::is_context(c))?,
-                owner: r.array()?,
+                context: String::from_utf8(r.bytes()?.to_vec()).ok().filter(|c| crate::kin::is_context(c))?,
+                keys: List::read(r)?,
                 number: maybe(r)?,
             },
             2 => What::Text {
