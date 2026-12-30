@@ -67,6 +67,8 @@ try {
   sh('settings put system user_rotation 1'); await sleep(4000); await picture('06-wide');
   sh('input tap 600 270'); await sleep(700); await picture('07-wide-keys');
   sh('settings put system user_rotation 0'); await sleep(3000);
+  // The sentence is only in view together with the buttons.
+  await shows('Hang up');
   const waits = !!find(/too much to do/);
   sh('input keyevent HOME');
   // Without a picture of theirs it goes to the back like a call with the voice only. try_faults.mjs has a window with a picture.
