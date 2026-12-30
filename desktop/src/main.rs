@@ -143,6 +143,10 @@ unsafe fn begin(app: Obj, home: PathBuf) -> Result<()> {
         // A picture that WebKit draws itself, so that no test films anybody.
         #[cfg(feature = "tried")]
         webkit_settings_set_enable_mock_capture_devices(webkit_web_view_get_settings(view), 1);
+        #[cfg(feature = "tried")]
+        type Prints = unsafe extern "C" fn(Obj, Obj, Obj) -> c_int;
+        #[cfg(feature = "tried")]
+        connect(view, "print", std::mem::transmute::<Prints, Callback>(no_paper), null_mut());
         type Menu = unsafe extern "C" fn(Obj, Obj, Obj, Obj, Obj) -> c_int;
         connect(view, "context-menu", std::mem::transmute::<Menu, Callback>(menu), null_mut());
         type End = unsafe extern "C" fn(Obj, c_int, Obj);
@@ -179,6 +183,13 @@ unsafe fn begin(app: Obj, home: PathBuf) -> Result<()> {
     #[cfg(feature = "tried")]
     std::thread::spawn(tried);
     Ok(())
+}
+
+/// The page stands still until somebody closes the window for printing, and in a test nobody can. So there it never
+/// opens, and nothing is printed.
+#[cfg(feature = "tried")]
+unsafe extern "C" fn no_paper(_: Obj, _: Obj, _: Obj) -> c_int {
+    1
 }
 
 #[cfg(feature = "tried")]

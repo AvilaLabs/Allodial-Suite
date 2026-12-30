@@ -26,8 +26,8 @@ try:
     node.stdout.readline(); a = T.App(at, ring=False)
     with T.Key('me'):
         a.js(T.FIRST); a.until('it asks whose key that is', "/Did your own Allodial Key answer/.test(document.querySelector('dialog.start')?.innerText)")
-        a.js(T.BUTTON % 'Yes, it’s mine'); until('Drive is open', "typeof Mail==='object'&&S.ready===true")
-    a.js("void Mail.drive.show()||1"); until('Mail is open', f"!!Mail.drive.shown&&{APP}.box.ready")
+        a.js(T.BUTTON % 'Yes, it’s mine'); until('Drive is open', "S.ready===true")
+    a.js("void loaded('mail').then(()=>Mail.drive.show())||1"); until('Mail is open', f"typeof Mail==='object'&&!!Mail.drive.shown&&{APP}.box.ready")
     a.js(f"{APP}.box.keep('accounts','a:a1',{json.dumps(ACCOUNT)})||1")
     until('all mail is there', f"{APP}.box.mails.size===46"); until('and stored', f"!{APP}.unsaved")
     a.js(f"void {APP}.enter({APP}.items.find(x=>[...x.th.mails].some(m=>m.about.s==='Quince jam')))||1")
@@ -35,8 +35,9 @@ try:
     a.js(f"{APP}.star({APP}.items.find(x=>[...x.th.mails].some(m=>m.about.s==='Quince jam')))||1"); until('a star reaches the provider', lambda: provider()['star'] == 1)
     node.stdin.write('x\n'); node.stdin.flush(); until('new mail comes by itself', f"[...{APP}.box.mails.values()].some(m=>m.about.s==='Just now')")
     a.js(f"({APP}.box.keep('accounts','s:undo',1),{APP}.post({{acct:'a1',to:[['bo@example.com']],subject:'From the app',text:'Hello',html:'<div>Hello</div>',files:[]}},'Sending'),1)"); until('sending', lambda: provider()['sent'] == 1)
+    a.js("setInterval(()=>{const p=document.querySelector('.almail-paper')?.contentDocument.querySelector('section')?.shadowRoot;if(p)window.paper=p.textContent},50)")
     a.js(f"void {APP}.print([...{APP}.box.mails.values()].filter(m=>m.about.s==='Quince jam'))||1")
-    until('a mail goes onto paper', "!!document.querySelector('.almail-paper')?.contentDocument.querySelector('section')?.shadowRoot?.textContent.includes('second jar')")
+    until('a mail goes onto paper', "(window.paper||'').includes('second jar')")
 finally:
     if a:
         try: a.p.kill()
