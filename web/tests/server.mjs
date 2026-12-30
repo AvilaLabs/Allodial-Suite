@@ -1,5 +1,5 @@
 // Two computers and a server of somebody's own between them. The server is killed while files are on their way.
-import { live, R, sleep, F, textOf } from './live.mjs';
+import { live, R, sleep, F, textOf, atOnce, lettersAtOnce } from './live.mjs';
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 await live('server', 7470, async (w) => {
@@ -34,6 +34,11 @@ await live('server', 7470, async (w) => {
     const same = (n, size) => b.js(`(async()=>{const f=${F(n)},x=new Uint8Array(await (await real.open(f,cur(f))).blob?.arrayBuffer?.()??await (await real.blob(cur(f))).arrayBuffer());return x.length===${size}&&x.every((v,i)=>v===(i*7+(i>>8)&255))})()`);
     w.check('and every byte of the large one', await same('Large.bin', 9000000));
     w.check('nothing of it is kept on this one', !existsSync(w.dir + '/two/host/pieces') || readdirSync(w.dir + '/two/host/pieces').length === 0);
+    // both change one file at the same moment
+    for (const t of [a, b]) await t.js(`go('files')`);
+    await atOnce(w, [a, b]); await lettersAtOnce(w, [a, b], 'doc');
+    // Each may have put the same together for itself, and deleting doesn't count for a version that this one hasn't heard of yet. Then it is deleted again.
+    await w.until('it is gone again', async () => { await a.js(`(()=>{const f=${F('Same.aldoc')};if(f&&!cur(f).gone)remove([f.id])})()`); await sleep(3000); return (await Promise.all([a, b].map((t) => t.js(`!!${F('Same.aldoc')}?.sync&&cur(${F('Same.aldoc')}).gone&&S.safe`)))).every(Boolean); }, 90000);
     // no server for a while, on both, and an upload that it stops in the middle
     await a.js(`go('files')`); await a.add([['Later.bin', 40000000]]); await sleep(250); await server.kill();
     await b.add([['From two.txt', 'from the other one']]);

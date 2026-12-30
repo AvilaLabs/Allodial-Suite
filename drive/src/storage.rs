@@ -4,8 +4,10 @@
 //! It answers for the host on this computer in any case, since whoever still has notes about that one has to read it to its end before
 //! going to the server. Each of them does so for itself, and `Rows::go_to` says how.
 //!
+//! ```text
 //!     server         the one in use. Whether it is there is all that decides it, and it is always replaced as a whole
 //!     server.next    one that files are being copied to, so that it goes on after a new start
+//! ```
 
 use crate::quoted;
 use std::fs;

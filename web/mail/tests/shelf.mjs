@@ -5,11 +5,12 @@ const Mail = createRequire(import.meta.url)('../files.js');
 export class Shelf {
   constructor() { Object.assign(this, { files: new Map(), n: 0, written: 0, writes: 0, by: {}, computers: [], down: false }); }
   computer(me) {
-    const shelf = this, hears = new Set(), mine = new Map(); // what this computer last read or wrote of each file
+    const shelf = this, hears = new Set(), mine = new Map(), read = new Map(); // what this computer last took over or wrote of each file, and what it read since
     const c = {
       me,
       list: async () => [...shelf.files].map(([id, f]) => ({ id, name: f.name, size: f.bytes.length, ver: f.ver })),
-      async read(id) { const f = shelf.files.get(id); if (!f) throw new Error('This file isn’t there.'); mine.set(id, f); return f.bytes.slice(); },
+      async read(id, { later } = {}) { const f = shelf.files.get(id); if (!f) throw new Error('This file isn’t there.'); if (later) read.set(`${id} ${f.ver}`, f); else mine.set(id, f); return f.bytes.slice(); },
+      knows(id, ver) { const f = read.get(`${id} ${ver}`); if (!f) throw new Error('This version was never read.'); mine.set(id, f); read.delete(`${id} ${ver}`); },
       async write(name, bytes, id) {
         if (shelf.down) throw new Error('The host can’t be reached.');
         await new Promise((r) => setTimeout(r, 1));
@@ -26,7 +27,7 @@ export class Shelf {
         return id;
       },
       version: (id) => shelf.files.get(id)?.bytes === mine.get(id)?.bytes ? shelf.files.get(id)?.ver : null,
-      async remove(id) { shelf.files.delete(id); shelf.tell(c); },
+      async remove(id) { if (mine.has(id) && shelf.files.has(id) && mine.get(id) !== shelf.files.get(id)) return shelf.tell(null); shelf.files.delete(id); shelf.tell(c); },
       on(f) { hears.add(f); return () => hears.delete(f); },
       hears,
     };

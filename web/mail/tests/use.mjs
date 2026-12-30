@@ -8,7 +8,7 @@ live('use', 7830, async (w) => {
   await w.until('all mail is there', () => t.js(`${app}.box.mails.size===46&&!${app}.sync.accounts.get('a1').filling`), 20000);
   const unread = () => t.js(`document.querySelector('[data-place=inbox] b')?.textContent||'0'`), toast = (s) => w.until(`says ${s}`, () => t.see(s, '.almail-toasts')), menu = (s) => t.click(`([...document.querySelectorAll('.almail-popup button')].find(e=>e.firstChild.textContent===${JSON.stringify(s)}))`);
   // The list
-  w.check('unread are counted', await unread() === '3', await unread());
+  await w.until('unread are counted', async () => (await unread()) === '3', 3000);
   await t.click(t.row('Quince jam')); await t.key('e'); await toast('archived');
   w.check('archived, and the next one opens', !(await t.list()).includes('Quince jam') && await t.see('Your order', '.almail-pane h2'));
   await w.until('the provider knows', () => !has('Quince jam', '\\Inbox'));

@@ -133,7 +133,7 @@ function makeReal() {
       for (const f of job.files) {
         f.waiting--;
         if (m.failed) f.sync = { state: 'stuck', why: m.why, fix: 'Try again', again: () => again(job) };
-        else f.there = true;
+        else { f.there = true; const v = f.v[f.v.length - 1], made = m.made?.[f.id]; if (made && v && !v.ver) v.made = made; }
       }
       onsync(job.files);
     }
@@ -161,22 +161,23 @@ function makeReal() {
       let f = files.get(e.id);
       if (f && (f.waiting || f.sync.state === 'stuck')) continue;
       if (!f) files.set(e.id, (f = { id: e.id, v: [], sync: { state: 'safe' } }));
-      // What was just sent from here doesn't have to be fetched to be shown.
-      const mine = f.v[f.v.length - 1], theirs = e.life[e.life.length - 1];
-      if (mine?.body?.blob && !mine.ver && mine.size === theirs[7] && !bodies.has(theirs[8])) bodies.set(theirs[8], mine.body);
+      // What was just sent from here doesn't have to be fetched to be shown. Somebody else may have written since, so the newest isn't always the one.
+      const mine = f.v[f.v.length - 1], theirs = e.life[e.life.length - 1], own = mine?.made && e.life.find((l) => l[6] === mine.made);
+      if (own && mine.body?.blob && !bodies.has(own[8])) bodies.set(own[8], mine.body);
       f.v = e.life.map(([t, by, act, name, parent, gone, ver, size, hash]) => ({ t, by: who(by), act, name, parent, gone, ver, size, body: e.folder ? undefined : known(e.id, ver, size, hash) }));
       f.type = e.folder ? 'folder' : typeOf(theirs[3]);
       f.head = e.head;
       f.apart = e.apart;
-      f.side = false;
       f.clash = null;
       f.sync = e.moving ? { state: 'moving', p: Math.max(0.9, f.sync.p || 0) } : { state: 'safe' };
     }
     for (const [id, f] of files) if (!seen.has(id) && !f.waiting && f.sync.state !== 'stuck') files.delete(id);
+    // A file with the other version is one also while something is being saved, or a program would take it for one of its own.
+    const aside = new Set(view.files.flatMap((e) => e.sides));
+    for (const f of files.values()) if (!f.waiting || aside.has(f.id)) f.side = aside.has(f.id);
     for (const e of view.files) {
       const f = files.get(e.id), other = e.clash && files.get(e.clash);
       if (!other || f.waiting || other.waiting) continue;
-      other.side = true;
       f.clash = { ...other.v[0], file: other, base: e.base && (f.v.find((v) => v.ver === e.base) || { ver: e.base, body: body({ from: [f.id, e.base] }) }) };
     }
   }

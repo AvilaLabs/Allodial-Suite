@@ -4,9 +4,11 @@
 //! wrong in one reaches another. A program shows a secret that it makes from its key, and the host knows the SHA-256 of it, the id. The
 //! code of the host isn't enough, since everybody who was invited has that.
 //!
+//! ```text
 //!     words/<hash>                  a word that opens one new place, and what that may hold
 //!     places/<32 letters>/          the folder of a `DiskHost`
 //!     places/<32 letters>/place     who may come in
+//! ```
 //!
 //! `place` is always replaced as a whole. It is the only list of ids, so there is no other one that could say something else.
 //!

@@ -443,6 +443,34 @@ fn both_edits_are_kept_and_one_is_chosen() {
     assert_eq!(b.state().layout().len(), 1);
 }
 
+/// More than two can change one at once. Each other version has a file, and all of them are named from the start, as a program
+/// would take one that isn't for a file of its own.
+#[test]
+fn all_other_versions_are_named() {
+    let w = World::new();
+    let mut all = [w.browser(&Notes::default()), w.browser(&Notes::default()), w.browser(&Notes::default())];
+    let one = send(&mut all[0], &w.line, b"one");
+    let first = all[0].change(&[add(id(1), None, "plan.aldoc", one)]).unwrap()[0].1;
+    let [a, b, c] = &mut all;
+    w.sync(&mut [&mut *a, &mut *b, &mut *c], &mut []);
+    for (t, text) in [(&mut *a, b"1"), (&mut *b, b"2"), (&mut *c, b"3")] {
+        let new = send(t, &w.line, text);
+        t.change(&[Change { base: Some(first), ..become_(id(1), new) }]).unwrap();
+    }
+    w.sync(&mut [&mut *a, &mut *b, &mut *c], &mut []);
+    for t in [a, b, c] {
+        let shown = t.show();
+        let (f, others): (Vec<_>, Vec<_>) = shown.iter().partition(|s| s.id == id(1));
+        let mut named = f[0].sides.clone();
+        named.sort();
+        let mut there: Vec<Id> = others.iter().map(|s| s.id).collect();
+        there.sort();
+        assert_eq!((there.len(), named), (2, there));
+        assert_eq!(f[0].clash, f[0].sides.first().copied());
+        assert!(others.iter().all(|s| s.sides.is_empty() && s.clash.is_none()));
+    }
+}
+
 #[test]
 fn both_sides_are_put_together_while_both_go_on() {
     let w = World::new();

@@ -420,7 +420,7 @@ Storage. Then it copies everything.
 
 **If the server can't be reached,** you go on working. What you change waits on your computer and is sent later, and the line at the bottom says how much is
 waiting. The same goes for a server that is full or that doesn't take anything new from you. Drive never calls something safe that is only on
-your computer, unless there is no server at all. Then it says "Saved on this computer".
+your computer, unless there is no server at all. Then it says "Saved on this computer", or "Saved on this phone".
 
 **When there is little room.** A place with a limit takes no more pieces once it is full. The server also keeps 5 percent of its disk free, and at most 1 GB. Names,
 deletions and what your computers have to say still get through then, so you can always make room.
