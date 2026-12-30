@@ -2,7 +2,7 @@
 import { live } from './live.mjs';
 
 await live('shrink', 7809, async (w) => {
-  const B = await w.browser("a"), t = await B.window();
+  const B = await w.browser(), t = await B.window();
   await t.ready();
   // The same pictures go three ways: with the worker refused, with it as it is, and with one that dies after the third.
   await t.js(`(()=>{const Real=Worker;window.how='worker';window.used=0;window.Worker=function(url){
