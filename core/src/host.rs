@@ -148,6 +148,16 @@ pub trait Host: Send + Sync {
         self.get_piece(name)
     }
     fn have(&self, names: &[Name]) -> Result<Vec<Have>>;
+    /// For each piece a hash of these 32 bytes and of everything that is stored under that name, or nothing if it isn't there whole or is on its
+    /// way out. Whoever knows what belongs there can tell from this that the host really has it, and nobody has to send it.
+    fn shows(&self, _salt: &[u8; 32], _names: &[Name]) -> Result<Vec<Option<[u8; 32]>>> {
+        Err(Fail::Host("can't show what it has".into()))
+    }
+    /// Removes the copies on this computer of those pieces that the host elsewhere has just shown to have. Gives how many bytes that was, and
+    /// how many copies had to stay.
+    fn only_there(&self, _salt: &[u8; 32], _names: &[Name]) -> Result<(u64, u64)> {
+        Err(Fail::Host("has no copies of another host's pieces".into()))
+    }
     /// Lets pieces go, or says that they stay. Whoever stores one again says that as well.
     fn leave(&self, pieces: &[Proof], go: bool) -> Result<()>;
     /// The same for lanes, with the secret of each that `By::goes` was made from. For each it says whether that was the right one. Asking

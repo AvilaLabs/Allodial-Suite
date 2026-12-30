@@ -19,7 +19,7 @@
 //! its lanes, for 30 days, so that the other computers hear of the change.
 //!
 //! If plans are sold here, the code of one opens a place too, or gives more time to the one that is there. When the time is over, everything works
-//! as before for 14 days. For 90 more days it can be read, and then the place is removed.
+//! as before for 14 days. For 90 more days no new pieces get in, and then the place is removed.
 
 use crate::disk::DiskHost;
 use crate::guard::random;
@@ -489,10 +489,17 @@ impl Guest {
             }
             May::Old => return Err(Fail::Closed("has these files under a later key by now".into())),
         }
-        if lock(&p.about).paid.as_ref().is_some_and(|p| now().is_ok_and(|n| n > p.plan().writes)) {
-            return Err(Fail::Closed("takes nothing new, since the plan is over".into()));
-        }
         p.disk()
+    }
+
+    /// For new pieces. Names and changes still get in when a plan is over, and whoever wants to remove something can do that too.
+    fn adds(&self) -> Result<Arc<DiskHost>> {
+        let disk = self.writes()?;
+        let over = |p: &Paid| now().is_ok_and(|n| n > p.plan().writes);
+        match lock(&self.place()?.about).paid.as_ref().is_some_and(over) {
+            true => Err(Fail::Closed("takes nothing new, since the plan is over".into())),
+            false => Ok(disk),
+        }
     }
 
     fn open_new(&self, word: &Word) -> Result<()> {
@@ -648,11 +655,11 @@ impl Host for Guest {
     }
 
     fn put_piece(&self, name: Name, body: &[u8]) -> Result<Put> {
-        self.writes()?.put_piece(name, body)
+        self.adds()?.put_piece(name, body)
     }
 
     fn put_soon(&self, name: Name, body: &[u8]) -> Result<Put> {
-        self.writes()?.put_soon(name, body)
+        self.adds()?.put_soon(name, body)
     }
 
     fn get_piece(&self, name: Name) -> Result<Option<Vec<u8>>> {
@@ -661,6 +668,10 @@ impl Host for Guest {
 
     fn have(&self, names: &[Name]) -> Result<Vec<Have>> {
         self.reads()?.have(names)
+    }
+
+    fn shows(&self, salt: &[u8; 32], names: &[Name]) -> Result<Vec<Option<[u8; 32]>>> {
+        self.reads()?.shows(salt, names)
     }
 
     fn leave(&self, pieces: &[Proof], go: bool) -> Result<()> {

@@ -10,6 +10,8 @@ const Servers = (() => {
   const away = () => can() && !!is().server;
   const address = (s) => s.address.replace(/:7390$/, '');
   const ask = (what, value = '') => real.storage(what, value);
+  /** The server of Avila Labs, where plans are sold. As long as there is none, nothing here speaks of plans. */
+  const ours = () => !!is().ours && is().at === is().ours, sells = () => can() && !!is().ours;
   const line = (t) => t && t[0].toUpperCase() + t.slice(1).replace(/\.$/, '') + '.';
 
   // ---- how it is -------------------------------------------------------------------------------------------------
@@ -23,7 +25,8 @@ const Servers = (() => {
   };
 
   const TAKEN = ['The server has your files under another key', 'What you add now is kept here and waits. If you didn’t change your key yourself, somebody else has it. Find the computer under Computers, and choose “It was stolen”.'];
-  const why = (p) => (p.trouble === 6 && /later key/.test(p.why) ? TAKEN : WHY[p.trouble]);
+  const OVER = ['Your plan is over', 'You can still open and download everything. What you add now is kept here, and is sent once you renew.'];
+  const why = (p) => (p.trouble === 6 && /later key/.test(p.why) ? TAKEN : p.trouble === 6 && /plan is over/.test(p.why) ? OVER : WHY[p.trouble]);
 
   /** What the line at the bottom says, or nothing if it is the same as without a server. */
   function status(waiting) {
@@ -74,21 +77,120 @@ const Servers = (() => {
       : S.safe && !uploading().length ? ['Everything is on it, encrypted. It can’t read any of it.'] : ['The last changes are on their way.'];
     if (p.on && !wrong) says.push(`Another computer with your key has moved them to ${address(p.on)}. This one still uses the old server until you go along.`);
     if (p.copying) says.push(`Copying what isn’t on this ${IT} yet, ${p.copying.done} of ${p.copying.all} pieces.`);
+    if (p.freeing) says.push(`Removing the copies here, ${p.freeing.done} of ${p.freeing.all} pieces.`);
     if (known && full.leaving) parts.push(['Removed, gone within 30 days', full.leaving, 'leaving']);
     const free = known ? (full.limit == null ? full.free : Math.max(0, Math.min(full.limit - full.used, full.free ?? Infinity))) : null;
     const open = known && !wrong && full.next === false && S.how === 'words' && !S.over; // nobody has said there which key comes next
-    return box(wrong ? wrong[0] : `Your files are on your server at ${address(p.server)}`, says,
-      h('div', { class: 'both' }, p.on && button('Go along', () => own(p.on)), h('button', { class: 'quiet edge', onclick: (e) => menu(e.currentTarget, [
+    const plan = known && full.plan;
+    if (plan && !wrong) says.push(plan.starting ? 'Your payment isn’t in a block of the blockchain yet. Your whole plan starts by itself when it is.' : `${isOver(plan) ? 'Your plan ended on' : 'Your plan goes until'} ${date(plan.until)}.`);
+    return box(wrong ? wrong[0] : ours() ? 'Your files are on the server of Avila Labs' : `Your files are on your server at ${address(p.server)}`, says,
+      h('div', { class: 'both' }, plan && button('Renew', buy, soon(plan) ? 'solid' : 'quiet edge'), p.on && button('Go along', () => own(p.on)), h('button', { class: 'quiet edge', onclick: (e) => menu(e.currentTarget, [
         ['Add another computer', another],
-        ['Change its address', newAddress],
+        !ours() && ['Change its address', newAddress],
         ['Move to another server', () => own()],
         [`Move back to this ${IT}`, home],
         [`Keep everything on this ${IT} too`, () => near(!p.near), p.near],
+        !p.near && [`Remove the copies on this ${IT}`, removeCopies],
         open && ['Protect it from a stolen computer', protect],
       ].filter(Boolean)) }, 'Change')),
       open && !isAway(p.at) && h('div', { class: 'holds-open' }, h('p', {}, 'If a computer of yours is stolen, whoever has it could take over your place on this server.'), button('Prevent that', protect)),
       free != null && bar(parts, free, full.limit));
   }
+
+  // ---- a plan ----------------------------------------------------------------------------------------------------
+
+  const DAY = 864e5, date = (t) => new Date(t * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+  const isOver = (plan) => plan.until * 1000 < Date.now(), soon = (plan) => plan.until * 1000 < Date.now() + 30 * DAY;
+  /** What this browser remembers of a plan: when somebody went to the page to pay, and which reminder they have seen. */
+  const kept = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
+  const STATE = { seen: 'Your payment is on its way.', waits: 'It’s paid. All places are taken at the moment, and yours opens as soon as one is free.', back: 'That payment was taken back, so there is no plan yet. You can pay again.' };
+
+  /** Where a plan is bought. The page for that opens in the browser, and this notices by itself when it was paid for. `start` is the first
+   *  start, where there are no files yet. */
+  async function buy(start) {
+    const box = dialog('server'), says = h('p', { class: 'hint', 'aria-live': 'polite' }, 'Connecting');
+    let timer = null, first = null, begun = false, done = false;
+    const close = button('Cancel', () => box.shut(), 'quiet'), show = (...parts) => box.replaceChildren(...parts);
+    box.addEventListener('close', () => { clearTimeout(timer); timer = -1; if (!done && !ours() && !start?.step) ask('stop').catch(() => {}); });
+    show(h('h2', {}, ours() ? 'Renew your plan' : 'A plan for your files'), says, h('div', { class: 'actions end' }, close));
+    box.showModal();
+    async function look() {
+      let r = null, wait = 10000;
+      try { r = await ask('plan'); } catch (e) { says.textContent = line(e.message); }
+      if (timer === -1) return; // closed meanwhile
+      if (r) {
+        forget();
+        if (r.order?.taken || r.plan && !r.plan.starting) kept.set('plan-waits', null);
+        const mine = r.place && (first ? r.plan?.until > (first.plan?.until || 0) : !ours());
+        if (mine) return bought(r);
+        if (!first) { first = r; offer(r); }
+        const state = r.why ? line(r.why) : STATE[r.order?.state];
+        says.textContent = state || (begun ? 'Waiting for your payment. You can close this, and Drive tells you when it’s there.' : '\u00a0');
+      }
+      timer = setTimeout(look, wait);
+    }
+    function offer(r) {
+      const page = `${r.page}/plan${ours() || r.plan ? `?renew=${r.renew}` : ''}#from=${r.secret}`, sats = (n) => `${n.toLocaleString()} sats`;
+      const go = h('a', { class: 'solid button', href: page, target: '_blank', rel: 'noreferrer', onclick: () => { begun = true; kept.set('plan-waits', String(Date.now())); go.textContent = 'Open the page again'; close.textContent = 'Close'; says.textContent = 'Waiting for your payment. You can close this, and Drive tells you when it’s there.'; } }, 'Go to the page');
+      show(h('h2', {}, ours() ? 'Renew your plan' : `${words.size(r.room)} for your files`),
+        h('p', {}, ours() && r.plan ? `${isOver(r.plan) ? 'It ended' : 'It goes until'} ${isOver(r.plan) ? 'on ' : ''}${date(r.plan.until)}. ${isOver(r.plan) ? 'Nothing has been removed.' : 'What you buy now is added after that, so you lose nothing by being early.'}` : `They’re kept on the server of Avila Labs. Everything is encrypted before it leaves this ${IT}, so nobody there can read it. Your ${Phone ? 'computers have' : 'other computers have'} the same files.`),
+        r.prices.length ? h('dl', { class: 'prices' }, r.prices.map((p) => h('div', {}, h('dt', {}, p.months === 12 ? 'One year' : words.count(p.months, 'month')), h('dd', {}, sats(p.sats), p.dollars ? h('span', {}, `about $${p.dollars}`) : '')))) : '',
+        h('p', { class: 'note' }, 'You pay on a page in your browser, with bitcoin or a card. The page gets a random number from Drive and never your key. Nothing renews by itself.'),
+        says, h('div', { class: 'actions end' }, close, go));
+    }
+    function bought(r) {
+      clearTimeout(timer);
+      if (ours()) {
+        done = true;
+        show(h('h2', {}, 'Thank you'), h('p', {}, r.plan.starting ? 'Your payment is on its way, and nothing changes for you meanwhile. The new time is added when the payment is in a block.' : `Your plan goes until ${date(r.plan.until)} now.`), h('div', { class: 'actions end' }, button('Done', () => box.shut(), 'solid')));
+        return render();
+      }
+      if (start?.step) { done = true; box.shut(); start.opening(); return void said(ask('begin')); }
+      done = true; // from here on the next question stops it if somebody says no
+      agree(box, r);
+    }
+    look();
+  }
+
+  /** Looks now and then whether something was paid for, and how long the plan still goes. Only for somebody who has one or went to buy one. */
+  let looked = 0;
+  async function mind(now) {
+    if (now) looked = 0; // the test doesn't wait
+    if (!sells() || !S.online || !S.ready || document.querySelector('dialog[open]')) return;
+    const waits = +kept.get('plan-waits') || 0, late = Date.now() - waits > 40 * DAY;
+    if (waits && late) kept.set('plan-waits', null);
+    const paying = waits && !late, often = paying || full?.plan?.starting ? 5 * 6e4 : 6 * 36e5;
+    if (!ours() && !paying || is().next && !ours() || looked && Date.now() - looked < often) return remind();
+    looked = Date.now();
+    try {
+      if (ours() && !paying && !full?.plan?.starting) full = await ask('full');
+      else {
+        const before = full?.plan, r = await ask('plan');
+        if (r.plan && !r.plan.starting) kept.set('plan-waits', null);
+        if (ours()) full = await ask('full');
+        else {
+          await ask('stop');
+          if (r.place) toast('Your plan is there', 'Use it', buy);
+        }
+        if (ours() && r.plan && before && r.plan.until > before.until && !r.plan.starting) toast(`Your plan goes until ${date(r.plan.until)} now`);
+      }
+    } catch { looked = Date.now() - often + 6e4; } // again in a minute
+    remind();
+  }
+  /** A line above the files, 30, 7 and 1 days before the end and after it. Somebody who takes it away sees it again at the next of these. */
+  function remind() {
+    const plan = ours() && full?.plan, left = plan && !plan.starting && (plan.until * 1000 - Date.now()) / DAY, old = $('#plan-line');
+    const step = !plan || plan.starting || left > 30 ? null : left > 7 ? 30 : left > 1 ? 7 : left > 0 ? 1 : plan.writes * 1000 > Date.now() ? 0 : -14;
+    const sig = step == null || kept.get('plan-told') === `${plan.until} ${step}` ? null : `${plan.until} ${step}`;
+    if ((old?.dataset.sig || null) === sig) return;
+    old?.remove();
+    if (!sig) return;
+    const text = step > 0 ? `Your plan ends on ${date(plan.until)}.` : step === 0 ? `Your plan ended on ${date(plan.until)}. Everything goes on working until ${date(plan.writes)}.` : `Your plan is over. You can open and download your files until ${date(plan.gone)}, and after that they’re removed from the server.`;
+    $('#page').before(h('div', { id: 'plan-line', role: 'status', 'data-sig': sig }, h('p', {}, text), button('Renew', buy, 'solid'), button('Not now', () => { kept.set('plan-told', sig); remind(); }, 'quiet')));
+  }
+  setInterval(() => mind(), 5000);
+  /** For the test, as if the plan ended in so many days. */
+  const pretend = (days) => { const until = Date.now() / 1000 + days * 86400; full.plan = { until, writes: until + 14 * 86400, gone: until + 104 * 86400 }; looked = Date.now(); remind(); };
 
   let last = null;
   /** What the box says is made anew whenever the line at the bottom is, so that both say the same. Its buttons stay, as a menu may be open. */
@@ -166,6 +268,18 @@ const Servers = (() => {
     box.showModal();
   }
 
+  function removeCopies() {
+    const box = dialog();
+    box.append(h('h2', {}, `Remove the copies on this ${IT}?`), h('p', {}, `Your files stay on ${address(is().server)}, and after this they only open here with a connection to it.`),
+      h('p', {}, 'Drive removes a copy only after the server has shown that it has the same, whole.'), ...(Phone ? [] : [h('p', { class: 'note' }, 'Files in your Allodial Drive folder stay where they are.')]),
+      h('div', { class: 'actions end' }, button('Cancel', () => box.shut(), 'quiet'), button('Remove them', () => {
+        box.shut();
+        said(ask('free').then((r) => toast(r.stay ? `${words.size(r.bytes)} removed. ${words.count(r.stay, 'piece')} stayed, since the server couldn’t show that it has ${r.stay === 1 ? 'it' : 'them'}`
+          : r.stopped ? `${words.size(r.bytes)} removed. The rest stays, since something new has to be sent first` : r.bytes ? `${words.size(r.bytes)} on this ${IT} are free again` : `There were no copies on this ${IT}`)));
+      }, 'solid')));
+    box.showModal();
+  }
+
   // ---- the sheet -------------------------------------------------------------------------------------------------
 
   const SHEETS = {
@@ -180,7 +294,7 @@ const Servers = (() => {
     if (away()) return which === 'computers' ? another() : toast(S.online && S.safe ? 'It’s on your server' : 'It’s on its way to your server');
     if (is().next?.begun) return which === 'computers' ? another() : toast('Your files are on their way to your server');
     const [title, text] = SHEETS[which], box = dialog();
-    box.append(h('h2', {}, title), h('p', {}, text), h('div', { class: 'actions end' }, button('Not now', () => box.shut(), 'quiet'), button('Use my own server', () => { box.shut(); own(); }, 'solid')));
+    box.append(h('h2', {}, title), h('p', {}, text), h('div', { class: 'actions end' }, button('Not now', () => box.shut(), 'quiet'), button('Use my own server', () => { box.shut(); own(); }, sells() ? 'quiet edge' : 'solid'), sells() && button('See the plan', () => { box.shut(); buy(); }, 'solid') || ''));
     box.showModal();
   }
   /** A line for a menu, only where there is no server yet. */
@@ -218,50 +332,52 @@ const Servers = (() => {
         try {
           const r = await ask('look', on.code);
           if (!r.same && !r.knows) { await ask('stop'); throw new Error('That server has nothing under your key, so Drive doesn’t go there'); }
-          r.same ? box.shut() : agree(r);
+          r.same ? box.shut() : agree(box, r);
         } catch (e) { hint.textContent = line(e.message); ok.disabled = false; }
       }, 'solid');
       box.append(h('h2', {}, `Go along to ${address(on)}?`), h('p', {}, 'Another computer with your key says that your files are on that server now. If you didn’t move them yourself, don’t go along, and look under Computers for one that you don’t know.'),
         hint, h('div', { class: 'actions end' }, button('Not now', () => box.shut(), 'quiet'), ok));
       return box.showModal();
     }
-    const f = codeField((r) => (r.same ? (box.shut(), toast('This is the server that you use')) : agree(r)));
+    const f = codeField((r) => (r.same ? (box.shut(), toast('This is the server that you use')) : agree(box, r)));
     box.addEventListener('close', f.shut);
     box.append(h('h2', {}, away() ? 'Move to another server' : 'Use my own server'), ...HOW(), f.eyeAt, f.field, f.hint, h('div', { class: 'actions end' }, button('Cancel', () => box.shut(), 'quiet'), f.scan || '', f.ok));
     box.showModal();
     f.field.focus();
-    function agree({ server, knows }) {
-      let yes = false;
-      box.addEventListener('close', () => yes || ask('stop').catch(() => {}));
-      const there = knows?.limit != null ? knows.limit - knows.used : knows?.free, what = h('p', {}), tight = h('p', { class: 'hint', role: 'alert' });
-      const asks = S.how === 'words' && (knows ? knows.next === false : true);
-      const begin = () => { yes = true; box.shut(); said(ask('yes')); S.view === 'storage' ? toast('Your files are on their way to your server') : toast('Your files are on their way to your server', 'Look', () => go('storage')); };
-      const move = button('', () => (asks ? lastly() : begin()), 'solid');
-      // More can come in from the folder while this is open, and it has to be right when somebody says yes.
-      const count = () => {
-        const [files, size] = all();
-        what.textContent = files ? `${words.count(files, 'file')}, ${words.size(size)}, will be sent there, encrypted. Until all of it is there, everything stays as it is.` : 'There is nothing here to send yet. What you add from now on goes there, encrypted.';
-        tight.textContent = there != null && size > there ? `There is only room for ${words.size(there)}, so not all of it can be sent.` : '';
-        move.textContent = files ? 'Move them' : 'Use it';
-      }, again = setInterval(count, 500);
-      count();
-      box.addEventListener('close', () => clearInterval(again));
-      box.replaceChildren(h('h2', {}, `Connected to ${address(server)}`), h('p', {}, knows ? `Your key has a place on it already, with ${words.size(knows.used)}. What is there and what is here come together.` : 'This server has no files of yours yet.'),
-        what, away() ? h('p', { class: 'note' }, `Your other computers hear where your files are, and each one asks before it goes along. What is on ${address(is().server)} stays there, encrypted, until whoever runs it removes it.`) : '', tight, h('div', { class: 'actions end' }, button('Not now', () => box.shut(), 'quiet'), move));
-      function lastly() {
-        clearInterval(again);
-        const f = wordsField(async (w) => { await ask('next', w); begin(); }, move.textContent);
-        box.replaceChildren(h('h2', {}, 'Type your key once'), h('p', {}, ONCE), h('p', { class: 'note' }, 'Drive tells the server which key of yours comes next, and then forgets your words. You can also do this later, under Storage.'),
-          h('div', { class: 'typing' }, f.area, f.hint), h('div', { class: 'actions end' }, button('Leave it out', begin, 'quiet'), f.ok));
-        f.area.focus();
-      }
+  }
+
+  /** The last question before anything goes to a server. */
+  function agree(box, { server, knows, plan }) {
+    let yes = false;
+    box.addEventListener('close', () => yes || ask('stop').catch(() => {}));
+    const there = knows?.limit != null ? knows.limit - knows.used : knows?.free, what = h('p', {}), tight = h('p', { class: 'hint', role: 'alert' });
+    const asks = S.how === 'words' && (knows ? knows.next === false : true);
+    const begin = () => { yes = true; box.shut(); said(ask('yes')); S.view === 'storage' ? toast('Your files are on their way to your server') : toast('Your files are on their way to your server', 'Look', () => go('storage')); };
+    const move = button('', () => (asks ? lastly() : begin()), 'solid');
+    // More can come in from the folder while this is open, and it has to be right when somebody says yes.
+    const count = () => {
+      const [files, size] = all();
+      what.textContent = files ? `${words.count(files, 'file')}, ${words.size(size)}, will be sent there, encrypted. Until all of it is there, everything stays as it is.` : 'There is nothing here to send yet. What you add from now on goes there, encrypted.';
+      tight.textContent = there != null && size > there ? `There is only room for ${words.size(there)}, so not all of it can be sent.` : '';
+      move.textContent = files ? 'Move them' : 'Use it';
+    }, again = setInterval(count, 500);
+    count();
+    box.addEventListener('close', () => clearInterval(again));
+    box.replaceChildren(h('h2', {}, plan ? 'Your plan is there' : `Connected to ${address(server)}`), h('p', {}, plan && !knows?.used ? `You have ${words.size(knows?.limit || 0)} on the server of Avila Labs.` : knows ? `Your key has a place on it already, with ${words.size(knows.used)}. What is there and what is here come together.` : 'This server has no files of yours yet.'),
+      what, away() ? h('p', { class: 'note' }, `Your other computers hear where your files are, and each one asks before it goes along. What is on ${address(is().server)} stays there, encrypted, until whoever runs it removes it.`) : '', tight, h('div', { class: 'actions end' }, button('Not now', () => box.shut(), 'quiet'), move));
+    function lastly() {
+      clearInterval(again);
+      const f = wordsField(async (w) => { await ask('next', w); begin(); }, move.textContent);
+      box.replaceChildren(h('h2', {}, 'Type your key once'), h('p', {}, ONCE), h('p', { class: 'note' }, 'Drive tells the server which key of yours comes next, and then forgets your words. You can also do this later, under Storage.'),
+        h('div', { class: 'typing' }, f.area, f.hint), h('div', { class: 'actions end' }, button('Leave it out', begin, 'quiet'), f.ok));
+      f.area.focus();
     }
   }
 
   function another() {
     const box = dialog('server');
-    box.append(h('h2', {}, 'Add another computer'), h('p', {}, 'Install Drive there and choose “My files are on a server” when it starts. It asks for the code of your server, and then for the same Allodial Key as here.'),
-      h('p', { class: 'note' }, 'The code is the one that you used here, or a new one from the server. The key decides whose files open, and the code only finds the server.'), h('div', { class: 'actions end' }, button('Done', () => box.shut(), 'solid')));
+    box.append(h('h2', {}, 'Add another computer'), h('p', {}, `Install Drive there and choose “My files are on a server” when it starts. ${ours() ? 'Then choose “I have a plan from Avila Labs”, and use' : 'It asks for the code of your server, and then for'} the same Allodial Key as here.`),
+      ours() ? '' : h('p', { class: 'note' }, 'The code is the one that you used here, or a new one from the server. The key decides whose files open, and the code only finds the server.'), h('div', { class: 'actions end' }, button('Done', () => box.shut(), 'solid')));
     box.showModal();
   }
 
@@ -283,7 +399,11 @@ const Servers = (() => {
   function first(at) {
     const f = codeField(async (r) => { if (!r.same) await ask('first'); at.then(r.server); });
     const back = button('Back', () => { f.shut(); at.back(); }, 'quiet');
-    at.step(h('h1', {}, 'Connect to your server'), h('p', {}, 'Type or paste its code. It’s the one that you used on your other computer, or a new one from whoever runs the server.'), f.eyeAt, f.field, f.hint, h('div', { class: 'actions' }, back, f.scan || '', f.ok));
+    const mine = sells() && button('I have a plan from Avila Labs', async (e) => {
+      e.target.disabled = true; f.hint.textContent = 'Connecting';
+      try { const r = await ask('ours'); f.shut(); await ask('first'); at.then(r.server); } catch (x) { f.hint.textContent = line(x.message); e.target.disabled = false; }
+    }, 'link');
+    at.step(h('h1', {}, 'Connect to your server'), h('p', {}, 'Type or paste its code. It’s the one that you used on your other computer, or a new one from whoever runs the server.'), f.eyeAt, f.field, f.hint, mine || '', h('div', { class: 'actions' }, back, f.scan || '', f.ok));
     f.field.focus();
   }
   const chosen = () => (can() && (is().chosen ? is().next : is().server)) || null;
@@ -295,6 +415,7 @@ const Servers = (() => {
       const f = codeField(async () => { at.opening(); await ask('begin'); });
       return at.step(h('h1', {}, 'The server didn’t let you in'), h('p', {}, line(p.failed)), h('p', {}, 'Each code opens one place, for one key. Whoever runs the server makes a new one with allodial-drive place FOLDER.'), f.eyeAt, f.field, f.hint, here, h('div', { class: 'actions' }, leave, f.scan || '', f.ok));
     }
+    if (p.ours && p.at === p.ours) return at.step(h('h1', {}, 'This key has no plan yet'), h('p', {}, 'If you bought one, you used another key for it. With this key you can begin a new one.'), here, h('div', { class: 'actions' }, leave, button('See the plan', () => buy(at), 'solid')));
     at.step(h('h1', {}, 'Your key is new to this server'), h('p', {}, `${address(p.server)} has no files for this key yet. If you have files there, you used another key for them.`), here, h('div', { class: 'actions' }, leave, button('Begin here', () => { at.opening(); said(ask('begin')); }, 'solid')));
   }
 
@@ -302,14 +423,15 @@ const Servers = (() => {
   function changed(place) {
     const now = JSON.stringify(place), was = before;
     before = now;
-    if (place?.moved && !S.place?.moved) toast(place.server ? `Your files are on ${address(place.server)} now` : `Your files are on this ${IT} now`);
+    if (place?.moved && !S.place?.moved) toast(place.server ? `Your files are on ${place.at === place.ours ? 'the server of Avila Labs' : address(place.server)} now` : `Your files are on this ${IT} now`);
+    if (place?.at !== S.place?.at) looked = 0;
     if (place?.at !== S.place?.at || place?.notes !== S.place?.notes) [full, asked] = [null, 0];
     return now !== was;
   }
 
   /** What Computers says about the connection. */
-  const connection = () => (away() ? `Your files are on your server at ${address(is().server)}. It gets everything encrypted, and never sees what your files are or what they are called. It can see the address that you connect from and when.`
+  const connection = () => (away() ? `Your files are on ${ours() ? 'the server of Avila Labs' : `your server at ${address(is().server)}`}. It gets everything encrypted, and never sees what your files are or what they are called. It can see the address that you connect from and when.`
     : `Nothing leaves this ${IT}. ${Phone ? 'Drive' : 'A program here'} keeps everything encrypted.`);
 
-  return { can, away, status, says, section, sheet, entry, first, chosen, stranger, changed, connection, address, taken, left };
+  return { can, away, status, says, section, sheet, entry, first, chosen, stranger, changed, connection, address, taken, left, mind, pretend };
 })();

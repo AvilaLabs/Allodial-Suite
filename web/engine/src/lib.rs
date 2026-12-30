@@ -10,9 +10,10 @@ use std::sync::{Arc, Mutex};
 use suite_core::crypto::{open_note, open_piece, piece_name, seal_note, seal_piece, sha256, th, Hash, Key, Seal};
 use suite_core::cut::cut;
 use suite_core::device;
-use suite_core::host::{Have, Host, Name};
+use suite_core::host::{Have, Host, Name, Plan, Room};
 use suite_core::keys::Numbered;
 use suite_core::model::{FileData, Id};
+use suite_core::plan::{self, List, State};
 use suite_core::rows::{
     hex, in_use, is_readable, known_host, known_keys, note_keys, place_id, place_secret, Keep, Outside,
 };
@@ -20,7 +21,7 @@ use suite_core::share::{self, Offer, Sharing};
 use suite_core::web::{Change, New, Web};
 use suite_core::wire::{Reader, Writer};
 use suite_core::{keys, part, Fail, Result};
-use suite_host::{read_piece, refused, within, Ask, Carry, Far};
+use suite_host::{read_piece, refused, within, Ask, Carry, Far, SHOWN};
 
 /// Keys are copied from one list to the next, and no list wipes itself when it goes. So blocks are wiped as they are given back. The
 /// longest list of keys is an answer of the Allodial Key app, with 36 bytes for each. Larger blocks than this hold pieces of files and
@@ -608,7 +609,7 @@ impl Engine {
                 device::scrub();
                 format!("\"{}\"", self.sharing()?).into()
             }
-            40..=50 => self.about_places(what, r)?,
+            40..=50 | 52 | 55 => self.about_places(what, r)?,
             51 => {
                 // Somebody has thought better of it, so the keys that were given go.
                 self.given = None;
@@ -638,6 +639,68 @@ impl Engine {
         Ok((at, place_secret(web.roots().last().expect("there is always one in use"), &at)))
     }
 
+    /// The key in use, also before Drive is open with it, and after it those from before.
+    fn roots_now(&self) -> Result<Vec<Key>> {
+        Ok(match (&self.web, &self.given) {
+            (Some(w), _) => w.roots().iter().rev().copied().collect(),
+            (None, Some(g)) => vec![g.keys[if g.how == How::App { g.keys.len() - 1 } else { 0 }].1],
+            _ => return Err(odd()),
+        })
+    }
+
+    fn plan_at(&mut self, at: &Name) -> Result<String> {
+        let roots = self.roots_now()?;
+        let host = door().place(at, &place_secret(&roots[0], at))?.ok_or_else(odd)?;
+        let how = |r: Result<Room>| match r {
+            Err(Fail::Stranger(_)) => Ok(None),
+            r => r.map(Some),
+        };
+        let (shop, mut room, mut why) = (host.plans()?, how(host.how())?, None);
+        let list = List::read(&shop.list).ok_or_else(|| Fail::Host("has a list that can't be read".into()))?;
+        // Somebody may have changed their key after they paid.
+        let order = roots.iter().find_map(|k| list.order(&plan::secret(k, at, shop.bought)));
+        // The first days are only worth something to somebody whose time is almost over.
+        let soon = |r: &Room| r.plan.is_some_and(|p| p.until < r.time + 2 * 86_400);
+        let code = order.and_then(|o| o.full.or(o.start.filter(|_| room.as_ref().is_none_or(soon))));
+        let mut bought = shop.bought;
+        if let (Some(code), true) = (code, room.as_ref().is_none_or(|r| r.plan.is_some())) {
+            match host.redeem(&code) {
+                Ok(r) => {
+                    room = Some(r);
+                    bought += u32::from(code[0] > 0);
+                }
+                // The other computer may have been faster, and all of it can be tried again.
+                Err(e) if e.kind().is_some_and(|k| k.0 == 4) => return Err(e),
+                Err(e) => why = Some(e.to_string()),
+            }
+        }
+        let none = || "null".to_string();
+        let order = order.map_or_else(none, |o| {
+            let state = match o.state {
+                State::Seen => "seen",
+                State::Paid => "paid",
+                State::Waits => "waits",
+                State::Back => "back",
+            };
+            format!("{{\"state\":\"{state}\",\"months\":{},\"taken\":{}}}", o.months, bought > shop.bought)
+        });
+        let prices = list.prices.iter().map(|p| {
+            let (months, sats, dollars, card) = (p.months, p.sats, p.dollars, p.card);
+            format!("{{\"months\":{months},\"sats\":{sats},\"dollars\":{dollars},\"card\":{card}}}")
+        });
+        Ok(format!(
+            "{{\"page\":{},\"room\":{},\"secret\":\"{}\",\"renew\":\"{}\",\"prices\":[{}],\"order\":{order},\"plan\":{},\"place\":{},\"why\":{}}}",
+            text(&shop.page),
+            shop.room,
+            hex(&plan::secret(&roots[0], at, bought)),
+            hex(&list.renew),
+            prices.collect::<Vec<_>>().join(","),
+            plan_text(room.as_ref().and_then(|r| r.plan)),
+            room.is_some(),
+            why.as_deref().map_or_else(none, text),
+        ))
+    }
+
     /// Where the files are, and bringing them somewhere else.
     #[inline(never)]
     fn about_places(&mut self, what: u32, r: &mut Reader) -> Result<Vec<u8>> {
@@ -663,11 +726,7 @@ impl Engine {
             // Opens a place there for this key.
             42 => {
                 let (at, word) = r.array().zip(r.array()).ok_or_else(odd)?;
-                let root = match (&self.web, &self.given) {
-                    (Some(w), _) => *w.roots().last().expect("there is always one in use"),
-                    (None, Some(g)) => g.keys[if g.how == How::App { g.keys.len() - 1 } else { 0 }].1,
-                    _ => return Err(odd()),
-                };
+                let root = self.roots_now()?[0];
                 let host = door().place(&at, &place_secret(&root, &at))?.ok_or_else(odd)?;
                 host.let_in(&word).map_err(|e| match e {
                     Fail::Stranger(m) => Fail::Disk(format!("The server {m}.")),
@@ -732,6 +791,30 @@ impl Engine {
                 let at = r.array().ok_or_else(odd)?;
                 let names = self.web()?.lacking_at(&at)?;
                 format!("[{}]", names.iter().map(|n| text(n)).collect::<Vec<_>>().join(",")).into()
+            }
+            // Removes the copies here of what the server shows to have, some at a time. Never while something here isn't there yet.
+            52 => {
+                let from = r.num().ok_or_else(odd)? as usize;
+                let web = self.web()?;
+                let (at, all_there) = (web.at(), web.status().online && web.status().safe && !web.is_elsewhere());
+                if at == [0; 32] || !all_there || !self.sending.is_empty() {
+                    return Err(Fail::Disk("Not everything is on the server yet, so nothing was removed.".into()));
+                }
+                if from == 0 {
+                    self.moving = self.web()?.all_pieces();
+                }
+                let some: Vec<Name> =
+                    self.moving.iter().skip(from).take(SHOWN).map(|(key, hash)| piece_name(key, hash)).collect();
+                let mut salt = [0; 32];
+                fill(&mut salt);
+                let (bytes, stay) = self.web()?.host_at(&at)?.only_there(&salt, &some)?;
+                let (all, next) = (self.moving.len(), from + some.len());
+                format!("{{\"all\":{all},\"next\":{next},\"bytes\":{bytes},\"stay\":{stay}}}").into()
+            }
+            // What is known about a plan at that host, and where to buy one. If it was paid for, it is taken here at once.
+            55 => {
+                let at = r.array().ok_or_else(odd)?;
+                self.plan_at(&at)?.into()
             }
             _ => {
                 let web = self.web()?;
@@ -1238,7 +1321,17 @@ fn how_full(host: &dyn Host) -> Result<String> {
     let or = |n: Option<u64>| n.map_or("null".into(), |n| n.to_string());
     let (used, leaving, limit, free) = (r.used, r.leaving, or(r.limit), or(r.free));
     let next = r.next.map_or("null".into(), |n| n.to_string());
-    Ok(format!("{{\"used\":{used},\"leaving\":{leaving},\"limit\":{limit},\"free\":{free},\"next\":{next}}}"))
+    let plan = plan_text(r.plan);
+    Ok(format!(
+        "{{\"used\":{used},\"leaving\":{leaving},\"limit\":{limit},\"free\":{free},\"next\":{next},\"plan\":{plan}}}"
+    ))
+}
+
+fn plan_text(p: Option<Plan>) -> String {
+    p.map_or("null".into(), |p| {
+        let (until, writes, gone, starting) = (p.until, p.writes, p.gone, p.starting);
+        format!("{{\"until\":{until},\"writes\":{writes},\"gone\":{gone},\"starting\":{starting}}}")
+    })
 }
 
 /// As JSON has it.

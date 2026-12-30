@@ -8,7 +8,7 @@ const PIECE = 1024 * 1024 - 20;
 const ASK = { open: 0, round: 1, beat: 2, writes: 3, view: 4, begin: 5, part: 6, forget: 7, change: 8, count: 9, want: 10, unseal: 11, next: 12, remove: 13, key: 14, newWords: 15, askApp: 16, roots: 17, keep: 18, goOn: 19, password: 20, check: 21, cut: 22, sealDraft: 23, openDraft: 24, signNew: 25, signRead: 26, signYes: 27, signUse: 28, signMay: 29, signLook: 30, signGive: 31, signOver: 32, drawing: 33, forApp: 34, share: 35 };
 
 // These are about where the files are.
-Object.assign(ASK, { use: 40, knows: 41, letIn: 42, lacks: 43, bring: 44, pass: 45, stale: 46, full: 47, where: 48, nameNext: 49, lacking: 50, drop: 51 });
+Object.assign(ASK, { use: 40, knows: 41, letIn: 42, lacks: 43, bring: 44, pass: 45, stale: 46, full: 47, where: 48, nameNext: 49, lacking: 50, drop: 51, free: 52, plan: 55 });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const text = (s) => new TextEncoder().encode(s), words = (b) => new TextDecoder().decode(b);
@@ -577,8 +577,41 @@ async function keepHere() {
   }
 }
 
+/** Removes the copies here, as far as the server shows that it has the same. What the engine finds unsent ends it, and what is gone by then
+ *  can be had from the server. */
+async function freeHere() {
+  const ready = () => place.server && !place.near && !moves && !place.next?.begun && place.notes === place.at && state.online && state.safe && counts === dirty && !last.size;
+  const wait = 'Not everything is on the server yet, so nothing was removed.';
+  if (place.near) throw new Refused('Everything is to be kept on this computer too, so nothing was removed.');
+  if (!ready()) throw new Refused(wait);
+  let bytes = 0, stay = 0;
+  try {
+    for (let from = 0, all = 1; from < all; ) {
+      if (!ready()) { if (!from) throw new Refused(wait); return { bytes, stay, stopped: true }; }
+      const r = told('free', new Bytes().num(from));
+      bytes += r.bytes; stay += r.stay; all = r.all; from = r.next;
+      place = { ...place, freeing: from < all ? { done: from, all } : null };
+      say({ ...state });
+      await sleep(0);
+    }
+    return { bytes, stay };
+  } finally { place = { ...place, freeing: null }; say({ ...state }); }
+}
+
+/** What is known about a plan at the server of Avila Labs. If it was paid for, there is a place for this key after this. */
+async function planThere() {
+  const { ours } = place;
+  if (!ours) throw new Refused('No plans are sold yet');
+  if (place.at !== ours && place.next?.at !== ours) await askStorage('ours');
+  const r = told('plan', new Bytes().raw(unhex(ours)));
+  return { ...r, server: place.at === ours ? place.server : place.next, knows: r.place && db && how ? JSON.parse(words(call('knows', new Bytes().raw(unhex(ours))))) : null };
+}
+
 /** `look` reads a code and connects, and nothing about the files goes there. `yes` is for all that comes after. */
 async function doStorage(what, value) {
+  if (what === 'free') return freeHere();
+  if (what === 'plan') return planThere();
+  if (what === 'ours') return { server: (await askStorage('ours')).next };
   if (what === 'home') await askStorage('home');
   else if (what === 'look') {
     const s = await askStorage('look ' + value.trim());

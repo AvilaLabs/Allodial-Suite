@@ -89,6 +89,7 @@ main { display: flex; flex-direction: column; min-height: 0; background: var(--m
 .path i { font-style: normal; font-size: 20px; color: var(--line); }
 .actions { display: flex; align-items: center; gap: 2px; flex: none; }
 .actions.end { justify-content: flex-end; margin-top: 24px; gap: 4px; }
+a.button { display: inline-block; text-decoration: none; }
 .quiet, .solid { padding: 7px 14px; border-radius: 99px; white-space: nowrap; transition: background .12s, color .12s; }
 .quiet { color: var(--mid); }
 .quiet:hover:enabled { background: var(--on); color: var(--ink); }
@@ -278,6 +279,13 @@ button.mark:hover { transform: scale(1.25); }
 .holds-open { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 18px; padding-top: 16px; border-top: 1px solid light-dark(#c9dcec, #274052); }
 .holds-open p { color: var(--mid); line-height: 1.5; }
 .holds-open button { flex: none; }
+#plan-line { display: flex; align-items: center; gap: 8px; margin: 0 0 18px; padding: 12px 14px 12px 22px; border-radius: 18px; background: light-dark(#fdf0d5, #33290f); }
+#plan-line p { flex: 1; line-height: 1.5; }
+.prices { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 18px 0; }
+.prices div { padding: 14px 18px; border-radius: 16px; background: light-dark(#e6f0f9, #16242f); }
+.prices dt { color: var(--mid); }
+.prices dd { margin: 4px 0 0; font-size: 20px; }
+.prices span { display: block; margin-top: 2px; font-size: 14px; color: var(--mid); }
 .room { margin-top: 26px; }
 .room-says { display: flex; justify-content: space-between; gap: 16px; }
 .room-says span + span { color: var(--mid); }

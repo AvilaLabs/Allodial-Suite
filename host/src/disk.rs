@@ -420,6 +420,18 @@ impl DiskHost {
         }
     }
 
+    /// Deletes a copy at once. Only for pieces that are kept somewhere else, and somebody has to have made sure of that.
+    pub(crate) fn drop_copy(&self, name: &Name) -> Result<u64> {
+        self.in_turn(name, || {
+            self.stays(name)?;
+            let p = self.path("pieces", name);
+            let n = size(&p)?;
+            gone(fs::remove_file(p))?;
+            self.count(|c| _ = c.used.fetch_sub(n, Relaxed));
+            Ok(n)
+        })
+    }
+
     fn new_folder(p: &Path) -> Result<()> {
         let up = p.parent().expect("inside a folder");
         if !up.is_dir() {
@@ -597,6 +609,14 @@ impl Host for DiskHost {
             false => Have::No,
         };
         Ok(names.iter().map(how).collect())
+    }
+
+    fn shows(&self, salt: &[u8; 32], names: &[Name]) -> Result<Vec<Option<[u8; 32]>>> {
+        let show = |n: &Name| {
+            let there = self.read_piece(n)?.filter(|_| !self.mark(n).is_file());
+            Ok(there.map(|b| sha256(&[&salt[..], &b].concat())))
+        };
+        names.iter().map(show).collect()
     }
 
     fn leave(&self, pieces: &[Proof], go: bool) -> Result<()> {

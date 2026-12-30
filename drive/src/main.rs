@@ -144,13 +144,18 @@ fn serve(folder: &Path, address: &str) -> Result<()> {
     println!("Stop with Ctrl-C at any moment. Starting it again goes on where it was.");
     let places = Arc::new(places);
     if places.sells() {
-        println!("Plans are sold here. `plans` in the folder says where.");
+        println!(
+            "Plans are sold here, as `plans` in the folder says. Programs find this server by ALLODIAL_PLANS={}",
+            way.letters()
+        );
         let places = places.clone();
         std::thread::spawn(move || {
-            for minute in 1.. {
+            let mut minute = 0u64;
+            loop {
+                minute += 1;
                 let _ = places.hear(); // whoever asks for the list is told what is wrong
                 std::thread::sleep(Duration::from_secs(60));
-                if minute % (24 * 60) == 0 {
+                if minute.is_multiple_of(24 * 60) {
                     match places.tidy() {
                         Ok(0) => {}
                         Ok(n) => println!("{n} places were removed, since their plans ended more than 104 days ago."),

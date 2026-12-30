@@ -436,6 +436,12 @@ it. It doesn't say that everything is safe until one of them has sent the rest, 
 connection. A piece only counts as stored when the server has it. On a computer that joins later nothing is kept, unless you turn it on under
 Storage. Then it copies everything.
 
+You can remove the copies on this computer under Storage, and then your files only open with a connection to the server. That isn't offered while everything is to
+be kept on this computer too, so you turn that off first. Drive doesn't take the server's word that it has a piece. It sends 32 random bytes, and the server answers
+with a hash of those and of everything it has stored under that name. The program here works out the same from its own copy, and removes that copy only if both
+agree. A piece that is damaged at the server, or on its way out there, stays here. Nothing is removed while something still waits to be sent or while files are
+moving. What is in your Allodial Drive folder stays there in any case.
+
 **Moving to another server** works the same way, and so does moving back to this computer. Drive copies every piece first, from the old server too if this
 computer doesn't have it, and only then goes over. Before that it writes into the notes at the old server where your files are now. Your other
 computers read this and show it, and each of them goes on using the old server until you press "Go along" there. A stolen computer could write the same thing, which is
@@ -479,7 +485,6 @@ same one with a new code. Your other computers go the same way.
 
 ## 13. What is missing
 
-- **The copy that stays on this computer** can't be removed yet.
 - **A browser** can't use a server for files without a program on the same computer.
 - **A server at home** can be reached from outside only if you open a port in your router. Drive doesn't do that for you.
 - **The Allodial Key app has no release yet.** Until it has one, make your key in Drive. The program for the terminal only has the public test words.
