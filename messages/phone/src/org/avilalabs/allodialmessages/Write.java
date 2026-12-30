@@ -27,6 +27,9 @@ final class Write extends LinearLayout {
     private final FrameLayout box, room, line;
     private final ImageView send, mic, plus;
     final Tray tray;
+    private final Mentions mentions;
+    /** Says who is new in the group. */
+    private final LinearLayout newcomer;
     private final Spring ready = new Spring(0, .003f, this::swap), open = new Spring(0, .003f, this::opened);
     private Record record;
     /** What the strip is about. */
@@ -49,6 +52,16 @@ final class Write extends LinearLayout {
         open.like(.3f, .9f);
         int side = Look.dp(on, 6);
         setPadding(0, 0, 0, 0);
+        field = new Field(on);
+        mentions = new Mentions(talk, field);
+        LayoutParams over = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        over.setMargins(Look.dp(on, 12), 0, Look.dp(on, 12), Look.dp(on, 4));
+        newcomer = Look.row(on);
+        newcomer.setPadding(Look.dp(on, 20), 0, Look.dp(on, 6), 0);
+        newcomer.setMinimumHeight(Look.dp(on, 50));
+        newcomer.setVisibility(GONE);
+        addView(newcomer, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        addView(mentions.box, over);
         strip = Look.row(on);
         strip.setPadding(Look.dp(on, 20), 0, Look.dp(on, 6), 0);
         room = new FrameLayout(on);
@@ -67,7 +80,6 @@ final class Write extends LinearLayout {
         GradientDrawable shape = Look.round(on.getColor(R.color.main), Look.dp(on, 23));
         shape.setStroke(Look.dp(on, 1), ink.line);
         box.setBackground(shape);
-        field = new Field(on);
         // Nothing that is to disappear stays behind in what the keyboard knows.
         field.learns = () -> talk.timer() == 0;
         field.setHint("Message");
@@ -123,6 +135,8 @@ final class Write extends LinearLayout {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void afterTextChanged(Editable e) {
+                mentions.whole(e);
+                mentions.look();
                 look();
                 if (!quiet) keep.run();
             }
@@ -145,11 +159,53 @@ final class Write extends LinearLayout {
         return i;
     }
 
-    String text() { return field.getText().toString(); }
+    /** What was written, in the form that is kept and sent. */
+    String text() { return Mentions.coded(field.getText()); }
+
+    /** As it reads here. */
+    String plain() { return field.getText().toString(); }
+
+    /** Whoever somebody else added since we last wrote. It stands until it is closed or we write. */
+    void newcomers(org.json.JSONArray all) {
+        int many = all == null ? 0 : all.length();
+        if (many == 0) {
+            newcomer.setVisibility(GONE);
+            return;
+        }
+        String who = all.optJSONObject(0).optString("name"), by = all.optJSONObject(0).optString("added_by");
+        for (int i = 1; i < many; i++) if (!all.optJSONObject(i).optString("added_by").equals(by)) by = "";
+        if (many == 2) who += " and " + all.optJSONObject(1).optString("name");
+        String title = (many > 2 ? many + " people are" : who + (many == 2 ? " are" : " is")) + " new here";
+        boolean was = newcomer.getVisibility() == VISIBLE;
+        newcomer.removeAllViews();
+        ImageView i = new ImageView(on);
+        i.setImageDrawable(Look.icon(on, R.drawable.i_add, ink.accent));
+        newcomer.addView(i, new LayoutParams(Look.dp(on, 20), Look.dp(on, 20)));
+        LinearLayout c = Look.column(on);
+        c.addView(Look.weight(Look.text(on, title, 14, R.color.accent), 550));
+        c.addView(Look.text(on, (by.isEmpty() ? "Added" : "Added by " + by) + " since you last wrote.", 13.5f, R.color.dim));
+        LayoutParams p = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1);
+        p.leftMargin = Look.dp(on, 14);
+        newcomer.addView(c, p);
+        newcomer.addView(Look.button(on, R.drawable.i_close, ink.dim, "Close", () -> {
+            newcomer.setVisibility(GONE);
+            on.command("group-seen", talk.n);
+        }), new LayoutParams(Look.dp(on, 48), Look.dp(on, 48)));
+        newcomer.setVisibility(VISIBLE);
+        if (!was) Look.rise(newcomer, 14);
+    }
+
+    /** The members of the group are known now. */
+    void knows() {
+        // What was put in before that reads better now.
+        String s = text();
+        if (s.contains("\ue000") && plain().contains("@someone")) put(s);
+        mentions.look();
+    }
 
     void put(String s) {
         quiet = true;
-        field.setText(s);
+        field.setText(mentions.read(s));
         field.setSelection(field.length());
         quiet = false;
     }
@@ -238,7 +294,7 @@ final class Write extends LinearLayout {
         reply = null;
         edit = n;
         strip(R.drawable.i_edit, "Edit message", n.said());
-        put(n.words);
+        put(Mentions.coded(n.words, n.e.optJSONArray("mentions")));
         send.setImageDrawable(Look.icon(on, R.drawable.i_check, ink.onAccent));
         send.setContentDescription("Save");
         look();

@@ -140,7 +140,7 @@ final class Lift extends FrameLayout implements Layer {
     private void items() {
         long now = System.currentTimeMillis() / 1000;
         boolean own = n.mine && !n.opened, whole = n.e.optBoolean("whole"), sent = n.is("file") || n.is("voice");
-        if (!n.is("taken") && !n.opened) item(R.drawable.i_reply, "Reply", () -> talk.answer(n), false);
+        if (!n.is("taken") && !n.opened && !talk.closed()) item(R.drawable.i_reply, "Reply", () -> talk.answer(n), false);
         boolean said = !n.words.isEmpty();
         if (said) item(R.drawable.i_copy, "Copy", () -> {
             People.copy(on, n.words);
@@ -149,6 +149,10 @@ final class Lift extends FrameLayout implements Layer {
         if ((said || n.is("file")) && own && n.e.optLong("until") > now) item(R.drawable.i_edit, n.is("file") && !said ? "Add a text" : "Edit", () -> talk.change(n), false);
         if (n.is("text") || sent && whole) item(R.drawable.i_forward, "Forward", () -> talk.forward(java.util.List.of(n)), false);
         if (sent && whole) item(R.drawable.i_save, "Save", () -> talk.save(n), false);
+        if (talk.group() && talk.may("pin") && !n.is("taken") && !n.opened) {
+            boolean is = talk.isPinned(n.id);
+            item(R.drawable.i_pin, is ? "Unpin" : "Pin", () -> on.command("pin-message", talk.n, n.id, is ? 0 : 1), false);
+        }
         if (n.effect > 0 && n.effect != Sky.HIDDEN) item(R.drawable.i_spark, "Play again", () -> talk.play(n.key, n.effect, true), false);
         if (talk.group() && own) item(R.drawable.i_checks, "Delivered to", () -> talk.delivered(n), false);
         item(R.drawable.i_select, "Select", () -> talk.choosing(line.u), false);
@@ -159,6 +163,10 @@ final class Lift extends FrameLayout implements Layer {
         }
         gap();
         item(R.drawable.i_trash, talk.alone() ? "Delete" : "Delete for me", () -> talk.delete(java.util.List.of(n)), true);
+        // An admin can take away what somebody else wrote.
+        if (talk.group() && !n.mine && !n.small() && !n.opened && talk.admin()) {
+            item(R.drawable.i_trash, "Delete for everybody", "Removes it from everybody's phone", () -> talk.deleteForAll(n), true);
+        }
     }
 
     private void gap() {

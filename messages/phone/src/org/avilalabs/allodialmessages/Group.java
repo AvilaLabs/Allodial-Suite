@@ -67,9 +67,12 @@ final class Group extends Page {
         title.setGravity(Gravity.CENTER);
         Look.add(in, title, 14);
         if (!here) {
-            say(in, "You aren't in this group.", 8).setGravity(Gravity.CENTER);
+            boolean asked = p.optBoolean("asked"), waits = p.optString("standing").equals("waiting");
+            say(in, asked ? "You asked to join. You're in once an admin lets you in." : "You aren't in this group.", 8).setGravity(Gravity.CENTER);
             LinearLayout k = Look.card(in, 22);
-            red(k, "Delete the group and its messages", () -> Person.remove(on, p));
+            // What we are still on the way into has to be left, and nothing else is there to delete.
+            if (waits) red(k, "Don't join after all", () -> on.act(() -> Core.run("group-leave", n, ""), r -> on.only(new People(on))));
+            else red(k, "Delete the group and its messages", () -> Person.remove(on, p));
             return in;
         }
         int people = g.optInt("people");
@@ -77,18 +80,34 @@ final class Group extends Page {
         say(in, (people == 1 ? "1 person" : people + " people") + (about.isEmpty() ? "" : ". " + about), 6).setGravity(Gravity.CENTER);
         tools(in, p);
         members(in, g);
+        pinned(in, g);
         LinearLayout k = Look.card(in, 12);
         if (named) Look.line(k, R.drawable.i_edit, "Name and description", null, next(), () -> rename(g));
         Look.line(k, R.drawable.i_shield, "What people may do", null, next(), () -> on.push(new May(on, n)));
         int timer = g.optInt("timer");
         Look.line(k, R.drawable.i_clock, "Disappearing messages", timer == 0 ? "Off" : "After " + Talk.timeName(timer), buttons.optBoolean("timer") ? next() : null,
             buttons.optBoolean("timer") ? () -> times(timer) : null);
+        if (buttons.optBoolean("open_link") || buttons.optBoolean("close_link") || g.has("link")) {
+            int asking = buttons.optBoolean("add") ? g.optJSONArray("asking").length() : 0;
+            Look.line(k, R.drawable.i_link, "Invitation link", asking == 0 ? g.has("link") ? "On" : "Off" : asking == 1 ? "1 person asks to join" : asking + " people ask to join",
+                asking == 0 ? next() : mark(asking), () -> on.push(new Door(on, n)));
+        }
         Look.line(k, R.drawable.i_picture, "Photos and files", null, next(), () -> on.push(new Storage(on, n)));
         red(Look.card(in, 12), "Leave the group", () -> leave(g));
         return in;
     }
 
     private View next() { return Look.small(on, R.drawable.i_next, R.color.dim); }
+
+    private View mark(int k) {
+        TextView t = Look.weight(Look.text(on, "+" + k, 12, R.color.on_accent), 600);
+        t.setGravity(Gravity.CENTER);
+        t.setMinWidth(Look.dp(on, 24));
+        t.setMinHeight(Look.dp(on, 24));
+        t.setPadding(Look.dp(on, 7), 0, Look.dp(on, 7), 0);
+        t.setBackground(Look.round(on.getColor(R.color.accent), Look.dp(on, 12)));
+        return t;
+    }
 
     private void red(LinearLayout k, String words, Runnable tap) {
         LinearLayout r = Look.line(k, R.drawable.i_trash, words, null, null, tap);
@@ -143,6 +162,25 @@ final class Group extends Page {
             return new JSONObject().put("name", member.optString("name"));
         } catch (JSONException e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    private void pinned(LinearLayout in, JSONObject g) {
+        JSONArray all = g.optJSONArray("pinned");
+        if (all == null || all.length() == 0) return;
+        Look.heading(in, "Pinned messages", 22);
+        LinearLayout k = Look.card(in, 0);
+        for (int i = 0; i < all.length(); i++) {
+            JSONObject x = all.optJSONObject(i);
+            String id = x.optString("id");
+            LinearLayout r = Look.line(k, R.drawable.i_pin, x.optString("text").replace('\n', ' '), x.optString("writer"), null, () -> {
+                on.pop();
+                if (on.front() instanceof Talk t) t.jump(id);
+                else on.push(new Talk(on, n, id));
+            });
+            TextView t = (TextView) ((LinearLayout) r.getChildAt(1)).getChildAt(0);
+            t.setMaxLines(2);
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         }
     }
 
@@ -209,7 +247,8 @@ final class Group extends Page {
 
     private void leave(JSONObject g) {
         Sheet s = new Sheet(on, "Leave " + g.optString("title") + "?");
-        Look.add(s.in, Look.text(on, "Everybody will see that you left. To come back, somebody has to invite you again.", 16, R.color.mid), 10);
+        Look.add(s.in, Look.text(on, "Everybody will see that you left, and this conversation is deleted from your phone. To come back, somebody has to invite you again.",
+            16, R.color.mid), 10);
         // Whoever runs it alone says who does so after them.
         String[] next = {""};
         boolean asks = g.optBoolean("asks_who_follows");
@@ -244,6 +283,101 @@ final class Group extends Page {
         }
         Look.add(s.in, leave[0], 18);
         Look.add(s.in, Look.pill(on, Look.PLAIN, "Cancel", s::close), 4);
+    }
+
+    // -- the link
+
+    /** The link that lets somebody ask to join, and who has asked. */
+    static final class Door extends Page {
+        private final int n;
+        private LinearLayout in;
+        private String shown = "";
+
+        Door(MainActivity on, int n) {
+            super(on);
+            this.n = n;
+        }
+
+        @Override View make() {
+            LinearLayout c = plain("Invitation link");
+            say(c, "Whoever has it can ask to join. Nobody gets in before an admin says yes.", 10);
+            in = Look.column(on);
+            Look.add(c, in, 0);
+            return Look.scroll(c);
+        }
+
+        @Override void update(JSONObject s) {
+            fetch(on, n, g -> {
+                if (!g.optBoolean("in")) return;
+                JSONObject buttons = g.optJSONObject("buttons");
+                String key = g.optString("link") + g.optJSONArray("asking") + buttons.optBoolean("open_link") + buttons.optBoolean("close_link") + buttons.optBoolean("add");
+                if (key.equals(shown)) return;
+                shown = key;
+                in.removeAllViews();
+                asking(g, buttons);
+                String link = g.optString("link");
+                if (link.isEmpty()) {
+                    if (buttons.optBoolean("open_link")) Look.add(in, Look.pill(on, Look.FULL, "Turn on the link", () -> on.command("group-link", n)), 22);
+                    else say(in, "There is no link now.", 22);
+                    return;
+                }
+                Look.heading(in, "The link", 22);
+                LinearLayout k = Look.card(in, 0);
+                int side = Look.dp(on, 18);
+                k.setPadding(side, side, side, side);
+                TextView letters = Look.text(on, link, 14, R.color.ink);
+                letters.setTypeface(android.graphics.Typeface.MONOSPACE);
+                letters.setTextIsSelectable(true);
+                k.addView(letters);
+                Look.add(k, Look.pill(on, Look.FULL, "Copy", () -> {
+                    People.copy(on, link);
+                    on.tell("Copied");
+                }), 16);
+                Look.add(k, Look.pill(on, Look.PLAIN, "Share", () -> on.startActivity(android.content.Intent.createChooser(
+                    new android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, link), null))), 6);
+                TextView t = say(in, "It ends by itself in 14 days.", 12);
+                t.setTextSize(13.5f);
+                t.setTextColor(on.getColor(R.color.dim));
+                if (buttons.optBoolean("close_link")) {
+                    TextView off = Look.pill(on, Look.PLAIN, "Turn off the link", () -> on.command("group-act", n, "close-link", ""));
+                    off.setTextColor(on.getColor(R.color.red));
+                    Look.add(in, off, 12);
+                }
+            });
+        }
+
+        /** Those who wait come first, since somebody has to answer them. */
+        private void asking(JSONObject g, JSONObject buttons) {
+            JSONArray all = g.optJSONArray("asking");
+            if (all == null || all.length() == 0 || !buttons.optBoolean("add")) return;
+            Look.heading(in, "Asking to join", 22);
+            for (int i = 0; i < all.length(); i++) {
+                JSONObject x = all.optJSONObject(i);
+                String name = x.optString("name"), key = x.optString("key");
+                LinearLayout k = Look.card(in, i == 0 ? 0 : 10);
+                int side = Look.dp(on, 16);
+                k.setPadding(side, side, side, side);
+                LinearLayout who = Look.row(on);
+                Face f = new Face(on);
+                try {
+                    f.set(new JSONObject().put("name", name));
+                } catch (JSONException e) {
+                    throw new IllegalStateException(e);
+                }
+                who.addView(f, new LinearLayout.LayoutParams(Look.dp(on, 42), Look.dp(on, 42)));
+                TextView t = Look.weight(Look.text(on, name, 17, R.color.ink), 500);
+                t.setPadding(Look.dp(on, 13), 0, 0, 0);
+                Look.add(who, t, 0, 0, 1);
+                k.addView(who);
+                say(k, "Anybody can type this name. Ask " + name + " in another way if this was really " + name + ".", 10).setTextSize(14.5f);
+                LinearLayout both = Look.row(on);
+                both.addView(Look.pill(on, Look.SOFT, "No", () -> on.command("group-let-in", n, key, "no")), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+                LinearLayout.LayoutParams q = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.4f);
+                q.leftMargin = Look.dp(on, 10);
+                both.addView(Look.pill(on, Look.FULL, "Let " + name + " in", () -> on.command("group-let-in", n, key, "yes")), q);
+                Look.add(k, both, 14);
+            }
+        }
     }
 
     // -- what people may do

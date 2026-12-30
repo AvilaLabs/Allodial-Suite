@@ -25,7 +25,7 @@ fn me(p: &Phone, n: u32) -> Option<Mid> {
     p.crowd(n).and_then(Crowd::group).map(|g| g.me)
 }
 
-fn name(p: &Phone, n: u32, m: &Mid) -> String {
+pub fn name(p: &Phone, n: u32, m: &Mid) -> String {
     let name = p.name_of(n, m).0;
     if name.is_empty() {
         "Somebody".into()
@@ -49,6 +49,23 @@ pub fn worded(p: &Phone, n: u32, text: &str) -> (String, Vec<(usize, usize, Mid)
         }
     }
     (out, at)
+}
+
+/// Who is named in what was begun and not sent, and how it reads. The draft itself stays in the form that is sent.
+pub fn draft(j: &mut Json, p: &Phone, n: u32, draft: &str) {
+    let named: Vec<Mid> = pieces(draft).into_iter().filter_map(|x| x.1).collect();
+    if !is_group(n) || named.is_empty() {
+        return;
+    }
+    j.put("draft_said", &p.spoken(n, draft));
+    j.list("draft_named", |j| {
+        for m in named {
+            j.object(|j| {
+                j.put("id", &hexed(&m));
+                j.put("name", &name(p, n, &m));
+            });
+        }
+    });
 }
 
 /// The text of a message, and the mentions in it.
@@ -141,6 +158,11 @@ pub fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry) -> bool {
             j.put("text", &changed(p, n, by, *kind, who, text));
             j.num("change", kind);
             j.put("who", &hexed(who));
+            // A removal that doesn't count any more can be said again, by whoever may.
+            let may = || p.crowd(n).and_then(Crowd::group).is_some_and(|g| g.could_do(&Act::Remove(*who)));
+            if *kind == 16 && may() {
+                j.flag("may_remove", true);
+            }
         }
         Body::Said(What::Invite { group, title, people }) => {
             j.put("kind", "invite");
@@ -228,7 +250,7 @@ pub fn among(j: &mut Json, p: &Phone, c: &Contact, e: &Entry, begins: bool) {
     j.flag("twin", a.twin);
     j.flag("pinned", w.pinned().contains(&e.id));
     if let Some(m) = &a.removed {
-        j.put("removed_by", &name(p, n, m));
+        j.put("removed_by", &if me(p, n) == Some(*m) { "you".into() } else { name(p, n, m) });
     }
     if e.mine {
         let meant = w.meant(e);
@@ -274,6 +296,9 @@ pub fn row(j: &mut Json, p: &Phone, c: &Contact) {
     j.num("people", g.map_or(0, |g| g.state().members.len()));
     j.num("mentions", w.called);
     j.num("notify", w.notify);
+    // Somebody with the link waits to be let in, and we could do that.
+    j.num("asking", g.filter(|g| g.state().may(&g.me, may::ADD)).map_or(0, |g| g.asking().len()));
+    j.flag("asked", w.asks_at().is_some() && w.group().is_none());
     picture(j, p, c.n);
     j.list("faces", |j| {
         // Ourselves only if there aren't three others.
@@ -429,14 +454,26 @@ pub fn page(j: &mut Json, p: &Phone, c: &Contact) {
     });
     j.list("pinned", |j| {
         for id in w.pinned() {
-            let Some(e) = c.entry(&id) else { continue };
+            // What was taken away since isn't said again here.
+            let Some(e) = c.entry(&id).filter(|e| !matches!(e.what(), Some(What::Taken))) else { continue };
+            if e.among.as_ref().is_some_and(|a| a.removed.is_some()) {
+                continue;
+            }
             j.object(|j| {
                 j.put("id", &hexed(&id));
-                let said = e.text().map(|t| p.spoken(n, t));
-                j.put("text", &said.unwrap_or_else(|| crate::app::short(e)));
+                j.put("text", &p.spoken(n, &crate::app::short(e)));
                 if let Some(a) = &e.among {
                     j.put("writer", &name(p, n, &a.by));
                 }
+            });
+        }
+    });
+    // Those whom somebody else added since we last wrote.
+    j.list("fresh", |j| {
+        for m in s.members.iter().filter(|m| w.fresh.contains(&m.id)) {
+            j.object(|j| {
+                j.put("name", &name(p, n, &m.id));
+                j.put("added_by", &name(p, n, &m.by));
             });
         }
     });

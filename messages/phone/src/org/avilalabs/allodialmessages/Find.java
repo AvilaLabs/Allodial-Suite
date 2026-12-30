@@ -104,7 +104,7 @@ final class Find extends Page {
 
     private View one(JSONObject m, String words) {
         JSONObject p = Person.find(on.state(), m.optInt("n"));
-        String who = p == null ? "" : People.name(p);
+        String who = p == null ? "" : People.name(p), writer = m.optString("writer");
         LinearLayout r = Look.row(on);
         r.setPadding(Look.dp(on, 12), Look.dp(on, 10), Look.dp(on, 12), Look.dp(on, 10));
         if (n == 0 && p != null) {
@@ -116,7 +116,7 @@ final class Find extends Page {
         }
         LinearLayout c = Look.column(on);
         LinearLayout t = Look.row(on);
-        TextView name = Look.weight(Look.text(on, p != null && People.alone(p) ? who : m.optBoolean("mine") ? n == 0 ? "You to " + who : "You" : who, 14, R.color.mid), 550);
+        TextView name = Look.weight(Look.text(on, p != null && People.alone(p) ? who : m.optBoolean("mine") ? n == 0 ? "You to " + who : "You" : writer.isEmpty() ? who : n == 0 ? writer + " in " + who : writer, 14, R.color.mid), 550);
         name.setSingleLine();
         name.setEllipsize(TextUtils.TruncateAt.END);
         Look.add(t, name, 0, 0, 1);
