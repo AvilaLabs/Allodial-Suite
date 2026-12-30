@@ -1059,14 +1059,15 @@ final class Start extends Page {
             }
             // An invitation can turn out to be used or too old. The rest is done then, and another one can be answered later.
             String of = drawing;
-            boolean made = fresh, from = given != null;
+            boolean made = fresh, from = given != null, near = draft.scanned && draft.met;
             words = drawing = "";
             given = null;
             fresh = seen = false;
             Draft.drop(on);
             draft = new Draft();
             on.fresh(s);
-            if (r.n > 0) on.push(new Person(on, r.n));
+            // Side by side the other one still scans this phone. From afar they can write at once.
+            if (r.n > 0) on.push(near ? new Person(on, r.n) : new Talk(on, r.n));
             on.keep("kind", from ? "given" : made ? "made" : "typed");
             Part.opened(on);
             // Drive may still keep something for this app, or this one for Drive, and nobody needs that any more.

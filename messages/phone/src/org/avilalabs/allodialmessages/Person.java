@@ -216,8 +216,8 @@ final class Person extends Page {
         switch (st) {
             case "invited" -> invited(in, p);
             case "answered" -> {
-                LinearLayout k = note(in, R.drawable.i_clock, "Almost there", "You can chat once " + who + "’s phone is online. If "
-                    + "you’re together, let them scan this.");
+                LinearLayout k = note(in, R.drawable.i_clock, "Almost there", "Waiting for " + who + "’s phone. You can already "
+                    + "send messages. If you’re together, let them scan this.");
                 if (p.has("confirm")) code(k, p.optString("confirm"));
             }
             case "used" -> note(in, R.drawable.i_info, "This invitation was used", "Someone else already used it. Ask " + who + " for a new one, or scan each other’s codes in person.");
