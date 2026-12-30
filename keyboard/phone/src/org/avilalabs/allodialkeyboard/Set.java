@@ -30,7 +30,7 @@ final class Set {
     static boolean digits(Context c) { return all(c).getBoolean("digits", false); }
 
     /** What can stand where other keyboards have the dollar sign. */
-    static final String MONEY = "₿$€£¥";
+    static final String MONEY = "₿$€£¥Ⓢ";
 
     /** Which of them it is. */
     static char money(Context c) { return MONEY.charAt(Math.floorMod(all(c).getInt("money", 0), MONEY.length())); }

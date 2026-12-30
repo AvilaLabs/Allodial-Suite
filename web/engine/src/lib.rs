@@ -19,11 +19,12 @@ use suite_core::wire::{Reader, Writer};
 use suite_core::{keys, part, Fail, Result};
 use suite_host::{read_piece, refusal, Ask, Carry, Far};
 
-/// Keys are copied from one list to the next, and no list wipes itself when it goes. So everything small is wiped as it is given back. No key is
-/// ever in a larger block, and wiping those would only take time.
+/// Keys are copied from one list to the next, and no list wipes itself when it goes. So blocks are wiped as they are given back. The
+/// longest list of keys is an answer of the Allodial Key app, with 36 bytes for each. Larger blocks than this hold pieces of files and
+/// lists of what is in Drive, and wiping those would only take time.
 struct Wiping;
 
-const SMALL: usize = 4096;
+const SMALL: usize = 64 * 1024;
 
 unsafe impl GlobalAlloc for Wiping {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
@@ -121,7 +122,7 @@ struct Notes {
     how: How,
     /// The root in use, with its number at Allodial Key.
     root: Numbered,
-    /// Every root that was given, to know their numbers.
+    /// Every root that was given, to know their numbers. They go once it is open or has the new key.
     given: Vec<Numbered>,
     /// What Drive has for sharing, and what was given for it. That goes once it is open or has the new key.
     sharing: Option<Sharing>,

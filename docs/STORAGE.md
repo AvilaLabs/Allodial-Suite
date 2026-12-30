@@ -287,8 +287,9 @@ hasn't followed yet says so, and calls nothing safe. As soon as it knows, it kee
 the old key. It is sent under the new one.
 
 A thief who finds Drive open on the page doesn't find a later key in the memory of its engine either. If you type the words, the engine works out the later
-keys for a moment and wipes them as soon as it has the one it uses. Only a later key that the Allodial Key app gave stays there until Drive goes on with
-it. The page can't wipe what the browser itself remembers of the words that you typed.
+keys for a moment and wipes them as soon as it has the one it uses. If a lock-out fails or you stop it halfway, they stay until it's done or Drive is
+closed, and so does a later key that the Allodial Key app gave. The page can't wipe what the browser itself remembers of the words that you typed.
+`web/tests/later-keys.mjs` searches that memory after Drive was opened and after each lock-out.
 
 After that the thief hears nothing new and nobody listens to them. What they could read before, they can still read. So can they read what another of
 your computers sends in the seconds before it hears of the new key.

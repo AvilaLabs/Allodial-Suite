@@ -32,3 +32,7 @@ cargo run --release -p suite-keyboard --bin pack FOLDER keyboard/data/en_US.word
 ```
 
 `gather.py` writes the texts that are counted and, apart from them, the sentences that only measure. Another language needs a word list in the same form, texts, and a layout in `Plan.java`.
+
+## The sign for sats
+
+`res/font/inter.ttf` is a part of Inter with one sign more, which `sats.py` draws at U+24C8. The font stays under the SIL Open Font License.
