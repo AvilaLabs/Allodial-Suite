@@ -650,6 +650,11 @@ impl World {
                 g.limit(&s.by, s.generation),
                 l.raw.iter().map(|(n, r)| (*n, r.stub)).collect::<Vec<_>>()
             );
+            if let Some(r) = l.raw.get(&s.no) {
+                let why = if let Body::Hash(_, why) = &r.signed.body { Some(*why) } else { None };
+                let f = &r.signed.front;
+                println!("    without its text {why:?}, list {:?}, which is {:?}", &f.list[..2], g.cast_named(&f.list));
+            }
         }
     }
 
@@ -1467,6 +1472,38 @@ fn a_number_used_again_after_all_have_cleared_it() {
     let text = text_by(&w, 1);
     w.quiet(48, 300);
     all_have(&w, &text, &[0, 1, 2, 3]);
+}
+
+/// Somebody writes who doesn't know yet that another one came in. To that one it isn't missing, as soon as they know the list.
+#[test]
+fn a_text_from_a_list_without_the_new_one_is_not_missing() {
+    let mut w = World::new(6, 3, 1);
+    w.calm(100);
+    w.invite(0, 3);
+    for _ in 0..30 {
+        w.now += 10;
+        w.welcome();
+        [0, 2, 3].into_iter().for_each(|i| w.turn(i, &Trouble::default()));
+    }
+    let new = w.all[3].id();
+    let since = w.all[3].group.as_ref().unwrap().state().member(&new).unwrap().since;
+    w.write(1);
+    let g = w.all[1].group.as_ref().unwrap();
+    assert!(g.state().member(&new).is_none() && g.tick(w.now) > since, "the writer doesn't know the new one");
+    let (by, list) = (g.me, g.state().roster);
+    let mut asked = false;
+    for _ in 0..400 {
+        w.calm(1);
+        let (d, now, g) = (&mut w.d, w.now, w.all[3].group.as_mut().unwrap());
+        assert!(asked || !g.casts.contains_key(&list));
+        if g.bare.keys().any(|s| s.by == by) && !asked {
+            asked = true;
+            g.take_list(vec![(by, 0)], now, &mut |b| d.fill(b));
+            assert!(g.bare.keys().any(|s| s.by == by), "another list proves nothing");
+        }
+    }
+    let g = w.all[3].group.as_ref().unwrap();
+    assert!(asked && g.bare.is_empty() && g.casts.contains_key(&list), "{asked} {:?}", g.bare);
 }
 
 /// What two phones have under one number differs, by a lie or by old notes. Whoever is given the other one gets it so that somebody who

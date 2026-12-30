@@ -35,6 +35,10 @@ struct Person {
     replaced: u64,
     /// When they last left, by their own hand.
     left: Option<u64>,
+    /// When they last had a connection.
+    online: u64,
+    /// When somebody removed them, and when they had last had a connection by then.
+    removed: Vec<(u64, u64)>,
     /// Whether they ever got old notes, and who they are in the group if that phone was replaced later.
     old: bool,
     double: Option<Mid>,
@@ -99,6 +103,8 @@ impl World {
                 broken: 0,
                 replaced: 0,
                 left: None,
+                online: 0,
+                removed: vec![],
                 old: false,
                 double: None,
                 since: 0,
@@ -136,7 +142,9 @@ impl World {
         if self.people[i].off_until > self.now() {
             return;
         }
+        let now = self.now();
         let p = &mut self.people[i];
+        p.online = now;
         let d = &mut p.dice;
         let t = Turn { phone: &p.phone, keep: &p.notes, host: &p.host, clock: None };
         let r = t.put(&mut |b| d.fill(b)).and_then(|()| {
@@ -671,6 +679,7 @@ impl World {
         if self.people.iter().any(|p| p.replaced + 2 * 3600 > now) || self.group(i).is_none() {
             return;
         }
+        let most = self.heard_of(i);
         let p = &mut self.people[i];
         let g = p.phone.lock().unwrap().generation();
         let d = &mut p.dice;
@@ -704,6 +713,10 @@ impl World {
         tell(|| format!("{now} {i} has a new phone"));
         *p.phone.lock().unwrap() = phone;
         self.with(i, |_, _, _| ());
+        // What they deleted without a connection was only on the phone that is gone.
+        for s in self.sent.values_mut().filter(|s| s.gone.is_some_and(|g| g.0 == i)) {
+            s.before = s.before.filter(|(_, n)| most > *n);
+        }
     }
 
     fn set_back(&mut self, i: usize) {
@@ -784,7 +797,13 @@ impl World {
                     k => Act::Admin { who, on: k == 1 },
                 };
                 if who != me {
-                    let _ = self.with(i, |p, now, _| p.change_group(n, act, now));
+                    let removes = matches!(act, Act::Remove(_));
+                    let done = self.with(i, |p, now, _| p.change_group(n, act, now)).is_ok();
+                    let k = (0..self.people.len()).find(|k| self.group(*k).is_some() && self.me(*k) == who);
+                    if let Some(k) = k.filter(|_| done && removes) {
+                        let (now, p) = (self.now(), &mut self.people[k]);
+                        p.removed.push((now, p.online));
+                    }
                 }
             }
             (16 | 17, _) => {
@@ -803,6 +822,7 @@ impl World {
                 let next = (asks && !others.is_empty()).then(|| others[d.below(others.len())]);
                 if self.with(i, |p, now, r| p.leave(n, next.as_ref(), now, r)).is_ok() {
                     self.people[i].left = Some(self.now());
+                    tell(|| format!("{} {i} leaves, {next:?} follows", self.now()));
                 }
                 self.people[i].since = 0;
             }
@@ -850,9 +870,14 @@ impl World {
         known
     }
 
+    /// How many records of `k` somebody else has.
+    fn heard_of(&self, k: usize) -> u32 {
+        (0..self.people.len()).filter(|i| *i != k).filter_map(|i| self.known_of(i, k)).max().unwrap_or(0)
+    }
+
     /// After the phone of `k` went back to old notes: what they deleted since then and nobody else has heard of is lost with that.
     fn lose(&mut self, k: usize) {
-        let most = (0..self.people.len()).filter(|i| *i != k).filter_map(|i| self.known_of(i, k)).max().unwrap_or(0);
+        let most = self.heard_of(k);
         let p = self.people[k].phone.lock().unwrap();
         let taken = |id: &Id| {
             p.contacts.iter().filter_map(|c| c.entry(id)).any(|e| matches!(e.what(), Some(What::Taken) | None))
@@ -953,6 +978,9 @@ impl World {
             out.push(format!("{seed}: {miss} say that something is missing"));
         }
         let me: HashMap<usize, Mid> = inside.iter().map(|i| (*i, self.me(*i))).collect();
+        // How many records of each the others have.
+        let most = |k| inside.iter().filter(|i| **i != k).filter_map(|i| self.known_of(*i, k)).max();
+        let heard: Vec<Option<u32>> = (0..self.people.len()).map(most).collect();
         for &i in &inside {
             let p = self.people[i].phone.lock().unwrap();
             let c = p.contact(self.g_of(&p)).unwrap();
@@ -967,10 +995,19 @@ impl World {
                 // Somebody left and got notes from before that. What they delete then doesn't count for whoever knows that they left.
                 let outside =
                     |(k, at): (usize, u64)| !inside.contains(&k) && self.people[k].left.is_some_and(|l| l <= at);
-                if s.gone.is_some_and(|g| !outside(g)) && s.before.is_some() && have && !back(writer) {
+                // Somebody deleted it without a connection and was removed before they had one again, so nobody has a later record of them.
+                let unheard = |(k, at): (usize, u64)| {
+                    let before = s.before.map_or(0, |b| b.1);
+                    !inside.contains(&k)
+                        && self.people[k].removed.iter().any(|(when, online)| *when > at && *online < at)
+                        && heard[k].is_some_and(|n| n <= before)
+                };
+                let counts = |g| !outside(g) && !unheard(g);
+                let gone = s.gone.filter(|g| have && counts(*g) && !back(writer));
+                if let (Some(gone), Some((_, before))) = (gone, s.before) {
                     out.push(format!(
-                        "{seed}: {i} still has {text:.20}, which {:?} deleted",
-                        s.gone.expect("just seen")
+                        "{seed}: {i} still has {text:.20}, which {gone:?} deleted after {before} records, and the others have {:?}",
+                        heard[gone.0]
                     ));
                 }
                 // Not even what was still on its way when they came in.

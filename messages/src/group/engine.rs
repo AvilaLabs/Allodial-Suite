@@ -29,6 +29,8 @@ const NEWS_TIME: u64 = 3600;
 const OLD_KEYS: u64 = 3 * DAY;
 /// Whoever leaves says at most so many words again.
 const FAREWELL_MOST: usize = 64;
+/// And so many to each of those who don't have the key of now.
+const APART_MOST: usize = 12;
 const EPOCHS_MOST: usize = 100;
 /// How long something is waited for that others came after.
 const GAP_TIME: u64 = 2 * DAY;
@@ -180,6 +182,8 @@ enum Carry {
         once: Point,
         sealed: Vec<u8>,
     },
+    /// Who was in the group at some time. Whoever didn't have that list can't tell otherwise for whom a record is.
+    List(Vec<(Mid, u32)>),
 }
 
 fn one_key(group: &Cid, shared: &Key, once: &Point, to: &Point) -> Key {
@@ -204,6 +208,14 @@ impl Carry {
                 w.raw(once);
                 w.bytes(sealed);
             }
+            Carry::List(cast) => {
+                w.byte(3);
+                w.byte(cast.len() as u8);
+                for (m, g) in cast {
+                    w.raw(m);
+                    w.num((*g).into());
+                }
+            }
         }
         w.0
     }
@@ -214,6 +226,10 @@ impl Carry {
             0 => Carry::Word(Box::new(Word::read(&mut r)?)),
             1 => Carry::Key(KeyNote::read(&mut r)?),
             2 => Carry::One { to: r.array()?, once: r.array()?, sealed: r.bytes()?.to_vec() },
+            3 => {
+                let n = r.byte()?;
+                Carry::List((0..n).map(|_| Some((r.array()?, r.num()?.try_into().ok()?))).collect::<Option<_>>()?)
+            }
             _ => return None,
         })
     }
@@ -458,6 +474,8 @@ enum About {
     Word(Cid),
     /// The same, sealed for one member.
     WordFor(Cid, Mid),
+    /// A list that somebody didn't have, sealed for them.
+    ListFor(Cid, Mid),
     Key(Eid),
     Sums(Mid, u32, u32),
 }
@@ -1269,6 +1287,7 @@ impl Group {
                     let _ = self.act(&Act::Admin { who, on: true }, me, now, random);
                 }
                 self.act(&Act::Leave, me, now, random)?;
+                self.tell_apart(under);
             }
             while self.wants() && out.len() < 200 {
                 out.extend(self.next(read, me, now, random));
@@ -1276,6 +1295,35 @@ impl Group {
             }
         }
         Some(out)
+    }
+
+    /// Those who don't have the key of now, because they know another list than we do, can't open what goes out under it. For each of them
+    /// the words that we said, and then others that they lack, are sealed alone.
+    fn tell_apart(&mut self, now: Eid) {
+        let Some(clock) = self.epoch(&now).map(|e| e.clock) else { return };
+        let mut out = vec![];
+        for m in self.state().members.iter().map(|m| m.id).filter(|m| *m != self.me) {
+            let (under, new) = if let Some(Heard { news: n, .. }) = self.heard.get(&m) {
+                if n.epochs.contains(&now) || self.comes(&named(&now), &self.reach(&m, n)) {
+                    continue;
+                }
+                (self.common(&m, n), self.unknown_to(n))
+            } else {
+                // Not heard since this program runs. If there is a later key for another list, they may be on that side.
+                let other =
+                    |e: &&Epoch| e.clock > clock && e.roster != [0; 32] && e.has(&m) && self.mine_in(e).is_some();
+                let ours = |c: &&Cid| self.words.word(c).is_some_and(|w| w.by == self.me);
+                let later = self.epochs.iter().filter(other).max_by_key(|e| (e.clock, e.id));
+                (later, self.words.line().filter(ours).copied().collect())
+            };
+            let Some(under) = under.map(|e| e.id) else { continue };
+            let (own, rest): (Vec<Cid>, Vec<Cid>) =
+                new.into_iter().partition(|c| self.words.word(c).is_some_and(|w| w.by == self.me));
+            // Our last word is that we leave.
+            let first = own.len().saturating_sub(APART_MOST);
+            out.extend(own.into_iter().skip(first).chain(rest).take(APART_MOST).map(|c| (About::WordFor(c, m), under)));
+        }
+        out.into_iter().for_each(|(about, under)| self.job(about, Some(under)));
     }
 
     /// Nobody can ask us later. So what somebody lacks by the last that we heard of them goes out once more, first what we said ourselves,
@@ -1702,9 +1750,11 @@ impl Group {
                     let Some(s) = Signed::read(&mut Reader(&plain)) else { return };
                     if s.front.spot.no == 0 {
                         let Body::Whole(b) = &s.body else { return };
-                        // A word stands for itself.
-                        if let Some(Carry::Word(w)) = Carry::read(b) {
-                            self.take_words(vec![*w], now, random);
+                        match Carry::read(b) {
+                            // A word stands for itself.
+                            Some(Carry::Word(w)) => self.take_words(vec![*w], now, random),
+                            Some(Carry::List(cast)) => self.take_list(cast, now, random),
+                            _ => {}
                         }
                         return;
                     }
@@ -1713,8 +1763,7 @@ impl Group {
                         self.slice(f, Came { roster: [0; 32], under: [0; 8], ..came }, now, random);
                     }
                 }
-                Some(Carry::One { .. }) => {}
-                None => {}
+                Some(Carry::One { .. } | Carry::List(_)) | None => {}
             }
             return;
         }
@@ -1947,7 +1996,11 @@ impl Group {
         bare.extend(rest.iter().cycle().skip(turn).take(left));
         // What a word names that waits here, or a key. If there are many, they take turns.
         let lacks = self.waits.iter().flat_map(|w| self.words.lacks(w));
-        let mut wants: BTreeSet<Short> = self.words.wants().into_iter().chain(lacks).collect();
+        // And the lists that records name. Without them nobody can tell for whom a record is.
+        let known: HashSet<Short> = self.casts.keys().map(short).collect();
+        let raws = self.logs.values().flat_map(|l| l.raw.values().chain(&l.twins));
+        let lists = raws.map(|r| r.signed.front.list).filter(|c| !known.contains(c));
+        let mut wants: BTreeSet<Short> = self.words.wants().into_iter().chain(lacks).chain(lists).collect();
         while wants.len() > TIPS {
             let k = self.news_no as usize % wants.len();
             wants.remove(&wants.iter().nth(k).copied().expect("just counted"));
@@ -2130,6 +2183,33 @@ impl Group {
         !self.is_for(r, &self.me).unwrap_or(r.signed.front.clock >= since)
     }
 
+    /// The list that the writer of a record has named, which we didn't know. Its name is its hash, so nobody can give us a wrong one to hide
+    /// something from us. If we aren't in it, the record isn't missing. If others are in it who lack the record, we can give it to them now.
+    fn take_list(&mut self, cast: Vec<(Mid, u32)>, now: u64, random: Random) {
+        let name = roster(&self.words.group, &cast);
+        let mut raws = self.logs.values().flat_map(|l| l.raw.values().chain(&l.twins));
+        if self.casts.contains_key(&name) || !raws.any(|r| r.signed.front.list == short(&name)) {
+            return;
+        }
+        self.casts.insert(name, cast);
+        let raw = |s: &Spot| self.logs.get(&(s.by, s.generation)).and_then(|l| l.raw.get(&s.no));
+        let before = |r: &&Raw| matches!(r.signed.body, Body::Hash(_, Why::Before)) && self.was_before(r);
+        let known: Vec<(Spot, Do)> = self
+            .bare
+            .keys()
+            .filter_map(raw)
+            .filter(before)
+            .map(|r| (r.signed.front.spot, self.said(r, false)))
+            .collect();
+        for (s, said) in known {
+            self.bare.remove(&s);
+            // If the line that it's missing is there already, it goes away.
+            self.dos.push(said);
+        }
+        self.mark_dirty("main");
+        self.news_soon(4, now, random);
+    }
+
     fn meant(&self, r: &Raw, m: &Mid) -> bool {
         self.is_for(r, m) == Some(true)
     }
@@ -2178,6 +2258,8 @@ impl Group {
         }
         let fit = fit.into_iter().filter(|c| !self.comes(c, &reach)).take(RELAYS_MOST);
         out.extend(fit.map(|c| (About::Word(c), under)));
+        let lists = self.casts.keys().filter(|c| n.wants.contains(&short(c)) && self.state().member(m).is_some());
+        out.extend(lists.map(|c| (About::ListFor(*c, *m), under)));
         // Without knowing their list nobody can say what their numbers are about.
         let Some(has) = self.has(m).filter(|_| self.state().member(m).is_some()) else { return out };
         if let Some(e) = self.current().filter(|e| !n.epochs.contains(&e.id) && !self.comes(&named(&e.id), &reach)) {
@@ -2314,6 +2396,11 @@ impl Group {
                 self.wrap(&word, me, now, random).write(&mut plain);
                 self.wrap(&self.one(m, &plain.0, random)?, me, now, random)
             }
+            About::ListFor(c, m) => {
+                let mut plain = Writer::default();
+                self.wrap(&Carry::List(self.casts.get(c)?.clone()), me, now, random).write(&mut plain);
+                self.wrap(&self.one(m, &plain.0, random)?, me, now, random)
+            }
             About::Twin(s, d) => {
                 self.logs.get(&(s.by, s.generation))?.twins.iter().find(|t| t.digest == *d)?.signed.clone()
             }
@@ -2369,7 +2456,7 @@ impl Group {
             let under = match (&j.about, good) {
                 (_, true) => j.under,
                 (About::Own(_), _) => mine.map(|m| m.0),
-                (About::Word(_) | About::WordFor(..) | About::Key(_) | About::Sums(..), _) => last,
+                (About::Word(_) | About::WordFor(..) | About::ListFor(..) | About::Key(_) | About::Sums(..), _) => last,
                 _ => None,
             };
             let about = j.about.clone();
@@ -2658,7 +2745,7 @@ impl Group {
         let epochs: Vec<_> =
             self.epochs.iter().map(|e| (e.id[0], e.roster[0], self.mine_in(e), e.clock >> 10)).collect();
         format!(
-            "member {} of {} key due {:?} wishes {:?} waits {} head {:?} roster {} current {:?} fly {} wants {} epochs {epochs:?} jobs {jobs:?} news {:?} caught {} heard {:?} logs {:?} asks for {:?}",
+            "member {} of {} key due {:?} wishes {:?} waits {} head {:?} roster {} current {:?} fly {} wants {} epochs {epochs:?} jobs {jobs:?} news {:?} caught {} heard {:?} logs {:?} asks for {:?} doors {:?} lost {:?}",
             self.is_member(),
             self.state().members.len(),
             self.key_due,
@@ -2674,7 +2761,10 @@ impl Group {
             self.heard.iter().map(|(m, h)| (m[0], h.when)).collect::<Vec<_>>(),
             // Of each phone: where its records begin here, how many were shown, and how many there are.
             self.logs.iter().map(|((m, g), l)| (m[0], *g, l.base, l.shown, l.count())).collect::<Vec<_>>(),
-            self.bare.iter().map(|(s, since)| (s.by[0], s.generation, s.no, *since)).collect::<Vec<_>>()
+            self.bare.iter().map(|(s, since)| (s.by[0], s.generation, s.no, *since)).collect::<Vec<_>>(),
+            // The start of each door, and when we got it.
+            self.doors.iter().map(|d| (d.1[0], d.2)).collect::<Vec<_>>(),
+            self.is_lost(self.news_last).map(|l| l.1[0])
         )
     }
 
@@ -2916,7 +3006,13 @@ impl Group {
     pub fn ask_further(&self, at: &mut Option<(Caller, Key)>, now: u64, random: Random) {
         let Some((c, _)) = at.as_mut().filter(|c| c.0.is_alone(now)) else { return };
         let place = self.doors.iter().position(|d| d.1 == c.door);
-        let Some(to) = place.and_then(|k| k.checked_sub(1)) else { return *at = None };
+        // One that came with a key that we made while nobody heard us is known to nobody else.
+        let ours = |list: &Cid| {
+            self.carriers.values().any(|k| k.by == self.me && k.door && roster(&c.group, &k.cast) == *list)
+        };
+        let told = |d: &Key| self.heard.values().any(|h| h.news.doors.contains(&door_name(d)));
+        let good = |k: &usize| told(&self.doors[*k].1) || !ours(&self.doors[*k].0);
+        let Some(to) = place.and_then(|k| (0..k).rev().find(good)) else { return *at = None };
         *c = Caller::new(c.group, self.doors[to].1, c.who.clone(), random);
     }
 

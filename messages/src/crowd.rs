@@ -917,7 +917,8 @@ impl Phone {
     ) -> bool {
         let Some(mut w) = self.contacts[i].crowd.take() else { return false };
         let mut hit = false;
-        if let Some(k) = w.last.iter().position(|l| l.0 == *tag) {
+        // One that the host changed under the same tag goes out again.
+        if let Some(k) = w.last.iter().position(|l| l.1 == block) {
             w.last.remove(k);
             hit = true;
         }
@@ -1183,7 +1184,10 @@ impl Phone {
             return;
         };
         if b == [0] {
-            // It only fills a number that nobody has.
+            // It only fills a number that nobody has, or it's from before we came and not missing after all.
+            if matches!(c.entry(&id), Some(Entry { body: Body::Note(Note::Missed), .. })) {
+                self.lift(i, &id);
+            }
             return;
         }
         if matches!(c.entry(&id), Some(Entry { body: Body::Note(_), .. })) {
@@ -1446,6 +1450,25 @@ impl Phone {
         for id in gone {
             if let Some(e) = self.lift(i, &id) {
                 self.drop_file(&e);
+                self.wait_again(i, e);
+            }
+        }
+    }
+
+    /// A message is taken back, and most often it comes again at once, only with other rights. What was done to it and still counts
+    /// isn't said again, so it waits for the message.
+    fn wait_again(&mut self, i: usize, e: Entry) {
+        let (Some(a), Some(w)) = (&e.among, &mut self.contacts[i].crowd) else { return };
+        let poll = if let Body::Said(p @ What::Poll { .. }) = &e.body { poll_hash(p) } else { [0; 8] };
+        let to = e.id;
+        let marks = a.marks.0.iter().map(|(m, s, x)| (*m, *s, What::React { to, mark: x.clone() }));
+        let votes = a.votes.0.iter().map(|(m, s, x)| (*m, *s, What::Vote { to, poll, picks: x.clone() }));
+        let ends = a.ends.0.iter().map(|(m, s, ())| (*m, *s, What::EndPoll { to }));
+        for (m, stamp, what) in marks.chain(votes).chain(ends) {
+            // It counted already, so whoever did it was allowed to.
+            let l = Later { id: [0; 16], by: m, stamp, may: may::ALL | ADMIN, what };
+            if !w.waits.contains(&l) {
+                w.waits.push_back(l);
             }
         }
     }

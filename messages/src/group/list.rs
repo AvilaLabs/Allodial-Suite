@@ -1520,7 +1520,11 @@ impl Words {
         let id = w.id();
         match s {
             None => *s = Some(Words::first(w)?),
-            Some(s) => drop(Some(()).filter(|_| s.take_one(w, check) == Taken::New)?),
+            Some(s) => {
+                if s.take_one(w, check) != Taken::New {
+                    return None;
+                }
+            }
         }
         ids.push(id);
         Some(())
