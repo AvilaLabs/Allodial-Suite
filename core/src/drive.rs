@@ -455,6 +455,7 @@ impl Drive {
             return Ok(None);
         }
         let on_disk = join(&self.dir, path);
+        disk::let_pass(&now);
         let mut data = FileData {
             size: now.size,
             hash: hash_file(&on_disk)?,
@@ -1067,5 +1068,59 @@ fn change_index(index: &mut BTreeMap<Path, Entry>, change: &[u8]) {
     }
     while let Some((path, e)) = read_entry(&mut r) {
         index.insert(path, e);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::MemoryHost;
+    use std::sync::Arc;
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    /// The same size and the same times, and written while the step of the clock that the first one fell into goes on.
+    #[test]
+    fn a_file_that_is_written_twice_in_one_step_of_the_clock_is_read_again() {
+        let base = FsPath::new("/dev/shm").join(format!("allodial-step-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let host = Arc::new(MemoryHost::default());
+        *host.time.lock().unwrap() = 1_800_000_000;
+        let (time, mut n) = (host.clone(), 0u64);
+        let outside = Outside {
+            numbers: 64,
+            host,
+            random: Box::new(move |b| {
+                for c in b.chunks_mut(8) {
+                    n += 1;
+                    c.copy_from_slice(&crate::crypto::sha256(&n.to_be_bytes())[..c.len()]);
+                }
+            }),
+            clock: Box::new(move || *time.time.lock().unwrap()),
+        };
+        let mut drive = Drive::create(&base, vec![[1; 32]], outside).unwrap().0;
+        let file = base.join("a");
+        let write = |what: &str, at: Option<SystemTime>| {
+            fs::write(&file, what).unwrap();
+            at.inspect(|t| fs::File::options().write(true).open(&file).unwrap().set_modified(*t).unwrap());
+        };
+        write("----", None);
+        drive.look().unwrap();
+        for round in 0..20 {
+            let (one, two) = (format!("1 {round:02}"), format!("2 {round:02}"));
+            // Just after a step begins, so that there is time for both.
+            let step = u64::from(disk::TEST_STEP);
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos() as u64;
+            std::thread::sleep(Duration::from_nanos(step - now % step + 100_000));
+            write(&one, None);
+            let at = fs::metadata(&file).unwrap().modified().unwrap();
+            drive.look().unwrap();
+            write(&two, Some(at));
+            drive.look().unwrap();
+            let Content::File(f) = &drive.index[&b"a"[..]].content else { panic!("not a file") };
+            assert_eq!(f.hash, crate::crypto::sha256(two.as_bytes()), "round {round}: what is there now wasn't read");
+        }
+        drop(drive);
+        fs::remove_dir_all(&base).unwrap();
     }
 }

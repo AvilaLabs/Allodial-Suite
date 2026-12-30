@@ -9,6 +9,7 @@ use std::io::{ErrorKind, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path as FsPath, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// If none of these changed, the content didn't.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -26,7 +27,7 @@ impl Stat {
             inode: m.ino(),
             size: m.len(),
             modified: (m.mtime(), m.mtime_nsec() as u32),
-            changed: (m.ctime(), m.ctime_nsec() as u32),
+            changed: changed(m),
             executable: m.permissions().mode() & 0o100 != 0,
         }
     }
@@ -34,6 +35,30 @@ impl Stat {
     /// The same, except that it may have been renamed in between.
     pub fn same_but_moved(&self, o: &Stat) -> bool {
         (self.inode, self.size, self.modified, self.executable) == (o.inode, o.size, o.modified, o.executable)
+    }
+}
+
+#[cfg(not(test))]
+fn changed(m: &fs::Metadata) -> (i64, u32) {
+    (m.ctime(), m.ctime_nsec() as u32)
+}
+
+/// A clock that goes in steps, like the ones of many file systems, whatever this one here has.
+#[cfg(test)]
+pub(crate) const TEST_STEP: u32 = 10_000_000;
+#[cfg(test)]
+fn changed(m: &fs::Metadata) -> (i64, u32) {
+    (m.ctime(), m.ctime_nsec() as u32 / TEST_STEP * TEST_STEP)
+}
+
+/// Many file systems have a clock that goes in steps of up to 10 ms, and FAT has one of two seconds. Two changes in one step get the
+/// same time. So a file that was just changed is only read when that step is over. If somebody writes it after that, it has another time.
+pub fn let_pass(s: &Stat) {
+    let step = if s.changed.1 == 0 { Duration::from_secs(2) } else { Duration::from_millis(20) };
+    let changed = UNIX_EPOCH + Duration::new(s.changed.0.max(0) as u64, s.changed.1);
+    // A time that is still to come isn't given again soon either.
+    if let Some(rest) = SystemTime::now().duration_since(changed).ok().and_then(|age| step.checked_sub(age)) {
+        std::thread::sleep(rest);
     }
 }
 

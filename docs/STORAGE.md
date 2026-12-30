@@ -232,6 +232,10 @@ A downloaded file can only be read by you, unless the one it replaces was open t
 A file that changed since the program last looked is never replaced. Neither is one that the program doesn't know. If a folder can't be read, or a
 disk isn't plugged in, nothing in it counts as deleted. One file that can't be changed doesn't hold up the others.
 
+The program sees that a file changed by its size and its times, and only then reads it. The clock of many file systems goes in steps of a few
+milliseconds, and the one of FAT in steps of two seconds, so two changes in one step can get the same time. That's why a file that was just changed is
+only read once that step is over, which takes 20 milliseconds, or two seconds on FAT. Any change after that has another time.
+
 The program can be stopped at any moment. It writes down which files it is about to touch before it touches them. When it starts again it knows which
 ones it can't be sure about, and it treats those as new files, so the worst that happens is a second copy.
 
@@ -438,6 +442,8 @@ and nobody can change that afterwards. When the next key comes in, the one befor
 - Search looks inside files made of text, and in no others yet. A browser has to get each of them from the host once for that, every time you open the page.
 - A browser may put a large file that you opened on your disk for a while, without sealing it.
 - Without a server, Drive sends a block every second and not every ten, so that you don't have to wait.
+- If the folder is on a disk of another computer whose clock is different, a file that is written twice within a few milliseconds with the same size can be missed until its
+  next change. On FAT the same is true of a program that sets the old time again after it wrote.
 - If the host's clock and yours are wrong together, by more than a few days, the program can't tell.
 - Links, and the finer rights of files, aren't kept. Only whether a file is a program is.
 - Everything has been tried on Linux only, and the page only in Brave, Firefox and the web view of GNOME.
