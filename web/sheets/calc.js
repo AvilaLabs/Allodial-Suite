@@ -409,9 +409,9 @@ function compiled(f) {
 }
 
 Object.assign(Sheets, { Ref, Areas, Fn, FUNCTIONS, def, alias, compiled, toNum, toText, toBool, toArr, deref, each, numbersIn: numbers, compare, need, power, lift2, lift1, MOST, LONG, SPECIAL_WORDS: {
-  IF: ['question, value if true, [value if false]', 'Gives one value if something is true and another one if it isn’t.'],
-  LET: ['name, value, …, formula', 'Gives names to values, so that a formula can use them more than once.'],
-  LAMBDA: ['[name], …, formula', 'Makes a function of your own.'],
+  IF: ['condition, value if true, [value if false]', 'One value if a condition is true, another if it’s false.'],
+  LET: ['name, value, …, formula', 'Names values so you can reuse them in a formula.'],
+  LAMBDA: ['[name], …, formula', 'Creates your own function.'],
 } });
 if (typeof module !== 'undefined') module.exports = Sheets;
 })();

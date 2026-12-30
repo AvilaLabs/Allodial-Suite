@@ -82,7 +82,7 @@ await live('tools', 7611, async (w) => {
 
   // Filling, and changing how
   await s.fresh(); await s.put('A1', ['1', '2']); await p.drag(await s.at('A1'), await s.at('A2')); const hd = await p.js(`(()=>{const v=${V},b=v.grid.box(v.range),o=v.grid.el.getBoundingClientRect();return [o.left+b.x+b.w,o.top+b.y+b.h]})()`); await p.drag(hd, await s.at('A5')); await sleep(80); w.same('a series', await s.vals('A3 A4 A5'), [3, 4, 5]);
-  await p.click('.als-filled'); await sleep(60); await s.menu('The other way'); await sleep(80); w.same('copied instead', await s.vals('A3 A4 A5'), [1, 2, 1]);
+  await p.click('.als-filled'); await sleep(60); await s.menu('Switch between copy and fill series'); await sleep(80); w.same('copied instead', await s.vals('A3 A4 A5'), [1, 2, 1]);
 
   // What is wrong, and mending it
   await s.fresh(); await s.put('A1', ['4', '0', '=A1/A2', '=SUMM(A1:A2)']); await s.go('A3'); await sleep(40); w.check('the bar asks what is wrong', await p.js(`/What is wrong/.test(document.querySelector('.als-context').textContent)`)); await p.click('.als-context button'); await sleep(60); await say('Show 0', '.als-explain button'); await sleep(60); w.same('mended', [await s.val('A3'), await s.text('A3')], [0, '=IFERROR(A1/A2,0)']);

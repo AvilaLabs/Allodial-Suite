@@ -159,8 +159,8 @@ function regex(text, any = false) {
 
 const cost = (X, s, p) => X.book.spend((s.length + 1) * (p.length + 1) >> 3);
 const guard = (f) => { try { return f(); } catch (e) { if (e instanceof Wrong) return E.VALUE; throw e; } };
-def('REGEXTEST', '!tt/i', 'text, pattern, [1 to ignore capitals]', 'Whether a text fits a pattern, such as "[0-9]+".', (X, s, p, any = 0) => { cost(X, s, p); return guard(() => regex(p, any === 1).test(s)); });
-def('REGEXEXTRACT', '!tt/ii', 'text, pattern, [1 for all, 2 for the groups], [1 to ignore capitals]', 'The part of a text that fits a pattern.', (X, s, p, mode = 0, any = 0) => {
+def('REGEXTEST', '!tt/i', 'text, pattern, [1 to ignore capitals]', 'TRUE if the text matches a pattern, such as "[0-9]+".', (X, s, p, any = 0) => { cost(X, s, p); return guard(() => regex(p, any === 1).test(s)); });
+def('REGEXEXTRACT', '!tt/ii', 'text, pattern, [1 for all, 2 for the groups], [1 to ignore capitals]', 'The part of a text that matches a pattern.', (X, s, p, mode = 0, any = 0) => {
   if (mode < 0 || mode > 2) return E.VALUE;
   cost(X, s, p);
   return guard(() => {
@@ -170,7 +170,7 @@ def('REGEXEXTRACT', '!tt/ii', 'text, pattern, [1 for all, 2 for the groups], [1 
     return mode === 1 ? new Arr(l.length, 1, l.map((m) => s.slice(m[0], m[1]))) : s.slice(l[0][0], l[0][1]);
   });
 });
-def('REGEXREPLACE', '!ttt/ii', 'text, pattern, replacement, [which one, 0 for all], [1 to ignore capitals]', 'Puts something else where a pattern fits. $1 stands for the first group.', (X, s, p, by, which = 0, any = 0) => { cost(X, s, p); return guard(() => { const t = regex(p, any === 1).replace(s, by, which); return t.length > LONG ? E.VALUE : t; }); });
+def('REGEXREPLACE', '!ttt/ii', 'text, pattern, replacement, [occurrence, 0 for all], [1 to ignore capitals]', 'Replaces the text that matches a pattern. Use $1 for the first group.', (X, s, p, by, which = 0, any = 0) => { cost(X, s, p); return guard(() => { const t = regex(p, any === 1).replace(s, by, which); return t.length > LONG ? E.VALUE : t; }); });
 
 Object.assign(Sheets, { regex, WrongPattern: Wrong });
 if (typeof module !== 'undefined') module.exports = Sheets;
