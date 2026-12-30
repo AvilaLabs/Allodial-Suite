@@ -288,7 +288,7 @@ final class People extends Page {
 
     /** What was begun and not sent, in a word or two, or nothing. */
     private static String draft(JSONObject p) {
-        String s = p.optString("draft").trim();
+        String s = p.optString("draft_said", p.optString("draft")).trim();
         return s.isEmpty() ? Tray.named(p.optJSONArray("tray")) : s;
     }
 

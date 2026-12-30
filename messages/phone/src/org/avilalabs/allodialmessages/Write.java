@@ -27,6 +27,7 @@ final class Write extends LinearLayout {
     private final FrameLayout box, room, line;
     private final ImageView send, mic, plus;
     final Tray tray;
+    private final Mentions mentions;
     private final Spring ready = new Spring(0, .003f, this::swap), open = new Spring(0, .003f, this::opened);
     private Record record;
     /** What the strip is about. */
@@ -49,6 +50,11 @@ final class Write extends LinearLayout {
         open.like(.3f, .9f);
         int side = Look.dp(on, 6);
         setPadding(0, 0, 0, 0);
+        field = new Field(on);
+        mentions = new Mentions(talk, field);
+        LayoutParams over = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        over.setMargins(Look.dp(on, 12), 0, Look.dp(on, 12), Look.dp(on, 4));
+        addView(mentions.box, over);
         strip = Look.row(on);
         strip.setPadding(Look.dp(on, 20), 0, Look.dp(on, 6), 0);
         room = new FrameLayout(on);
@@ -67,7 +73,6 @@ final class Write extends LinearLayout {
         GradientDrawable shape = Look.round(on.getColor(R.color.main), Look.dp(on, 23));
         shape.setStroke(Look.dp(on, 1), ink.line);
         box.setBackground(shape);
-        field = new Field(on);
         // Nothing that is to disappear stays behind in what the keyboard knows.
         field.learns = () -> talk.timer() == 0;
         field.setHint("Message");
@@ -123,6 +128,8 @@ final class Write extends LinearLayout {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void afterTextChanged(Editable e) {
+                mentions.whole(e);
+                mentions.look();
                 look();
                 if (!quiet) keep.run();
             }
@@ -145,11 +152,23 @@ final class Write extends LinearLayout {
         return i;
     }
 
-    String text() { return field.getText().toString(); }
+    /** What was written, in the form that is kept and sent. */
+    String text() { return Mentions.coded(field.getText()); }
+
+    /** As it reads here. */
+    String plain() { return field.getText().toString(); }
+
+    /** The members of the group are known now. */
+    void knows() {
+        // What was put in before that reads better now.
+        String s = text();
+        if (s.contains("\ue000") && plain().contains("@someone")) put(s);
+        mentions.look();
+    }
 
     void put(String s) {
         quiet = true;
-        field.setText(s);
+        field.setText(mentions.read(s));
         field.setSelection(field.length());
         quiet = false;
     }
@@ -238,7 +257,7 @@ final class Write extends LinearLayout {
         reply = null;
         edit = n;
         strip(R.drawable.i_edit, "Edit message", n.said());
-        put(n.words);
+        put(Mentions.coded(n.words, n.e.optJSONArray("mentions")));
         send.setImageDrawable(Look.icon(on, R.drawable.i_check, ink.onAccent));
         send.setContentDescription("Save");
         look();

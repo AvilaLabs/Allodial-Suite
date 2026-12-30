@@ -46,6 +46,8 @@ final class Talk extends Page {
     private TextView name, under, bar, day;
     /** In a group: what its page has, such as who is in it and what is pinned. Null until it is known. */
     JSONObject info;
+    /** The names that its members go by, for what is written with an @. */
+    final HashMap<String, String> names = new HashMap<>();
     /** The line with what is pinned, and which of them it shows. */
     private LinearLayout pinned;
     private TextView pinnedText;
@@ -240,6 +242,7 @@ final class Talk extends Page {
         all.addView(day, new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
         jump = new Jump();
         all.addView(jump, new FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM | Gravity.END));
+        named(person.optJSONArray("draft_named"));
         write = new Write(this, ink, this::drafted);
         write.setBackground(new Edge(ink.main, false));
         write.put(Later.waits(n, person.optString("draft")) ? "" : person.optString("draft"));
@@ -360,7 +363,13 @@ final class Talk extends Page {
         });
     }
 
+    private void named(JSONArray all) {
+        for (int i = 0; all != null && i < all.length(); i++) names.put(all.optJSONObject(i).optString("id"), all.optJSONObject(i).optString("name"));
+    }
+
     private void grouped() {
+        named(info.optJSONArray("members"));
+        write.knows();
         JSONArray all = info.optJSONArray("pinned");
         String now = String.valueOf(all);
         if (now.equals(pins)) return;
@@ -856,7 +865,7 @@ final class Talk extends Page {
     }
 
     void send(int effect) {
-        String text = write.text().trim();
+        String text = write.text().trim(), plain = write.plain().trim();
         if (write.edit != null) {
             Note e = write.edit;
             if (text.isEmpty() && !e.is("file")) return;
@@ -873,13 +882,13 @@ final class Talk extends Page {
         int with = effect;
         String to = write.reply == null ? "" : write.reply.id, key = "new" + counter++ + System.nanoTime();
         RectF from = this.write.where();
-        StaticLayout words = Ink.lay(text, ink.theirs, write.field.getWidth() - write.field.getPaddingLeft() - write.field.getPaddingRight(), 0);
+        StaticLayout words = Ink.lay(plain, ink.theirs, write.field.getWidth() - write.field.getPaddingLeft() - write.field.getPaddingRight(), 0);
         write.put("");
         write.leave();
         // It stands there at once. The program gives it back a moment later, and then only its number changes.
         Note x;
         try {
-            x = new Note(new JSONObject().put("id", key).put("key", key).put("kind", "text").put("text", text).put("mine", true)
+            x = new Note(new JSONObject().put("id", key).put("key", key).put("kind", "text").put("text", plain).put("mine", true)
                 .put("at", System.currentTimeMillis() / 1000).put("clock", Long.MAX_VALUE).put("no", Long.MAX_VALUE).put("effect", with)
                 .put("reply", to).put("played", true));
         } catch (JSONException e) {
@@ -1139,7 +1148,7 @@ final class Talk extends Page {
 
     void effects() {
         if (alone()) return;
-        String t = write.text().trim();
+        String t = write.plain().trim();
         boolean wrote = keys > 0;
         on.number("hints", 0, 3);
         unhint();

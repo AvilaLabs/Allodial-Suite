@@ -1288,6 +1288,7 @@ fn state(i: &Inner) -> String {
                     j.flag("muted", a.muted);
                     j.num("gone", a.gone);
                     j.put("draft", &a.draft);
+                    groups::draft(j, &p, c.n, &a.draft);
                     j.put("draft_reply", &a.reply.map(|r| hexed(&r)).unwrap_or_default());
                     j.num("drawn", a.drawn);
                     j.list("tray", |j| {

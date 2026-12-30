@@ -51,6 +51,23 @@ pub fn worded(p: &Phone, n: u32, text: &str) -> (String, Vec<(usize, usize, Mid)
     (out, at)
 }
 
+/// Who is named in what was begun and not sent, and how it reads. The draft itself stays in the form that is sent.
+pub fn draft(j: &mut Json, p: &Phone, n: u32, draft: &str) {
+    let named: Vec<Mid> = pieces(draft).into_iter().filter_map(|x| x.1).collect();
+    if !is_group(n) || named.is_empty() {
+        return;
+    }
+    j.put("draft_said", &p.spoken(n, draft));
+    j.list("draft_named", |j| {
+        for m in named {
+            j.object(|j| {
+                j.put("id", &hexed(&m));
+                j.put("name", &name(p, n, &m));
+            });
+        }
+    });
+}
+
 /// The text of a message, and the mentions in it.
 pub fn text(j: &mut Json, p: &Phone, n: u32, key: &str, text: &str) {
     if !is_group(n) {
