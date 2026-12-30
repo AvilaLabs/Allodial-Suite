@@ -36,7 +36,7 @@ export async function live(name, port, steps) {
 }
 async function browser(w, procs, port, old, more = []) {
   const prof = old || mkdtempSync(w.dir + '/prof-'), down = mkdtempSync(w.dir + '/down-');
-  const b = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + prof, '--no-first-run', '--disable-background-networking', '--password-store=basic', '--window-size=1360,860', ...more, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+  const b = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + prof, '--no-first-run', '--disable-background-networking', '--disable-component-update', '--password-store=basic', '--window-size=1360,860', ...more, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
   b.group = true; procs.push(b);
   const url = await new Promise((ok, no) => { let s = ''; b.stderr.on('data', (d) => { s += d; const m = /ws:\/\/\S+/.exec(s); if (m) ok(m[0]); }); setTimeout(() => no(new Error('no browser ' + s)), 15000); });
   const ws = new WebSocket(url); await new Promise((r) => (ws.onopen = r));
