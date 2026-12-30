@@ -442,6 +442,9 @@ and nobody can change that afterwards. When the next key comes in, the one befor
 - Search looks inside files made of text, and in no others yet. A browser has to get each of them from the host once for that, every time you open the page.
 - A browser may put a large file that you opened on your disk for a while, without sealing it.
 - Without a server, Drive sends a block every second and not every ten, so that you don't have to wait.
+- A deleted file can come back when nobody wanted that. Two computers can each put the same two versions together, and that makes two new versions, even if they have the same
+  contents. If one computer deletes the file before it has heard of the version the other one made, that version stays, as with any change the first one didn't
+  know of. Nothing is lost, and the file can be deleted again.
 - If the folder is on a disk of another computer whose clock is different, a file that is written twice within a few milliseconds with the same size can be missed until its
   next change. On FAT the same is true of a program that sets the old time again after it wrote.
 - If the host's clock and yours are wrong together, by more than a few days, the program can't tell.
