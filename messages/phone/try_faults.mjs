@@ -67,6 +67,9 @@ try {
   check('a new encoder came', has(o, /encoder \d \d+ lines failed/));
   o = await call('the decoder cannot begin twice', 'begin 2', 20);
   check('it failed twice and asked for another picture', o?.events.filter((e) => /made to fail: begin/.test(e[1])).length === 2 && has(o, /decoder can't go on/), o?.events);
+  // Every start takes as long as on a phone that has much to do. If it was given up before, it would begin again and again.
+  o = await call('the decoder begins slowly', 'late 100', 12);
+  check('it was slow, and not ended for that', has(o, /made to fail: late/) && !has(o, /the decoder is stuck/), o?.events);
   // The page stays there after that, so it is the last one.
   await call('in the small window', '', 12, true);
 } catch (e) { check('no error', false, e.stack); }

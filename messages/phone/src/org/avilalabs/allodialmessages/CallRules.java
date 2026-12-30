@@ -24,6 +24,30 @@ final class CallRules {
         synchronized void works() { pause = HALF; }
     }
 
+    /**
+     * Whether a decoder is stuck. On a phone that has much to do, one needs a second and more until it takes the first picture. If it was ended by
+     * then, the next one would need as long, and there would never be a picture. Afterwards it is stuck only if it gives no sign for a second.
+     */
+    static final class Patience {
+        private static final long FIRST = 3 * SECOND;
+        private long sign;
+        private boolean begins;
+
+        synchronized void begins(long at) {
+            sign = at;
+            begins = true;
+        }
+
+        /** It has room for a picture, or one came out. */
+        synchronized void sign(long at) {
+            sign = at;
+            begins = false;
+        }
+
+        /** Whether it is over, if somebody has been waiting for room since `from`. */
+        synchronized boolean ends(long from, long at) { return begins ? at > sign + FIRST : at > Math.max(from, sign) + SECOND; }
+    }
+
     /** Makes a new encoder after one has failed: at once the first time, then after a pause. After three in a row it takes another kind. */
     static final class Tries {
         private static final int THREE = 3;

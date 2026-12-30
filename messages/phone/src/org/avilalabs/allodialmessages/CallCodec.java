@@ -282,6 +282,9 @@ final class CallCodec {
         private int codec;
         private volatile boolean over, broken;
         private final CallRules.Asks asks = new CallRules.Asks();
+        private final CallRules.Patience patience = new CallRules.Patience();
+        /** Only for the tests: until when it has no room, whatever it says. */
+        private long late;
         /** From the bytes to the screen, in microseconds. */
         private volatile long takes = 30_000;
 
@@ -356,15 +359,19 @@ final class CallCodec {
 
         private int input() {
             synchronized (free) {
-                long end = System.nanoTime() + 400_000_000;
-                while (free.isEmpty() && System.nanoTime() < end && !over) {
+                long from = System.nanoTime();
+                while ((free.isEmpty() || System.nanoTime() < late) && !over && !broken) {
+                    if (patience.ends(from, System.nanoTime())) {
+                        CallLog.tell("the decoder is stuck, no room for " + (System.nanoTime() - from) / 1_000_000 + " ms");
+                        return -1;
+                    }
                     try {
                         free.wait(50);
                     } catch (InterruptedException e) {
                         return -1;
                     }
                 }
-                return free.isEmpty() ? -1 : free.poll();
+                return over || broken || free.isEmpty() ? -1 : free.poll();
             }
         }
 
@@ -386,6 +393,7 @@ final class CallCodec {
                     @Override public void onInputBufferAvailable(MediaCodec x, int n) {
                         synchronized (free) {
                             if (x != c) return;
+                            patience.sign(System.nanoTime());
                             free.add(n);
                             free.notifyAll();
                         }
@@ -410,6 +418,8 @@ final class CallCodec {
                     c = m;
                     free.clear();
                 }
+                patience.begins(System.nanoTime());
+                late = CallFaults.now("late") ? System.nanoTime() + 1_000_000_000 : 0;
                 m.start();
             } catch (RuntimeException e) {
                 m.release();
@@ -432,6 +442,7 @@ final class CallCodec {
             if (log != null && d != null) log.decoded(d[2], d[0], now, Math.max(0, d[1]), d[1] > now + 4_000_000 ? d[1] : now);
             try {
                 if (x == c && d != null) {
+                    patience.sign(now);
                     Gauge.seen.took(now - d[0]);
                     asks.works();
                 }
@@ -441,8 +452,8 @@ final class CallCodec {
             } catch (IllegalStateException e) {
                 return;
             }
-            // Decoding, and about one and a half pictures of the screen until it is seen.
-            if (d != null) takes += ((now - d[0]) / 1000 + 14_000 - takes) / 16;
+            // Decoding, and about one and a half pictures of the screen until it is seen. The time that it needed to begin says nothing about the next.
+            if (d != null) takes += (Math.min((now - d[0]) / 1000, 300_000) + 14_000 - takes) / 16;
         }
 
         private void close() {

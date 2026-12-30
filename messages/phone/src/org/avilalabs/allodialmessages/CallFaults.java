@@ -18,6 +18,7 @@ import java.util.Map;
  * <li>mute: the encoder takes pictures and gives none, so its queue fills up
  * <li>draw: a drawing for the encoder doesn't get in
  * <li>begin: the decoder can't begin with a whole picture
+ * <li>late: the decoder has no room for a picture until a second after it began
  * <li>steady: the pictures aren't given up for the voice, which an emulator would always do
  * </ul>
  *

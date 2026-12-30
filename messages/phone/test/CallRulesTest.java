@@ -32,6 +32,20 @@ final class CallRulesTest {
         asks.works();
         assert !asks.now(1499 * MS) && asks.now(1500 * MS) && asks.now(2000 * MS);
 
+        // A decoder that needs two seconds to begin isn't stuck, and one that never has room is.
+        CallRules.Patience patience = new CallRules.Patience();
+        patience.begins(10_000 * MS);
+        assert !patience.ends(10_100 * MS, 12_900 * MS) && patience.ends(10_100 * MS, 13_100 * MS);
+        patience.sign(12_000 * MS);
+        assert !patience.ends(11_900 * MS, 12_900 * MS) && patience.ends(11_900 * MS, 13_100 * MS);
+        // After a time without pictures it has as long as always.
+        assert !patience.ends(60_000 * MS, 60_900 * MS) && patience.ends(60_000 * MS, 61_100 * MS);
+        // One that is slow and goes on is never stuck.
+        for (long at = 70_000; at < 90_000; at += 900) {
+            patience.sign(at * MS);
+            assert !patience.ends(70_000 * MS, (at + 890) * MS);
+        }
+
         CallRules.Tries tries = new CallRules.Tries();
         assert tries.may(0) && !tries.failed(0) && tries.may(0);
         assert !tries.failed(1) && !tries.may(499 * MS) && tries.may(501 * MS);
