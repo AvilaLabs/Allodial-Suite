@@ -77,7 +77,7 @@
       this.writer?.pen?.close();
       while (this.saving || (this.dirty && !this.readonly)) { await this.save(); if (this.failed) throw new Error('It couldn’t be saved. It is tried again in a moment.'); }
       this.shut = true;
-      this.writer?.end.abort();
+      this.writer?.end.abort(); C.rest();
       this.end.abort(); this.sizes?.disconnect(); this.view?.end();
       clearTimeout(this.alarm); clearTimeout(this.timer);
       this.root.remove();
@@ -575,6 +575,7 @@
         large ||= p.bytes.length < f.size * 0.9;
         out.push({ ...p, id: F.nameOf(p.bytes) });
       }
+      C.rest();
       if (full) this.say(`This board is full, as it can have ${FULL / 1e6} MB. Put more pictures on another board`);
       else if (odd) this.say(odd === 1 ? 'A file isn’t a picture that can be read' : `${odd} files aren’t pictures that can be read`);
       else if (large && !this.prefs.smaller) { this.prefer('smaller', true); this.say('Pictures are made smaller here, so the board stays quick. Keep the original in Drive if you need it', null, 9000); }

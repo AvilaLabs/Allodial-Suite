@@ -20,7 +20,7 @@ const READER_RULES: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-e
 /// Carries files between the page and the app on a phone.
 const CARRIER_RULES: &str = "default-src 'none'; connect-src 'self'; script-src 'self'";
 
-/// What reads the pictures of the camera. It can't connect to anything, and it has no engine.
+/// What reads the pictures of the camera, and what makes pictures smaller. Neither can connect to anything, and neither has an engine.
 const SCAN_RULES: &str = "default-src 'none'; script-src 'self'";
 
 /// The page of a meeting, inside of Drive and for guests. It connects to the server that holds the meeting, which can be another one.
@@ -87,6 +87,7 @@ files! {
     "scan.js" SCRIPT;
     "scan-camera.js" SCRIPT;
     "scan-reader.js" SCRIPT;
+    "shrink.js" SCRIPT;
     "scan.css" "text/css; charset=utf-8";
     "profile.js" SCRIPT;
     "parts.js" SCRIPT;
@@ -339,7 +340,7 @@ pub fn find(path: &str) -> Option<Given> {
         "mail/line.js" => LINE_RULES,
         "mail/reader.js" => READER_RULES,
         "phone/line.js" => CARRIER_RULES,
-        "scan-reader.js" => SCAN_RULES,
+        "scan-reader.js" | "shrink.js" => SCAN_RULES,
         n if n.starts_with("meet/") => MEET_RULES,
         _ => PAGE_RULES,
     };
