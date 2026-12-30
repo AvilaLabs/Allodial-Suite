@@ -48,7 +48,7 @@ try {
   check('it is a small window', isSmall()); await picture('4-small');
   const lines = (await last()).their_lines;
   check('the camera goes on', (await goes(4000)) > 2, lines);
-  await film('coming back', back); await picture('5-back');
+  await back(); await picture('5-back');
 
   console.log('\nWithout a picture of theirs');
   await say('call-picture|0|0'); await sleep(2500);
