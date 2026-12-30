@@ -1,0 +1,396 @@
+name: Tests
+
+# Two sets, and each test is in exactly one. The quick one runs on every push. The long one (the jobs whose names begin
+# with `long`) runs only when the workflow is started by hand.
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # The two sets have a group each, so that starting the long one doesn't stop the quick one.
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: always
+  # Without debugging information the target folders stay small enough to be cached. A panic still says its file and line.
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  # For web/build.sh and mail/build.sh. This clang knows WebAssembly and has llvm-ar beside it.
+  CLANG: /usr/lib/llvm-18/bin/clang
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+      with:
+        persist-credentials: false
+    - name: Rust
+      run: .github/scripts/rust.sh desktop --target wasm32-unknown-unknown --target wasm32-wasip1
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+      with:
+        path: |
+          ~/.cargo/registry
+          target
+        key: build-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+    # mail/tests/authority.sh gives a certificate dates in the past, which openssl can do from 3.4 on. Ubuntu 24.04 has 3.0,
+    # so a newer one comes from the Homebrew that is on the runner.
+    - name: a newer openssl
+      run: |
+        HOMEBREW_NO_AUTO_UPDATE=1 /home/linuxbrew/.linuxbrew/bin/brew install --quiet openssl@3
+        /home/linuxbrew/.linuxbrew/opt/openssl@3/bin/openssl version
+    - name: the engines
+      run: |
+        sh web/build.sh
+        PATH="/home/linuxbrew/.linuxbrew/opt/openssl@3/bin:$PATH" sh mail/build.sh tried
+    - name: the programs
+      run: cargo build -p allodial-drive -p allodial-drive-app --features allodial-drive-app/tried
+    - name: pack them
+      run: |
+        tar -czf built.tar.gz web/engine.wasm web/mail/engine.wasm web/mail/engine-tried.wasm target/debug/allodial-drive target/debug/allodial-drive-app
+        tar -czf authority.tar.gz -C /dev/shm allodial-mail/ca
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      with:
+        name: built
+        path: |
+          built.tar.gz
+          authority.tar.gz
+        retention-days: 1
+
+  rust:
+    name: rust ${{ matrix.group }}
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - group: core
+          packages: -p suite-core
+        - group: messages
+          packages: -p suite-messages -p suite-messages-run
+        - group: calls-mail
+          packages: -p suite-calls -p allodial-mail
+        - group: rest
+          # Everything that no other group names, so that a new package is in here by itself.
+          packages: >-
+            --workspace --exclude suite-core --exclude suite-host --exclude allodial-drive --exclude suite-messages
+            --exclude suite-messages-run --exclude suite-calls --exclude allodial-mail --exclude suite-messages-phone
+          desktop: desktop
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+      with:
+        persist-credentials: false
+    - name: Rust
+      run: .github/scripts/rust.sh ${{ matrix.desktop }}
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+      with:
+        path: |
+          ~/.cargo/registry
+          target
+        key: rust-${{ matrix.group }}-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+      with:
+        name: built
+    - name: the engines
+      run: tar -xzf built.tar.gz web
+    - run: cargo test ${{ matrix.packages }}
+
+  checks:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+      with:
+        persist-credentials: false
+    - name: Rust
+      run: .github/scripts/rust.sh desktop --component clippy,rustfmt
+    - run: cargo fmt --all -- --config max_width=120,use_small_heuristics=Max --check
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+      with:
+        path: |
+          ~/.cargo/registry
+          target
+        key: checks-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+      with:
+        name: built
+    - name: the engines
+      run: tar -xzf built.tar.gz web
+    - run: cargo clippy --workspace --all-targets --exclude suite-messages-phone -- -D warnings
+    - run: cargo test --workspace --exclude suite-messages-phone --doc
+
+  web:
+    name: web ${{ matrix.shard }}
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        # Two shards where only one test runs at a time.
+        - shard: alone-1
+          at-once: 1
+          tests: keys menus longest
+        - shard: alone-2
+          at-once: 1
+          tests: app many alone
+        # Two at a time in the others. Tests that use the same port are never in one shard.
+        - shard: 1
+          at-once: 2
+          tests: stolen names forms contacts notes refused contacts/tests/file contacts/tests/cards mail/tests/read
+        - shard: 2
+          at-once: 2
+          tests: device-app mail/tests/sync keywords camera calendar cut folders contacts/tests/merge
+        - shard: 3
+          at-once: 2
+          tests: start device-gone madeup mail/tests/first photos/tests/touch contacts/tests/people
+        - shard: 4
+          at-once: 2
+          tests: forged photos find mail/tests/touch calendar/tests/touch contacts/tests/tables contacts/tests/together
+        - shard: 5
+          at-once: 2
+          tests: device-look mail/tests/order slides large notes/tests/touch forms/tests/touch
+        - shard: 6
+          at-once: 2
+          tests: clash killed device draft contacts/tests/live-files docs/tests/touch
+        - shard: 7
+          at-once: 2
+          tests: show pdf typing media sheets/tests/touch
+        - shard: 8
+          at-once: 2
+          tests: forgood coin keep basic realapp mail later-keys contacts/tests/live-person pdf/tests/touch slides/tests/phone
+    env:
+      BROWSER: /usr/bin/google-chrome
+      PATIENCE: '4'
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+      with:
+        persist-credentials: false
+    - name: what the tests call
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq ghostscript imagemagick poppler-utils python3-numpy python3-opencv > /dev/null
+        sh .github/scripts/node.sh
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+      with:
+        name: built
+    - name: what was built
+      run: |
+        tar -xzf built.tar.gz
+        tar -xzf authority.tar.gz -C /dev/shm
+    # One test opens Drive with the Allodial Key app, which is in a repository of its own.
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+      if: contains(matrix.tests, 'realapp')
+      with:
+        repository: AvilaLabs/Allodial-Key
+        path: allodial-key
+        persist-credentials: false
+    - name: the Allodial Key app
+      if: contains(matrix.tests, 'realapp')
+      run: sh .github/scripts/allodial-key.sh
+    - name: the tests
+      run: .github/scripts/web-tests.sh ${{ matrix.at-once }} ${{ matrix.tests }}
+
+  long-web:
+    name: long web
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      BROWSER: /usr/bin/google-chrome
+      PATIENCE: '4'
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+      with:
+        persist-credentials: false
+    - name: what the tests call
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq ghostscript imagemagick poppler-utils python3-numpy python3-opencv > /dev/null
+        sh .github/scripts/node.sh
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+      with:
+        name: built
+    - name: what was built
+      run: |
+        tar -xzf built.tar.gz
+        tar -xzf authority.tar.gz -C /dev/shm
+    # One at a time, in this order:
+    # server takes more than 3 minutes.
+    # scan, time, programs, contacts live-list and notes takeout depend on how fast the machine is.
+    # mail hostile fails with the browser of the runner, which reports the handlers in pasted text to the console.
+    # mail use and contacts touch fail now and then.
+    - name: the tests
+      run: >-
+        .github/scripts/web-tests.sh 1 server scan time programs contacts/tests/live-list notes/tests/takeout
+        mail/tests/hostile mail/tests/use contacts/tests/touch
+
+  long-rust:
+    name: long rust host and drive
+    # A test of this group, host/tests/kill.rs, fails on the runner, so what comes after it hasn't run there yet.
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+      with:
+        persist-credentials: false
+    - name: Rust
+      run: .github/scripts/rust.sh
+    - name: what some tests need
+      # One test fills a small disk that bwrap makes, which Ubuntu otherwise doesn't let a user do.
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq bubblewrap > /dev/null
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+      with:
+        path: |
+          ~/.cargo/registry
+          target
+        key: rust-host-drive-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+      with:
+        name: built
+    - name: the engines
+      run: tar -xzf built.tar.gz web
+    # The desktop app turns `inside` on when the whole workspace is tested, so it is on here too.
+    - run: cargo test --no-fail-fast -p suite-host -p allodial-drive --features allodial-drive/inside
+
+  desktop:
+    name: long desktop ${{ matrix.inside }}
+    # Not green on the runner yet: the app didn't start where Ubuntu keeps WebKit from making its sandbox.
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        inside: [app, key, new, server]
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+      with:
+        persist-credentials: false
+    - name: a screen, a keyring and WebKit
+      run: |
+        sudo apt-get update -qq
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        sudo apt-get install -y -qq xvfb xauth gnome-keyring dbus dbus-user-session imagemagick libgtk-3-0t64 libwebkit2gtk-4.1-0 > /dev/null
+        sh .github/scripts/node.sh
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+      with:
+        name: built
+    - name: what was built
+      run: tar -xzf built.tar.gz
+    # `app` and `key` open Drive with the Allodial Key app, which is in a repository of its own.
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+      if: matrix.inside == 'app' || matrix.inside == 'key'
+      with:
+        repository: AvilaLabs/Allodial-Key
+        path: allodial-key
+        persist-credentials: false
+    - name: the Allodial Key app
+      if: matrix.inside == 'app' || matrix.inside == 'key'
+      run: sh .github/scripts/allodial-key.sh
+    - name: the desktop app
+      run: |
+        mkdir pictures
+        INSIDE=${{ matrix.inside }} xvfb-run -a -s '-screen 0 1240x820x24' python3 desktop/try.py pictures
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      if: failure()
+      with:
+        name: pictures-desktop-${{ matrix.inside }}
+        path: pictures
+        retention-days: 3
+
+  phone:
+    name: long phone ${{ matrix.app }}
+    # The tests in the emulator take more than 3 minutes and haven't been green on the runner yet.
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [suite, messages]
+    env:
+      PATIENCE: '4'
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5
+      with:
+        persist-credentials: false
+    - name: where the tools are
+      run: |
+        echo "ANDROID_SDK=$ANDROID_HOME" >> "$GITHUB_ENV"
+        echo "ANDROID_NDK=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+        echo "JDK=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+        yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+        "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "build-tools;36.0.0" "platforms;android-36" > /dev/null
+        sh .github/scripts/node.sh
+    - name: Rust
+      run: .github/scripts/rust.sh --target x86_64-linux-android --target aarch64-linux-android
+    - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4
+      with:
+        path: |
+          ~/.cargo/registry
+          target
+        key: phone-${{ matrix.app }}-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+      with:
+        name: built
+    - name: the engines
+      run: tar -xzf built.tar.gz web
+    # The build scripts of the apps download nothing.
+    - run: cargo fetch --locked
+    - name: the app, for the emulator and for a phone
+      run: |
+        if [ ${{ matrix.app }} = suite ]; then
+            bash phone/build.sh emulator
+            bash phone/build.sh phone
+        else
+            bash messages/phone/build.sh emulator
+            cp target/messages-phone/messages.apk messages-emulator.apk
+            bash messages/phone/build.sh phone
+            cargo build -p suite-messages-run --bin allodial-messages
+        fi
+    - name: an emulator
+      run: .github/scripts/emulator.sh
+    - name: the tests in the emulator
+      run: |
+        mkdir pictures
+        if [ ${{ matrix.app }} = suite ]; then
+            SHOTS=$PWD/pictures node phone/try.mjs emulator-5554 target/phone/allodial-suite-emulator.apk
+        else
+            node messages/phone/try.mjs emulator-5554 messages-emulator.apk target/debug/allodial-messages pictures
+        fi
+    - name: what the emulator said
+      if: failure()
+      run: cp emulator.log pictures/ || true
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
+      if: failure()
+      with:
+        name: pictures-phone-${{ matrix.app }}
+        path: pictures
+        retention-days: 3
