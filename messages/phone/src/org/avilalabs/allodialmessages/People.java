@@ -42,7 +42,8 @@ final class People extends Page {
     private Reach.Need offered;
     private boolean offers;
     private String shown = "";
-    private final Map<Integer, Row> rows = new HashMap<>();
+    /** By the number of the conversation, or for an invitation by its id. */
+    private final Map<String, Row> rows = new HashMap<>();
     /** The one whose buttons are open at the side. */
     private Row pulled;
 
@@ -107,7 +108,7 @@ final class People extends Page {
         int ink = on.getColor(R.color.ink), one = Look.dp(on, 48);
         r.addView(Look.button(on, R.drawable.i_search, ink, "Search", () -> on.push(new Find(on, 0))), new LinearLayout.LayoutParams(one, one));
         r.addView(Look.button(on, R.drawable.i_more, ink, "Settings", () -> on.push(new Settings(on))), new LinearLayout.LayoutParams(one, one));
-        r.addView(Look.button(on, R.drawable.i_plus, ink, "Add someone", () -> on.push(new Add(on))), new LinearLayout.LayoutParams(one, one));
+        r.addView(Look.button(on, R.drawable.i_plus, ink, "Add someone or make a group", this::plus), new LinearLayout.LayoutParams(one, one));
         p = new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL | Gravity.END);
         p.rightMargin = Look.dp(on, 8);
         top.addView(r, p);
@@ -122,6 +123,12 @@ final class People extends Page {
             if (pulled != null && Math.abs(y - oldY) > 2) pulled.shut();
         });
         return all;
+    }
+
+    private void plus() {
+        Sheet s = new Sheet(on, null);
+        s.line(R.drawable.i_add, "Add someone", () -> on.push(new Add(on)));
+        s.line(R.drawable.i_chat, "New group", () -> on.push(new GroupNew(on)));
     }
 
     /** Two bubbles that lean towards each other. */
@@ -183,7 +190,8 @@ final class People extends Page {
         JSONArray all = s.optJSONArray("contacts");
         boolean others = all != null && all.length() > (Person.find(s, SELF) == null ? 0 : 1);
         offer(others ? Ask.tells(on) : null);
-        String now = String.valueOf(all);
+        JSONArray asked = s.optJSONArray("invitations");
+        String now = String.valueOf(all) + asked;
         if (all == null || now.equals(shown)) return;
         boolean first = shown.isEmpty();
         shown = now;
@@ -193,6 +201,7 @@ final class People extends Page {
             // The notes to oneself aren't here before the first one was written.
             if (!alone(p) || p.optBoolean("begun") || !draft(p).isEmpty()) (p.optInt("pin") > 0 ? up : rest).add(p);
         }
+        for (int i = 0; asked != null && i < asked.length(); i++) rest.add(invitation(asked.optJSONObject(i)));
         empty.setVisibility(up.isEmpty() && rest.isEmpty() ? View.VISIBLE : View.GONE);
         up.sort((a, b) -> a.optInt("pin") - b.optInt("pin"));
         rest.sort((a, b) -> Long.compare(b.optLong("at"), a.optLong("at")));
@@ -200,19 +209,19 @@ final class People extends Page {
         // Those that stay glide to their new place.
         Map<View, Integer> was = new HashMap<>();
         for (int i = 0; i < list.getChildCount(); i++) was.put(list.getChildAt(i), list.getChildAt(i).getTop());
-        HashSet<Integer> here = new HashSet<>();
+        HashSet<String> here = new HashSet<>();
         for (int i = 0; i < rest.size(); i++) {
             JSONObject p = rest.get(i);
-            int n = p.optInt("n");
-            here.add(n);
-            Row r = rows.computeIfAbsent(n, k -> new Row());
+            String key = p.optString("invite", p.optString("n"));
+            here.add(key);
+            Row r = rows.computeIfAbsent(key, k -> new Row());
             r.set(p);
             if (list.getChildAt(i) != r) {
                 list.removeView(r);
                 list.addView(r, i);
             }
         }
-        for (Integer n : new ArrayList<>(rows.keySet())) if (!here.contains(n)) list.removeView(rows.remove(n));
+        for (String k : new ArrayList<>(rows.keySet())) if (!here.contains(k)) list.removeView(rows.remove(k));
         if (first || !Look.moves()) return;
         list.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             @Override public boolean onPreDraw() {
@@ -238,8 +247,20 @@ final class People extends Page {
 
     @Override Layer layer() { return pulled == null ? null : () -> pulled.shut(); }
 
+    /** An invitation that has no answer yet stands in the list like a conversation of its own. */
+    static JSONObject invitation(JSONObject i) {
+        try {
+            return new JSONObject().put("n", i.optInt("n")).put("invite", i.optString("id")).put("name", i.optString("title"))
+                .put("group", true).put("faces", i.optJSONArray("people")).put("at", i.optLong("at")).put("unread", 1)
+                .put("standing", "invitation").put("from", i.optString("from"));
+        } catch (org.json.JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** What a row says under the name. */
     private CharSequence under(JSONObject p) {
+        if (p.has("invite")) return p.optString("from") + " invites you to this group";
         String draft = draft(p);
         if (!draft.isEmpty()) {
             SpannableString s = new SpannableString("Draft: " + draft.replace('\n', ' '));
@@ -251,7 +272,17 @@ final class People extends Page {
         // Of an address, where it leads is enough.
         int at = last.indexOf("https://");
         if (at >= 0) last = last.replaceAll("https://(www\\.)?([^/ ]+)\\S*", "$2");
+        if (p.optBoolean("group") && !kind.equals("change")) return said(p.optBoolean("mine") ? "You" : p.optString("writer"), last);
         return p.optBoolean("mine") && kind.equals("text") && !alone(p) ? "You: " + last : last;
+    }
+
+    /** In a group, who wrote it stands in front, and stronger than what was written. */
+    private CharSequence said(String who, String words) {
+        if (who.isEmpty()) return words;
+        SpannableString s = new SpannableString(who + ": " + words);
+        s.setSpan(new ForegroundColorSpan(on.getColor(R.color.ink)), 0, who.length() + 1, 0);
+        s.setSpan(new android.text.style.TypefaceSpan(Look.weight(new TextView(on), 560).getTypeface()), 0, who.length() + 1, 0);
+        return s;
     }
 
     /** What was begun and not sent, in a word or two, or nothing. */
@@ -274,7 +305,17 @@ final class People extends Page {
     /** Begins the notes to oneself, if that isn't done yet. */
     static void self(MainActivity on, Runnable then) { on.act(() -> Core.run("self"), r -> then.run()); }
 
-    private static boolean talking(JSONObject p) { return (alone(p) || p.optString("standing").equals("connected")) && !p.optString("last").isEmpty(); }
+    private static boolean talking(JSONObject p) {
+        String s = p.optString("standing");
+        boolean can = alone(p) || s.equals("connected") || p.optBoolean("group") && (s.equals("group") || s.equals("out"));
+        return can && !p.optString("last").isEmpty();
+    }
+
+    /** A conversation that can be read, and marked as read. */
+    private static boolean open(JSONObject p) {
+        String s = p.optString("standing");
+        return s.equals("connected") || s.equals("group");
+    }
 
     /** The small drawing in front of it, or 0. */
     private static int sign(JSONObject p) {
@@ -294,13 +335,17 @@ final class People extends Page {
         int n = p.optInt("n");
         Sheet s = new Sheet(on, name(p));
         boolean pin = p.optInt("pin") > 0, muted = p.optBoolean("muted"), unread = p.optInt("unread") > 0;
-        if (p.optString("standing").equals("connected")) s.line(unread ? R.drawable.i_checks : R.drawable.i_chat, unread ? "Mark as read" : "Mark as unread",
+        if (open(p)) s.line(unread ? R.drawable.i_checks : R.drawable.i_chat, unread ? "Mark as read" : "Mark as unread",
             () -> on.command(unread ? "looked" : "unread", n));
         s.line(R.drawable.i_pin, pin ? "Unpin" : "Pin", () -> on.command("pin", n, pin ? 0 : 1));
         if (!alone(p)) s.line(muted ? R.drawable.i_bell : R.drawable.i_mute, muted ? "Unmute" : "Mute", () -> on.command("mute", n, muted ? 0 : 1));
-        s.line(R.drawable.i_info, "Details", () -> on.push(new Person(on, n)));
+        if (!p.optBoolean("group")) s.line(R.drawable.i_info, "Details", () -> on.push(new Person(on, n)));
+        if (kept(p)) return;
         s.line(R.drawable.i_trash, "Delete", () -> Person.remove(on, p)).setTextColor(on.getColor(R.color.red));
     }
+
+    /** A group that we are in can't be deleted before we have left it. */
+    private static boolean kept(JSONObject p) { return p.optBoolean("group") && !p.optString("standing").equals("out"); }
 
     /** Those at the top, with large faces. */
     private final class Pins extends ViewGroup {
@@ -429,7 +474,7 @@ final class People extends Page {
 
     private String aloud(JSONObject p) {
         int k = p.optInt("unread");
-        return name(p) + (k > 0 ? ", " + k + " unread" : "") + (p.optBoolean("muted") ? ", muted" : "") + ", " + under(p)
+        return name(p) + (p.optInt("mentions") > 0 ? ", you were mentioned" : "") + (k > 0 ? ", " + k + " unread" : "") + (p.optBoolean("muted") ? ", muted" : "") + ", " + under(p)
             + (p.has("at") ? ", " + Talk.when(on, p.optLong("at")) : "");
     }
 
@@ -440,7 +485,7 @@ final class People extends Page {
             @Override public CharSequence getContentDescription() { return p == null ? "" : aloud(p); }
         }, back = Look.row(on);
         private final Face face = new Face(on);
-        private final TextView name, last, time, dot = dot();
+        private final TextView name, last, time, dot = dot(), at = dot();
         private final ImageView mute = new ImageView(on), sign = new ImageView(on), clock = new ImageView(on), read;
         private ImageView bell;
         private final Spring pull = new Spring(0, .4f, this::pulledTo);
@@ -449,7 +494,7 @@ final class People extends Page {
         private float downX, downY, from;
         /** How far it can be pulled, for as many buttons as there are behind it. */
         private int room;
-        private boolean side, far;
+        private boolean side, far, kept;
         private VelocityTracker pace;
 
         Row() {
@@ -496,8 +541,15 @@ final class People extends Page {
             q.rightMargin = Look.dp(on, 5);
             b.addView(sign, q);
             Look.add(b, last, 0, 0, 1);
-            q = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, Look.dp(on, 22));
+            // As high as their letters, which can be large.
+            q = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
             q.leftMargin = in;
+            at.setMinHeight(Look.dp(on, 24));
+            at.setText("@");
+            b.addView(at, q);
+            q = new LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            q.leftMargin = Look.dp(on, 6);
+            dot.setMinHeight(Look.dp(on, 22));
             b.addView(dot, q);
             // As high with a number as without one.
             b.setMinimumHeight(Look.dp(on, 24));
@@ -511,12 +563,17 @@ final class People extends Page {
 
         /** What lies behind the row is only made when somebody pulls at it. */
         private void tools() {
-            boolean alone = alone(p);
+            boolean alone = alone(p), kept = kept(p);
+            if (back.getChildCount() != 0 && kept != this.kept) {
+                back.removeAllViews();
+                bell = null;
+            }
             if (back.getChildCount() == 0) {
-                room = one * (alone ? 2 : 3);
+                this.kept = kept;
+                room = one * (alone || kept ? 2 : 3);
                 tool(R.drawable.i_pin, R.color.accent, R.color.on_accent, "Pin", () -> on.command("pin", p.optInt("n"), 1));
                 if (!alone) bell = tool(R.drawable.i_mute, R.color.on, R.color.ink, "Mute", () -> on.command("mute", p.optInt("n"), p.optBoolean("muted") ? 0 : 1));
-                tool(R.drawable.i_trash, R.color.on, R.color.red, "Delete", () -> Person.remove(on, p));
+                if (!kept) tool(R.drawable.i_trash, R.color.on, R.color.red, "Delete", () -> Person.remove(on, p));
                 read.setBackground(Look.round(on.getColor(R.color.accent), Look.dp(on, 23)));
             }
             if (alone) return;
@@ -546,7 +603,12 @@ final class People extends Page {
             mute.setVisibility(muted ? VISIBLE : GONE);
             if (bell != null) tools();
             last.setText(under(p));
-            last.setTextColor(on.getColor(unread ? R.color.ink : R.color.dim));
+            boolean invited = p.has("invite");
+            last.setTextColor(on.getColor(invited ? R.color.accent : unread ? R.color.ink : R.color.dim));
+            boolean called = p.optInt("mentions") > 0;
+            if (called && at.getVisibility() != VISIBLE) Look.pop(at, .4f);
+            at.setVisibility(called ? VISIBLE : GONE);
+            at.setBackground(Look.round(on.getColor(R.color.accent), Look.dp(on, 12)));
             int s = sign(p);
             sign.setVisibility(s == 0 ? GONE : VISIBLE);
             if (s != 0) sign.setImageDrawable(Look.icon(on, s, on.getColor(unread ? R.color.ink : R.color.dim)));
@@ -562,7 +624,7 @@ final class People extends Page {
                 }
             });
             front.setOnLongClickListener(v -> {
-                menu(p);
+                if (!p.has("invite")) menu(p);
                 return true;
             });
         }
@@ -598,8 +660,8 @@ final class People extends Page {
                 if (pulled != null && pulled != this) pulled.shut();
             }
             float dx = m.getX() - downX;
-            if (m.getActionMasked() != MotionEvent.ACTION_MOVE || Math.abs(dx) < slop || Math.abs(dx) < 1.5f * Math.abs(m.getY() - downY)
-                || dx > 0 && from == 0 && !p.optString("standing").equals("connected")) return false;
+            if (p.has("invite") || m.getActionMasked() != MotionEvent.ACTION_MOVE || Math.abs(dx) < slop || Math.abs(dx) < 1.5f * Math.abs(m.getY() - downY)
+                || dx > 0 && from == 0 && !open(p)) return false;
             side = true;
             tools();
             downX = m.getX();
@@ -675,7 +737,9 @@ final class People extends Page {
     static String standing(JSONObject p) {
         return switch (p.optString("standing")) {
             case "invited" -> "Invited. No answer yet";
-            case "answered" -> "Waiting for their phone";
+            case "answered", "waiting" -> "Waiting for their phone";
+            case "out" -> "You aren't in this group";
+            case "group" -> "";
             case "used" -> "Someone else used this invitation";
             case "expired" -> "The invitation has expired";
             case "needs-device" -> "Your key has to sign first";
@@ -693,8 +757,8 @@ final class People extends Page {
 
     static void open(MainActivity on, JSONObject p) {
         String s = p.optString("standing");
-        on.push(s.equals("invited") || s.equals("expired") || s.equals("used") ? new Person(on, p.optInt("n"))
-            : new Talk(on, p.optInt("n")));
+        on.push(p.has("invite") ? new GroupNew.Invitation(on, p.optInt("n"), p.optString("invite"))
+            : s.equals("invited") || s.equals("expired") || s.equals("used") ? new Person(on, p.optInt("n")) : new Talk(on, p.optInt("n")));
     }
 
     /** The server, with its code for others and for the piece of paper with the words. */

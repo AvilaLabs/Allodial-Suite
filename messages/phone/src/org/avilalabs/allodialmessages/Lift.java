@@ -150,11 +150,12 @@ final class Lift extends FrameLayout implements Layer {
         if (n.is("text") || sent && whole) item(R.drawable.i_forward, "Forward", () -> talk.forward(java.util.List.of(n)), false);
         if (sent && whole) item(R.drawable.i_save, "Save", () -> talk.save(n), false);
         if (n.effect > 0 && n.effect != Sky.HIDDEN) item(R.drawable.i_spark, "Play again", () -> talk.play(n.key, n.effect, true), false);
+        if (talk.group() && own) item(R.drawable.i_checks, "Delivered to", () -> talk.delivered(n), false);
         item(R.drawable.i_select, "Select", () -> talk.choosing(line.u), false);
         // What it does to the other phone is said right there, and what only counts here stands apart from it.
         if ((n.is("text") || sent) && own && n.e.optLong("back_until") > now) {
             gap();
-            item(R.drawable.i_undo, "Unsend", "Removes it from both phones", () -> talk.takeBack(n), true);
+            item(R.drawable.i_undo, "Unsend", talk.group() ? "Removes it from everybody's phone" : "Removes it from both phones", () -> talk.takeBack(n), true);
         }
         gap();
         item(R.drawable.i_trash, talk.alone() ? "Delete" : "Delete for me", () -> talk.delete(java.util.List.of(n)), true);

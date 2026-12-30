@@ -51,6 +51,8 @@ final class Panel {
             int k = i;
             // They take another person.
             if (talk.alone() && (i == GAMES || i == EFFECTS)) continue;
+            // A game is for two, and how long messages stay is said on the group's page.
+            if (talk.group() && (i == GAMES || i == TIMER)) continue;
             LinearLayout one = Look.column(on);
             one.setGravity(Gravity.CENTER);
             round[i] = new ImageView(on);

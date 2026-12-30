@@ -339,7 +339,7 @@ final class Pictures {
     }
 
     /** The photo of a person. */
-    static void face(Context on, int n, String hash, Consumer<Bitmap> to) {
+    static void face(Context on, String command, int n, String hash, Consumer<Bitmap> to) {
         Bitmap b = SEEN.get("f" + hash);
         if (b != null) {
             to.accept(b);
@@ -347,7 +347,7 @@ final class Pictures {
         }
         MainActivity.PICTURES.execute(() -> {
             try {
-                Bitmap got = decode(ImageDecoder.createSource(ByteBuffer.wrap(Core.run("face", n))), 480);
+                Bitmap got = decode(ImageDecoder.createSource(ByteBuffer.wrap(Core.run(command, n))), 480);
                 SEEN.put("f" + hash, got);
                 on.getMainExecutor().execute(() -> to.accept(got));
             } catch (IOException | RuntimeException | Core.Problem e) {
@@ -356,13 +356,41 @@ final class Pictures {
         });
     }
 
+    /** Asks for one photo of the phone's. */
+    static void choose(MainActivity on, Consumer<Uri> then) {
+        android.content.Intent i = android.os.Build.VERSION.SDK_INT >= 33 ? new android.content.Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("image/*")
+            : new android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(android.content.Intent.CATEGORY_OPENABLE);
+        on.pick(i, then);
+    }
+
+    private static Bitmap square(Context on, Uri from, int side) throws IOException {
+        Bitmap raw = decode(ImageDecoder.createSource(on.getContentResolver(), from), 1024);
+        int s = Math.min(raw.getWidth(), raw.getHeight());
+        return Bitmap.createScaledBitmap(Bitmap.createBitmap(raw, (raw.getWidth() - s) / 2, (raw.getHeight() - s) / 2, s, s), side, side, true);
+    }
+
+    /** A group's picture goes to everybody in it, so it has to be small. */
+    static void small(MainActivity on, Uri from, java.util.function.BiConsumer<Bitmap, byte[]> to) {
+        MainActivity.PICTURES.execute(() -> {
+            try {
+                Bitmap b = square(on, from, 192);
+                byte[] j = jpeg(b, 80);
+                for (int q = 65; j.length > 6 * 1024 && q > 0; q -= 10) j = jpeg(b, q);
+                if (j.length > 6 * 1024) j = jpeg(b = Bitmap.createScaledBitmap(b, 96, 96, true), 60);
+                Bitmap shown = b;
+                byte[] all = j;
+                on.main.post(() -> to.accept(shown, all));
+            } catch (IOException | RuntimeException | OutOfMemoryError e) {
+                on.main.post(() -> on.tell("This photo can't be read."));
+            }
+        });
+    }
+
     /** Cuts a square out of the middle and keeps it with the notes on this phone. */
     static void setFace(MainActivity on, int n, Uri from) {
         MainActivity.PICTURES.execute(() -> {
             try {
-                Bitmap raw = decode(ImageDecoder.createSource(on.getContentResolver(), from), 1024);
-                int s = Math.min(raw.getWidth(), raw.getHeight());
-                Bitmap b = Bitmap.createScaledBitmap(Bitmap.createBitmap(raw, (raw.getWidth() - s) / 2, (raw.getHeight() - s) / 2, s, s), 360, 360, true);
+                Bitmap b = square(on, from, 360);
                 byte[] j = jpeg(b, 85);
                 for (int q = 70; j.length > 60 * 1024 && q > 0; q -= 15) j = jpeg(b, q);
                 byte[] all = j;

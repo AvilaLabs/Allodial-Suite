@@ -217,7 +217,7 @@ final class Write extends LinearLayout {
     void answer(Note n) {
         if (edit != null) leave();
         reply = n;
-        strip(R.drawable.i_reply, (n.mine ? "Reply to yourself" : "Reply to " + talk.name()) + (effect > 0 ? ", " + named() : ""), n.said());
+        strip(R.drawable.i_reply, (n.mine ? "Reply to yourself" : "Reply to " + talk.who(n)) + (effect > 0 ? ", " + named() : ""), n.said());
         on.showKeys(field);
         keep.run();
     }

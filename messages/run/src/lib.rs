@@ -6,6 +6,7 @@ pub mod bell;
 pub mod calls;
 pub mod echo;
 pub mod games;
+mod groups;
 pub mod json;
 pub mod keep;
 pub mod knock;

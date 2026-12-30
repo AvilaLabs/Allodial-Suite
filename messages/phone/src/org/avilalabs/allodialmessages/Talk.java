@@ -95,6 +95,23 @@ final class Talk extends Page {
 
     String name() { return People.name(person); }
 
+    /** Groups have numbers from here on, which says it before anything is known of one. */
+    boolean group() { return n >= 0x40000000 && n != People.SELF; }
+
+    /** Who wrote this one. */
+    String who(Note x) { return x.mine ? "You" : group() ? x.writer : name(); }
+
+    /** Their picture, as far as we know them. */
+    JSONObject writer(Note x) {
+        JSONObject known = x.contact > 0 ? Person.find(on.state(), x.contact) : null;
+        if (known != null) return known;
+        try {
+            return new JSONObject().put("name", x.writer.isEmpty() ? "?" : x.writer);
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** These are notes to oneself, and nobody else is there. */
     boolean alone() { return n == People.SELF; }
 
@@ -152,11 +169,11 @@ final class Talk extends Page {
         who.addView(t, w);
         who.setMinimumHeight(dp(48));
         who.setPadding(0, 0, dp(8), 0);
-        Look.press(who, Look.round(0, dp(24)), dp(24), () -> on.push(new Person(on, n)));
+        Look.press(who, Look.round(0, dp(24)), dp(24), () -> on.push(group() ? new Group(on, n) : new Person(on, n)));
         r.addView(who, new LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
         LinearLayout.LayoutParams one = new LinearLayout.LayoutParams(dp(48), dp(48)), two = new LinearLayout.LayoutParams(dp(48), dp(48)), three = new LinearLayout.LayoutParams(dp(48), dp(48));
         // Three buttons are all that a narrow screen has room for next to a name. The search is on the person's page as well.
-        if (alone()) r.addView(Look.button(on, R.drawable.i_search, ink.ink, "Search in this conversation", () -> on.push(new Find(on, n))), one);
+        if (alone() || group()) r.addView(Look.button(on, R.drawable.i_search, ink.ink, "Search in this conversation", () -> on.push(new Find(on, n))), one);
         else {
             r.addView(Look.button(on, R.drawable.i_call, ink.ink, "Call", () -> Calls.start(on, n, false)), one);
             r.addView(Look.button(on, R.drawable.i_video, ink.ink, "Video call", () -> Calls.start(on, n, true)), two);
@@ -290,14 +307,18 @@ final class Talk extends Page {
         name.setText(People.name(p));
         name.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, p.optBoolean("muted") ? small(R.drawable.i_mute) : null, null);
         name.setCompoundDrawablePadding(dp(5));
-        under.setText(gone > 0 ? "Messages disappear after " + timeName(gone) : People.standing(p));
+        int people = p.optInt("people");
+        under.setText(gone > 0 ? "Messages disappear after " + timeName(gone) : group() && people > 0 ? people == 1 ? "1 person" : people + " people" : People.standing(p));
         String st = p.optString("standing");
         String trouble = alone() ? "" : !s.optBoolean("online") && !s.optString("trouble").equals("not connected yet") ? "No connection. What you write is sent when it's back."
             : st.equals("copied") ? "Someone else is using your key. Tap the name." : p.optBoolean("second") && !p.optBoolean("compared")
-            && !p.optBoolean("met") ? "Two people answered your invitation. Tap the name." : Later.waits(n) ? "What you sent goes out when it's ready." : "";
+            && !p.optBoolean("met") ? "Two people answered your invitation. Tap the name." : st.equals("waiting") ? "You're in once the phone of whoever invited you has heard from yours."
+            : st.equals("out") ? "You aren't in this group." : Later.waits(n) ? "What you sent goes out when it's ready." : "";
         if (!trouble.contentEquals(bar.getText())) bar.setText(trouble);
         bar.setVisibility(trouble.isEmpty() ? View.GONE : View.VISIBLE);
         offer(p, st);
+        // Nobody can write who isn't in it.
+        write.setVisibility(chosen == null && !st.equals("out") && !st.equals("waiting") ? View.VISIBLE : View.INVISIBLE);
         write.tray.keep(p.optJSONArray("tray"));
         pull();
     }
@@ -354,7 +375,7 @@ final class Talk extends Page {
         JSONObject r = Core.json(command);
         JSONArray e = r.optJSONArray("entries");
         ArrayList<Note> l = new ArrayList<>();
-        int most = Math.min(dp(480), Math.round(width() * .76f)) - 2 * Math.round(13.5f * ink.d);
+        int most = Math.min(dp(480), Math.round(width() * .76f)) - 2 * Math.round(13.5f * ink.d), less = group() ? dp(30) : 0;
         for (int i = 0; e != null && i < e.length(); i++) l.add(new Note(e.optJSONObject(i)));
         // The words are laid out here, so the screen doesn't wait for that while it scrolls. Of very many, those in the middle
         // are done afterwards.
@@ -362,10 +383,10 @@ final class Talk extends Page {
         for (int i = 0; i < l.size(); i++) {
             Note x = l.get(i);
             if (!x.is("text") || x.emoji > 0) continue;
-            if (i < 200 || i >= l.size() - 200) x.lay(ink, most);
+            if (i < 200 || i >= l.size() - 200) x.lay(ink, x.mine ? most : most - less);
             else later.add(x);
         }
-        if (!later.isEmpty()) MainActivity.PICTURES.execute(() -> { for (Note x : later) x.lay(ink, most); });
+        if (!later.isEmpty()) MainActivity.PICTURES.execute(() -> { for (Note x : later) x.lay(ink, x.mine ? most : most - less); });
         return new Got(l, r.optJSONArray("lifted"), r.optBoolean("all"), r.optBoolean("more"), r.optLong("version"), r.optLong("there"),
             r.optLong("host"));
     }
@@ -425,6 +446,12 @@ final class Talk extends Page {
             if (old != null) notes.remove(old);
         }
         for (Note x : g.notes) {
+            // What somebody writes whom we don't want to read.
+            if (x.e.optBoolean("hidden")) {
+                Note old = byId.remove(x.id);
+                if (old != null) notes.remove(old);
+                continue;
+            }
             // Those before the first one that is here come when somebody scrolls there.
             if (!g.all && more && !notes.isEmpty() && order(x, notes.get(0)) < 0) continue;
             String key = alias.get(x.id);
@@ -492,7 +519,7 @@ final class Talk extends Page {
             if (g == null) return;
             more = g.more;
             int at = 0;
-            for (Note x : g.notes) if (!byId.containsKey(x.id)) {
+            for (Note x : g.notes) if (!byId.containsKey(x.id) && !x.e.optBoolean("hidden")) {
                 byId.put(x.id, x);
                 notes.add(at++, x);
             }
@@ -559,7 +586,8 @@ final class Talk extends Page {
             for (Note x : line.u.notes) if (due.containsKey(x.id)) return;
             if (!quiet && (line.u.n.effect == 0 || line.u.n.effect == Sky.HIDDEN || line.u.n.mine)) line.enter();
         });
-        write.setVisibility(chosen == null ? View.VISIBLE : View.INVISIBLE);
+        String st = person.optString("standing");
+        write.setVisibility(chosen == null && !st.equals("out") && !st.equals("waiting") ? View.VISIBLE : View.INVISIBLE);
     }
 
     private int stateOf(Note x) { return x.no <= there ? Note.THERE : x.no <= host ? Note.HOST : Note.WAY; }
@@ -570,7 +598,7 @@ final class Talk extends Page {
         boolean gap = a == null || b.at - a.at > 3600 && !b.is("note");
         boolean other = a == null || dayOf(zone, a.at) != dayOf(zone, b.at);
         if (gap || other) x.head = head(b.at, other);
-        x.above = a != null && x.head.isEmpty() && a.mine == b.mine && !a.is("note") && !b.is("note") && !a.is("taken") && !b.is("taken")
+        x.above = a != null && x.head.isEmpty() && a.mine == b.mine && a.by.equals(b.by) && !a.is("note") && !b.is("note") && !a.is("taken") && !b.is("taken")
             && b.at - a.at < 600 && b.reply.isEmpty() && b.emoji == 0 && a.emoji == 0 && !a.is("ask") && !b.is("ask") && !a.is("game")
             && !b.is("game");
         if (before != null) before.below = x.above;
@@ -1086,12 +1114,31 @@ final class Talk extends Page {
 
     void takeBack(Note x) {
         Sheet s = new Sheet(on, "Unsend this message?");
-        Look.add(s.in, Look.text(on, "It goes away on both phones, and a line says that something was there. " + name() + " may have seen it already.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.text(on, group() ? "It goes away on everybody's phone, and a line says that something was there. Somebody may have seen it already."
+            : "It goes away on both phones, and a line says that something was there. " + name() + " may have seen it already.", 15, R.color.mid), 8);
         Look.add(s.in, Look.pill(on, Look.FULL, "Unsend", () -> {
             s.close();
             on.command("take-back", n, x.id);
         }), 18);
         Look.add(s.in, Look.pill(on, Look.PLAIN, "Cancel", s::close), 4);
+    }
+
+    /** Which phones of a group have it, and since when. */
+    void delivered(Note x) {
+        on.act(() -> Core.json("delivered", n, x.id), r -> {
+            JSONArray all = r.optJSONArray("people");
+            if (all == null) return;
+            int has = 0;
+            for (int i = 0; i < all.length(); i++) if (all.optJSONObject(i).has("at")) has++;
+            Sheet s = new Sheet(on, "Delivered to " + has + " of " + all.length());
+            LinearLayout k = Look.card(s.in, 14);
+            for (int i = 0; i < all.length(); i++) {
+                JSONObject m = all.optJSONObject(i), known = m.has("n") ? Person.find(on.state(), m.optInt("n")) : null;
+                GroupNew.person(k, known != null ? known : m, m.optString("name"), m.has("at") ? full(on, m.optLong("at")) : "Not yet", null, null);
+            }
+            TextView t = Look.add(s.in, Look.text(on, "This says which phones have it, and not who has looked at it.", 13.5f, R.color.dim), 12);
+            t.setGravity(Gravity.CENTER);
+        });
     }
 
     void history(Note x) {
@@ -1210,7 +1257,7 @@ final class Talk extends Page {
 
     void delete(java.util.Collection<Note> all) {
         Sheet s = new Sheet(on, all.size() == 1 ? alone() ? "Delete this note?" : "Delete for you?" : "Delete " + all.size() + (alone() ? " notes?" : " messages for you?"));
-        Look.add(s.in, Look.text(on, alone() ? "There is no other copy." : "Only this phone forgets " + (all.size() == 1 ? "it. " : "them. ") + name() + " keeps a copy.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.text(on, alone() ? "There is no other copy." : "Only this phone forgets " + (all.size() == 1 ? "it. " : "them. ") + (group() ? "The others keep a copy." : name() + " keeps a copy."), 15, R.color.mid), 8);
         ArrayList<Note> l = new ArrayList<>(all);
         Look.add(s.in, Look.pill(on, Look.FULL, "Delete", () -> {
             s.close();

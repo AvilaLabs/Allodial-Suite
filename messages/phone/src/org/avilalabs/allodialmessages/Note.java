@@ -30,6 +30,9 @@ final class Note {
     String key;
     final String[] marks = {"", ""};
     final boolean mine, opened, played;
+    /** Who of a group wrote it: their id in it, the name we know them by, and which contact they are, or 0. */
+    final String by, writer;
+    final int contact;
     final long at, clock, no;
     final int effect;
     /** One to three emoji and nothing else. */
@@ -44,9 +47,14 @@ final class Note {
         id = e.optString("id");
         opened = e.optBoolean("opened");
         key = e.optString("key", opened ? id + "o" : id);
-        kind = e.optString("kind");
-        text = e.optString("text");
-        words = kind.equals("text") ? text : e.optString("words");
+        by = e.optString("by");
+        writer = e.optString("writer");
+        contact = e.optInt("contact");
+        // What changed in a group, and what an admin took away, are lines that nobody wrote.
+        String k = e.optString("kind"), taken = e.optString("removed_by");
+        kind = k.equals("change") || !taken.isEmpty() ? "note" : k;
+        text = taken.isEmpty() ? e.optString("text") : "Deleted by " + taken;
+        words = kind.equals("text") ? text : kind.equals("poll") ? "Poll: " + text : e.optString("words");
         reply = e.optString("reply");
         mine = e.optBoolean("mine");
         played = e.optBoolean("played");
@@ -56,6 +64,12 @@ final class Note {
         effect = e.optInt("effect");
         JSONArray m = e.optJSONArray("marks");
         for (int i = 0; m != null && i < 2; i++) marks[i] = m.optString(i);
+        // In a group there are more than two. Ours stands first, and then one of the others'.
+        JSONArray reacted = e.optJSONArray("reacted");
+        for (int i = 0; reacted != null && i < reacted.length(); i++) {
+            JSONObject one = reacted.optJSONObject(i);
+            marks[one.optBoolean("me") ? 0 : 1] = one.optString("mark");
+        }
         emoji = is("text") ? emoji(text) : 0;
     }
 
@@ -119,6 +133,7 @@ final class Note {
                 x.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), x.length() - 8, x.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 s = x;
             }
+            s = named(ink, s, text.length());
             int[] l = new int[at.size()];
             for (int i = 0; i < l.length; i++) l[i] = at.get(i);
             links = l;
@@ -129,6 +144,21 @@ final class Note {
         if (w < most) l = Ink.lay(s, l.getPaint(), w + 1, 0);
         width = most;
         return layout = l;
+    }
+
+    /** Names that were written with an @ stand out, and one's own the most. */
+    private CharSequence named(Ink ink, CharSequence s, int most) {
+        JSONArray all = e.optJSONArray("mentions");
+        if (all == null || all.length() == 0) return s;
+        SpannableString x = new SpannableString(s);
+        for (int i = 0; i < all.length(); i++) {
+            JSONObject one = all.optJSONObject(i);
+            int from = one.optInt("from"), to = one.optInt("to");
+            if (to > most || from >= to) continue;
+            x.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            if (!mine && one.optBoolean("me")) x.setSpan(new android.text.style.ForegroundColorSpan(ink.accent), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return x;
     }
 
     private static final int LONG = 1100, LINES = 22;

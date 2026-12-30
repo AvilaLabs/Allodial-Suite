@@ -449,9 +449,7 @@ final class Person extends Page {
         Look.add(s.in, Look.pill(on, Look.SOFT, "More faces", more[0]), 12);
         Look.add(s.in, Look.pill(on, Look.SOFT, "Choose a photo", () -> {
             s.close();
-            Intent i = android.os.Build.VERSION.SDK_INT >= 33 ? new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("image/*")
-                : new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
-            on.pick(i, u -> Pictures.setFace(on, n, u));
+            Pictures.choose(on, u -> Pictures.setFace(on, n, u));
         }), 8);
         if (p.optInt("drawn") > 0 || p.has("face")) Look.add(s.in, Look.pill(on, Look.PLAIN, "Use the letter", () -> {
             s.close();

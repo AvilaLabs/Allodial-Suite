@@ -35,6 +35,10 @@ final class Face extends View {
     private String first = "", hash = "";
     private int tint;
     private Bitmap bitmap;
+    /** Those of a group whose faces stand for it, or null. */
+    private Face[] of;
+    /** Says that there is something new to draw, if another face draws this one. */
+    Runnable again = this::invalidate;
     /** The sign of the notes to oneself. */
     private android.graphics.drawable.Drawable note;
 
@@ -61,6 +65,10 @@ final class Face extends View {
         }
         if (note != null) invalidate();
         note = null;
+        boolean grouped = c.optBoolean("group");
+        // A group with a picture shows it in place of its people.
+        if (grouped && !c.optString("face").isEmpty()) of = null;
+        else if (group(c)) return;
         String name = People.name(c), f = c.optString("face");
         String one = name.substring(0, name.offsetByCodePoints(0, 1)).toUpperCase();
         int d = c.optInt("drawn");
@@ -73,17 +81,87 @@ final class Face extends View {
             hash = f;
             bitmap = null;
             photo.setShader(null);
-            if (!f.isEmpty()) Pictures.face(on, c.optInt("n"), f, b -> {
+            if (!f.isEmpty()) Pictures.face(on, grouped ? "group-face" : "face", c.optInt("n"), f, b -> {
                 if (!f.equals(hash)) return;
                 bitmap = b;
                 photo.setShader(null);
-                invalidate();
+                again.run();
             });
         }
         invalidate();
     }
 
+    /** A group shows up to three of its people. With fewer than two it has a letter like anybody else. */
+    private boolean group(JSONObject c) {
+        org.json.JSONArray all = c.optBoolean("group") ? c.optJSONArray("faces") : null;
+        if (all == null || all.length() < 2) {
+            if (of != null) invalidate();
+            of = null;
+            return false;
+        }
+        // What this view showed as one face is gone, so that it is made again if it is asked for.
+        first = "";
+        if (of == null || of.length != Math.min(3, all.length())) of = new Face[Math.min(3, all.length())];
+        MainActivity main = on instanceof MainActivity m ? m : null;
+        for (int i = 0; i < of.length; i++) {
+            if (of[i] == null) {
+                of[i] = new Face(on);
+                of[i].again = this::invalidate;
+            }
+            // An invitation only has their names.
+            JSONObject one = all.optJSONObject(i), known = null;
+            if (one != null && one.has("n") && main != null) known = Person.find(main.state(), one.optInt("n"));
+            if (known == null) {
+                known = new JSONObject();
+                try {
+                    known.put("name", one != null ? one.optString("name") : all.optString(i));
+                } catch (org.json.JSONException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+            of[i].set(known);
+        }
+        invalidate();
+        return true;
+    }
+
+    /** Where they stand on a square of 1: the middle of each and then how large they are. */
+    private static final float[][] TWO = {{.33f, .33f}, {.67f, .67f}, {.32f}}, THREE = {{.29f, .29f}, {.71f, .36f}, {.49f, .71f}, {.28f}};
+
+    private void several(Canvas c, float s) {
+        float[][] at = of.length == 2 ? TWO : THREE;
+        float r = at[of.length][0] * s, edge = Look.dp(on, 2);
+        for (int i = 0; i < of.length; i++) {
+            float x = at[i][0] * s, y = at[i][1] * s;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(on.getColor(R.color.main));
+            c.drawCircle(x, y, r + edge, p);
+            int d = Math.round(2 * r);
+            of[i].layout(0, 0, d, d);
+            c.save();
+            c.translate(x - r, y - r);
+            of[i].draw(c);
+            c.restore();
+        }
+    }
+
+    /** A picture that isn't kept anywhere yet. */
+    void show(Bitmap b) {
+        of = null;
+        hash = "shown";
+        bitmap = b;
+        photo.setShader(null);
+        invalidate();
+    }
+
+    /** The color of a name, where several write. It is that of the letter. */
+    static int color(Context c, String name) {
+        int t = Math.floorMod(name.hashCode() * 0x9e3779b1 >>> 12, TINTS.length);
+        return Look.light(c) ? LETTERS[t] : TINTS[t];
+    }
+
     void draw(int which) {
+        of = null;
         drawn = which;
         hash = "";
         bitmap = null;
@@ -101,6 +179,8 @@ final class Face extends View {
             int in = Math.round(s * .22f), out = Math.round(s) - in;
             note.setBounds(in, in, out, out);
             note.draw(c);
+        } else if (of != null) {
+            several(c, s);
         } else if (bitmap != null) {
             if (photo.getShader() == null) {
                 BitmapShader b = new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
