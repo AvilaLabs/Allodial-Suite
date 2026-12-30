@@ -141,7 +141,7 @@ class View {
   /** These pages look different now, or all of them. */
   stale(ids = null, ink = false) { for (const x of this.sheets) if (!ids || ids.has(x.id)) { x.v++; if (ink) { x.words = undefined; if (x.near) x.loadText(); } if (x.near) this.app.dress(x); } this.pump(); }
   want(x) {
-    const dpr = Math.min(3, globalThis.devicePixelRatio || 1), full = this.k * dpr, most = Math.sqrt(DOTS / (x.w * x.h)), k = Math.min(full, most);
+    const dpr = Math.min(3, (globalThis.devicePixelRatio || 1) * (globalThis.visualViewport?.scale || 1)), full = this.k * dpr, most = Math.sqrt(DOTS / (x.w * x.h)), k = Math.min(full, most);
     return { k, full, key: `${x.v} ${k.toFixed(4)}` };
   }
   /** The part that is seen, if the picture of the whole page is too coarse. */

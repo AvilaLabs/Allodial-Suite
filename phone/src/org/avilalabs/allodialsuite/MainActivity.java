@@ -203,6 +203,16 @@ public final class MainActivity extends Activity {
         web.destroy();
     }
 
+    /** The size of letters or of the screen can change while the page is open. It is told, and nothing is loaded again. */
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        if (web != null) letters();
+    }
+
+    private void letters() {
+        say("letters", o -> o.put("viewport", web.viewport()));
+    }
+
     @Override protected void onSaveInstanceState(Bundle b) {
         super.onSaveInstanceState(b);
         b.putString("place", place);
@@ -487,6 +497,7 @@ public final class MainActivity extends Activity {
     /** The files are there, so what waited for them goes in now. */
     private void begun() {
         ready = true;
+        letters();
         say("hello", o -> {
             o.put("lock", lock.asks()).put("can", lock.can());
             JSONObject s = new JSONObject();
