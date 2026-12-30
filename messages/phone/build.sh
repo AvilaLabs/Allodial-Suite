@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Builds the app with the tools of the Android SDK, the NDK and Rust. It downloads nothing.
 #
-#   build.sh [phone|emulator]     both kinds of processor if nothing is given
+#   build.sh [phone|emulator|closed]     both kinds of processor if nothing is given
 #
 # The app is signed with a key that is made here and is only good for trying it out. OUT says where everything goes.
-# Only a build for the emulator alone can be debugged. With such a one on a real phone, a cable would be enough to read the notes.
+# Only `emulator` makes one that can be debugged. With such a one on a real phone, a cable would be enough to read the notes.
+# `closed` is for the emulator too, but as people get it, and shows which pages can't be in a picture of the screen.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SDK="${ANDROID_SDK:-$HOME/Android/Sdk}"
@@ -21,8 +22,9 @@ debug=()
 case "${1:-both}" in
     phone) kinds="arm64-v8a:aarch64-linux-android" ;;
     emulator) kinds="x86_64:x86_64-linux-android" debug=(--debug-mode) ;;
+    closed) kinds="x86_64:x86_64-linux-android" ;;
     both) kinds="arm64-v8a:aarch64-linux-android x86_64:x86_64-linux-android" ;;
-    *) echo "build.sh [phone|emulator]"; exit 1 ;;
+    *) echo "build.sh [phone|emulator|closed]"; exit 1 ;;
 esac
 rm -rf "$OUT/work"
 mkdir -p "$OUT/work"/{gen,classes,dex,apk/lib,apk/licenses,apk/assets}

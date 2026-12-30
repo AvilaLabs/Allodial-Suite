@@ -401,12 +401,13 @@ final class Start extends Page {
         EditText e = Look.add(s.in, Look.field(on, "The whole message, or only the letters", true), 14);
         e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         e.setMaxLines(5);
-        // As long as there can be a code in it. The page that comes next decides for itself.
+        // As long as there can be a code in it. The page that comes next decides for itself. The field is on the screen already.
+        code = true;
+        on.hide();
         e.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-            @Override public void onViewAttachedToWindow(View v) { hidden(true); }
-            @Override public void onViewDetachedFromWindow(View v) { hidden(false); }
-            private void hidden(boolean is) {
-                code = is;
+            @Override public void onViewAttachedToWindow(View v) { }
+            @Override public void onViewDetachedFromWindow(View v) {
+                code = false;
                 on.hide();
             }
         });
