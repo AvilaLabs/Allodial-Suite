@@ -172,7 +172,7 @@ impl std::fmt::Debug for Branch {
     }
 }
 
-pub(crate) fn watched(seed: &[u8; 64], wallet: u32) -> Watched {
+pub fn watched(seed: &[u8; 64], wallet: u32) -> Watched {
     let (owner, chain) = derive(seed, [PURPOSE, wallet, 0].map(|s| s | HARD));
     let hashed = derive(seed, [PURPOSE, wallet, 7].map(|s| s | HARD)).0;
     Watched {

@@ -104,7 +104,7 @@ final class Draft {
     }
 
     /** An invitation has this many letters, and the code of its server comes after them. */
-    private static final int INVITATION = 167;
+    private static final int INVITATION = 186;
 
     /** Looks for the code of a server in it, and for an invitation. What is thrown says what to do. */
     static Draft read(String all) throws Core.Problem {

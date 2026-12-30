@@ -10,6 +10,7 @@ use crate::phone::{Body, Contact, Entry, How, Note, Phone, Problem, Standing, St
 use crate::pool::{Place, DAY};
 use crate::ratchet::Tag;
 use crate::seal::{hash, Key, Pair, Point, Random};
+use crate::tree::{Owner, Renewal};
 use crate::what::{
     clean, File, Id, Record, What, ANSWERS, ANSWER_MOST, CHANGE_TIME, NAME_MOST, QUESTION_MOST, TAKE_TIME,
 };
@@ -265,7 +266,7 @@ pub struct Crowd {
     joining: Option<Joining>,
     /// How a new phone finds back, and what the device signed for it.
     back: Option<(Cid, Key, Mid)>,
-    proof: Option<[u8; 64]>,
+    proof: Option<Renewal>,
     /// We aren't in it any more, and there is nothing else to know.
     out: bool,
     /// Which contacts were invited, and as whom they come.
@@ -896,11 +897,11 @@ impl Phone {
         Ok(())
     }
 
-    pub(crate) fn crowd_moved(&mut self, i: usize, signature: [u8; 64]) {
+    pub(crate) fn crowd_moved(&mut self, i: usize, renewal: Renewal) {
         let c = &mut self.contacts[i];
         c.needs_device = false;
         if let Some(w) = &mut c.crowd {
-            w.proof = Some(signature);
+            w.proof = Some(renewal);
         }
         self.touch(i);
     }
@@ -1599,7 +1600,7 @@ impl Phone {
     pub fn start_group(&mut self, title: &str, name: &str, now: u64, random: Random) -> Result<u32, Problem> {
         let (title, name) = (short(title).ok_or("The group needs a name.")?, short(name).ok_or("Say what you go by.")?);
         let context = self.room_for_group(random)?;
-        let owner = self.me.watch.owner(&context).ok_or("The key for this group can't be made.")?;
+        let owner = self.me.watches[0].owner(&context).ok_or("The key for this group can't be made.")?;
         let me = self.me.branch.at(&context);
         let g = Group::start(&context, owner, &name, &title, &me, now, random);
         let i = self.new_group(&title, Crowd { group: Some(g), ..Default::default() }, context, now, random);
@@ -1673,7 +1674,7 @@ impl Phone {
             return Err("You are in this group already, or on your way into it.");
         }
         let context = self.room_for_group(random)?;
-        let owner = self.me.watch.owner(&context).ok_or("The key for this group can't be made.")?;
+        let owner = self.me.watches[0].owner(&context).ok_or("The key for this group can't be made.")?;
         let (me, pair) = (self.me.branch.at(&context), Pair::new(random));
         let card = Card::new(&group, owner, &me, &context, &name, pair.point, random);
         let joining = Joining { from, group, card: card.clone(), secret: pair.secret(), asked: now, got: (0, vec![]) };
@@ -1799,7 +1800,7 @@ impl Phone {
             return Err("You are in this group already, or on your way into it.");
         }
         let context = self.room_for_group(random)?;
-        let owner = self.me.watch.owner(&context).ok_or("The key for this group can't be made.")?;
+        let owner = self.me.watches[0].owner(&context).ok_or("The key for this group can't be made.")?;
         let (me, pair) = (self.me.branch.at(&context), Pair::new(random));
         let card = Card::new(&l.group, owner, &me, &context, &name, pair.point, random);
         let caller = Caller::new(l.group, link_door(&l.group, &l.secret), Who::Ask(card), random);

@@ -25,17 +25,19 @@ document says that the host can't tell whether somebody writes, it means *Now an
 ## 2. The keys
 
 All of them come from Allodial Key's tree, and none of this needs a change to its firmware. Messages has a wallet number of its own in that
-tree, 67726584 ("CHAT" in ASCII decimal), so its keys have nothing to do with the ones for your accounts. The device gives the phone three
-things when you set it up, and you approve each.
+tree, 67726584 ("CHAT" in ASCII decimal), so its keys have nothing to do with the ones for your accounts. The device gives the phone
+these things when you set it up, and you approve each.
 
 | What | The device calls it | The phone can |
 |---|---|---|
-| The watch-only key | `authority_get_watchonly` | work out the public half of your owner key for each contact |
+| The watch-only keys of Messages, Pay and Drive | `authority_get_watchonly` | work out the public half of your owner keys for each contact |
 | The everyday branch, generation g | `authority_get_everyday` | act as you, until it is replaced |
 | The everyday branch of wallet 83696576 ("SEAL") | `authority_get_everyday` | seal old messages. It keeps the public half and forgets the rest |
 
 Every contact has a *context*, which is a name such as `chat/ana/k7q2m4xa`. The last part is random. The tree gives an owner key and an
-everyday key for each context, and the contact is told those two and nothing else. The everyday keys come by hardened steps, and the owner
+everyday key for each context, and the contact is told those and nothing else. Right after you have added each other, both programs send
+their owner keys for this contact, in Messages, Pay and Drive, with the hash-based half of each. So the other two programs can know the same
+person without another meeting. A program keeps the list it got first. If it ever hears of another one, it says so on the contact's page. The everyday keys come by hardened steps, and the owner
 keys can only be connected with the watch-only key. So two of your contacts can't tell from their keys that they know the same person. They
 can from the name you go by, if you use the same one.
 
@@ -45,8 +47,9 @@ what you called them in it. Everything else that you change later, such as the n
 
 ## 3. Adding somebody
 
-You make an invitation and give it to the other person. It is a code to scan or 167 letters to send. It holds a random secret of 16 bytes, a
-one-time key, your everyday key for them, and 16 bytes that commit you to a number you show later. Nothing is stored at the host for it. The
+You make an invitation and give it to the other person. It is a code to scan or 186 letters to send. It holds a random secret of 16 bytes, a
+one-time key, your everyday key for them, 16 bytes that commit you to a number you show later, and 8 bytes that tell which server you use. If the other
+person uses another one, their program says so before anything is sent. It also says which program the invitation is for, and which version. Nothing is stored at the host for it. The
 other program answers with a block that looks like any other. The letters are written as Bech32m (BIP350), so a typing mistake is noticed.
 
 The exchange is the pattern IX of the Noise framework, with the secret mixed in first (psk0 there). It uses secp256k1 where Noise has
@@ -316,16 +319,17 @@ says that the key is in use and offers to move your contacts over.
 
 Every hour the phone leaves an address book at the host, as a piece of 64 KB under a name made from the everyday branch, and a second piece of the same size for groups. The app does it every six
 minutes for now, since it also sends ten times as often. It has your
-contacts, their public keys and the secret you share with each. It has no messages. It is written whether or not anything changed, because
+contacts, their public keys, the secret you share with each, and a hash of the owner keys they gave you. It has no messages. It is written whether or not anything changed, because
 otherwise the host would see when you add somebody. So a contact from the last hour isn't in it, and the app shows that on their page. It is looked
-for up to 90 days back.
+for up to 90 days back. A book that a newer version wrote isn't read by an older one, which asks you to update it first.
 
 1. The device gives the new phone the old everyday branch, and the phone finds the book.
 2. The device gives it the next generation, which the old phone doesn't have.
-3. For each contact, the device signs that the everyday key is now the one of that generation (`authority_replace`). It works out
-   the new key itself, so the phone can't put in another. You approve this once for each contact.
+3. For each contact, the device signs that the everyday key is now the one of that generation (`authority_replace`). That covers both
+   halves of the key, the one on the curve and the hash-based one. It works them out itself, so the phone can't put in another. You approve this once for each contact.
 4. The new phone says hello to each contact with that signature. Their program checks it against your owner key, takes the new key, and
    drops the old phone. They see a line that says you have a new phone. There is nothing to click away.
+5. Their program sends its owner keys again. The new phone has only the hash of them, and takes the keys if they fit it.
 
 This hello is the pattern IK of Noise, and the first turn of the ratchet is its second half. It is sealed for the key of your contact, so the thief
 can't read it or answer it. What your contacts wrote and the old phone never
@@ -337,6 +341,11 @@ contact whose keys don't agree with that day is left out, and the phone tells yo
 Whether you compared the words is taken from the newest book, though, and so is up to where you have the messages. So if the phone was stolen, tell
 the new one how many days ago that was, and it takes a book from before. If the thief has written the next book already, your phone notices
 and says on each contact's page that they aren't in it.
+
+The signature that is sent for this is still only the one on the curve.
+
+A contact can also have their key split over several devices. You can write with them, but this version can't check a new phone of theirs yet, so
+you would have to add each other again. Their page says so.
 
 The thief also keeps the secret that you shared when you met. We first replaced it with each new phone, and took that out again, since the
 two sides could end up with different ones when a phone was replaced while the other was away. With the old secret the thief can see when
@@ -543,5 +552,5 @@ moves on real hardware hasn't been measured, and it hasn't run with a real devic
 - Typing your words into a phone is as safe as the phone is. A device that keeps them away from it isn't connected yet.
 - A conversation that wasn't compared can still be used. The app says so under the name.
 
-Some limits are 140 contacts, 60 MB for a file, and 30 days that the host is read back. Whoever is away for longer misses what was written before that,
+Some limits are 128 contacts, 60 MB for a file, and 30 days that the host is read back. Whoever is away for longer misses what was written before that,
 and it is sent again when they are back, as long as the writer still has it.

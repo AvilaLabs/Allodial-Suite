@@ -18,10 +18,11 @@ use suite_messages::bell::Ended;
 use suite_messages::change::Rows;
 use suite_messages::device::{Answer, Request, SoftDevice};
 use suite_messages::games::Begins;
+use suite_messages::invite;
 use suite_messages::phone::{
     piece_key, Body, Contact, Entry, Given, How, Note, Phone, Problem, Proof, Standing, State, SELF,
 };
-use suite_messages::tree::{Branch, Watch, CHAT, GENERATIONS};
+use suite_messages::tree::{Branch, CHAT, GENERATIONS};
 use suite_messages::turn::{Change, Keep};
 use suite_messages::what::{File, Id, What};
 use suite_messages::{old, prove};
@@ -299,6 +300,7 @@ impl App {
     }
 
     fn run(&self, i: &mut Inner, s: Arc<Shared>, host: suite_host::Far<line::End>) {
+        lock(&s.phone).server = Way::read(&i.settings.host).map_or([0; 8], |w| invite::server(&w.key));
         self.calls.open(s.clone(), &i.settings.host);
         let calls = self.calls.clone();
         i.thread = Some(std::thread::spawn(move || s.run(&host, &|| calls.after_turn())));
@@ -457,8 +459,7 @@ impl App {
                     })
                     .into_bytes());
                 }
-                let watch = Watch { key: p.watches[0].key, chain: p.watches[0].chain };
-                let g = Given { watch, branch, generation: 0, old: None, seal: p.own, seal_generation: 0 };
+                let g = Given { watches: p.watches, branch, generation: 0, old: None, seal: p.own, seal_generation: 0 };
                 let phone = Phone::new(&i.settings.name, g, i.settings.pace, clock());
                 self.settle(&mut i, phone)?;
                 return Ok(state(&i).into_bytes());
@@ -1011,17 +1012,7 @@ fn answers(device: &SoftDevice, requests: &[Request]) -> Result<Vec<Answer>, Str
 }
 
 fn given(a: &[Answer], generation: u32, seal_generation: u32) -> Result<Given, String> {
-    match a {
-        [Answer::Watch(w), Answer::Everyday(b), Answer::Everyday(s)] => Ok(Given {
-            watch: w.clone(),
-            branch: b.clone(),
-            generation,
-            old: None,
-            seal: Given::seal(s),
-            seal_generation,
-        }),
-        _ => Err("This isn't what the device was asked for.".to_string()),
-    }
+    Given::from(a, generation, seal_generation).ok_or_else(|| "This isn't what the device was asked for.".to_string())
 }
 
 /// The address alone, since the code lets everybody in who has it.
@@ -1158,6 +1149,9 @@ fn state(i: &Inner) -> String {
                     }
                     j.flag("met", c.met);
                     j.flag("compared", c.compared);
+                    j.flag("strange", c.strange);
+                    j.flag("many", c.many);
+                    j.flag("newer", c.newer);
                     j.flag("second", c.second);
                     j.put("words", &c.words.map(|w| w.join(" ")).unwrap_or_default());
                     if let Some(l) = p.letters(c.n) {

@@ -9,6 +9,7 @@ pub mod games;
 pub mod group;
 pub mod hello;
 pub mod invite;
+pub mod kin;
 pub mod knock;
 pub mod old;
 pub mod phone;
