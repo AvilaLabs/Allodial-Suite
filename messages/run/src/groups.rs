@@ -158,6 +158,11 @@ pub fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry) -> bool {
             j.put("text", &changed(p, n, by, *kind, who, text));
             j.num("change", kind);
             j.put("who", &hexed(who));
+            // A removal that doesn't count any more can be said again, by whoever may.
+            let may = || p.crowd(n).and_then(Crowd::group).is_some_and(|g| g.could_do(&Act::Remove(*who)));
+            if *kind == 16 && may() {
+                j.flag("may_remove", true);
+            }
         }
         Body::Said(What::Invite { group, title, people }) => {
             j.put("kind", "invite");

@@ -420,6 +420,18 @@ final class Talk extends Page {
         Look.add(s.in, Look.pill(on, Look.PLAIN, "Cancel", s::close), 4);
     }
 
+    /** Removes again somebody whose removal didn't count. */
+    void remove(Note x) {
+        String id = x.e.optString("who"), who = names.getOrDefault(id, "them");
+        Sheet s = new Sheet(on, "Remove " + who + "?");
+        Look.add(s.in, Look.text(on, who + " can't read what is written from now on, as soon as each phone has heard of it.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.pill(on, Look.FULL, "Remove", () -> {
+            s.close();
+            on.command("group-act", n, "remove", id);
+        }), 18);
+        Look.add(s.in, Look.pill(on, Look.PLAIN, "Cancel", s::close), 4);
+    }
+
     boolean isPinned(String id) {
         JSONArray all = info == null ? null : info.optJSONArray("pinned");
         for (int i = 0; all != null && i < all.length(); i++) if (all.optJSONObject(i).optString("id").equals(id)) return true;

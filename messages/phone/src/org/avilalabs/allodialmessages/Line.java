@@ -135,7 +135,14 @@ final class Line extends ViewGroup {
         int w = talk.width(), wide = w - dp(48);
         head = now.head.isEmpty() ? null : centre(now.head, ink.smallMid, wide);
         late = n.e.has("late") ? centre("Arrived late, written " + Talk.full(on, n.e.optLong("late")), ink.small, wide) : null;
-        note = n.is("note") ? centre(n.text, ink.small, wide) : null;
+        CharSequence line = n.text;
+        if (n.e.optBoolean("may_remove")) {
+            android.text.SpannableString x = new android.text.SpannableString(n.text + "  Remove");
+            x.setSpan(new android.text.style.ForegroundColorSpan(ink.accent), n.text.length(), x.length(), 0);
+            x.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), n.text.length(), x.length(), 0);
+            line = x;
+        }
+        note = n.is("note") ? centre(line, ink.small, wide) : null;
         Note to = n.reply.isEmpty() ? null : talk.find(n.reply);
         quote = null;
         if (!n.reply.isEmpty()) {
@@ -229,7 +236,7 @@ final class Line extends ViewGroup {
         return s.isEmpty() ? state : s + ", " + state.substring(0, 1).toLowerCase() + state.substring(1);
     }
 
-    private StaticLayout centre(String s, TextPaint p, int wide) {
+    private StaticLayout centre(CharSequence s, TextPaint p, int wide) {
         return StaticLayout.Builder.obtain(s, 0, s.length(), p, Math.max(1, wide)).setAlignment(Layout.Alignment.ALIGN_CENTER)
             .setLineSpacing(0, 1.15f).setIncludePad(false).build();
     }
@@ -678,6 +685,10 @@ final class Line extends ViewGroup {
             talk.again(u.w.e.optBoolean("video"));
             return;
         }
+        if (u.w.e.optBoolean("may_remove")) {
+            talk.remove(u.w);
+            return;
+        }
         // Their face, or their name, leads to what is known of them.
         if (talk.group() && !mine() && body != null && (who != null && x < in() + body.getTranslationX() && y > bodyY + body.getHeight() - dp(36)
             || name != null && y >= nameY && y < nameY + name.getHeight() && x < in() + Ink.wide(name) + dp(24))) {
@@ -737,6 +748,10 @@ final class Line extends ViewGroup {
     @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo i) {
         super.onInitializeAccessibilityNodeInfo(i);
         i.setContentDescription(getContentDescription());
+        if (u != null && u.w.e.optBoolean("may_remove")) {
+            i.setClickable(true);
+            i.addAction(new AccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, "Remove"));
+        }
         if (u == null || u.n.is("note")) return;
         i.setClickable(true);
         i.setLongClickable(true);
@@ -753,7 +768,8 @@ final class Line extends ViewGroup {
         if (u == null) return false;
         if (a == AccessibilityNodeInfo.ACTION_CLICK) {
             // Of a photo with words, that is the photo.
-            if (body != null) tap(body.getX() + body.getWidth() / 2f, body.getY() + (body == both ? both.split() : body.getHeight()) / 2f);
+            if (u.w.e.optBoolean("may_remove")) talk.remove(u.w);
+            else if (body != null) tap(body.getX() + body.getWidth() / 2f, body.getY() + (body == both ? both.split() : body.getHeight()) / 2f);
         } else if (a == AccessibilityNodeInfo.ACTION_LONG_CLICK) talk.hold(this, whole());
         else if (a == R.id.link) talk.link(u.w.link(0));
         else if (a == R.id.show) read().uncover();
