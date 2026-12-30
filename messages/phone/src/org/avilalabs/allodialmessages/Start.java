@@ -305,14 +305,15 @@ final class Start extends Page {
             p.leftMargin = -Look.dp(x, 14);
             r.addView(b, p);
         }
-        r.addView(new View(x), new LinearLayout.LayoutParams(0, 1, 1));
+        var rest = new android.widget.FrameLayout(x); // so that long words on the button have only the room that is left
+        r.addView(rest, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         TextView n = null;
         if (words != null) {
             n = Look.pill(x, Look.FULL, words, next);
             Look.press(n, Look.round(x.getColor(R.color.ink), Look.dp(x, 25)), Look.dp(x, 25), next);
             n.setTextColor(x.getColor(R.color.main));
             n.setPadding(Look.dp(x, 26), Look.dp(x, 10), Look.dp(x, 26), Look.dp(x, 10));
-            r.addView(n);
+            rest.addView(n, new android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, android.view.Gravity.END));
         }
         Look.add(c, r, 0);
         return n;
@@ -401,12 +402,13 @@ final class Start extends Page {
         EditText e = Look.add(s.in, Look.field(on, "The whole message, or only the letters", true), 14);
         e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         e.setMaxLines(5);
-        // As long as there can be a code in it. The page that comes next decides for itself.
+        // As long as there can be a code in it. The page that comes next decides for itself. The field is on the screen already.
+        code = true;
+        on.hide();
         e.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-            @Override public void onViewAttachedToWindow(View v) { hidden(true); }
-            @Override public void onViewDetachedFromWindow(View v) { hidden(false); }
-            private void hidden(boolean is) {
-                code = is;
+            @Override public void onViewAttachedToWindow(View v) { }
+            @Override public void onViewDetachedFromWindow(View v) {
+                code = false;
                 on.hide();
             }
         });
@@ -574,9 +576,9 @@ final class Start extends Page {
         switch (p.drawing()) {
             case "login" -> picture(c, new KeyArt.Login(look), room(262, 226, 190));
             case "sites" -> {
-                // It lies behind the name at the top and runs off the page.
-                View v = new KeyArt.Sites(look, high() <= 790 ? 2 : 3, high() <= 700 ? 40 : 34);
-                LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Look.dp(look, room(340, 254, 224)));
+                // Its lines run off the page, also behind the name at the top. The first sites are below the name.
+                View v = new KeyArt.Sites(look, high() <= 790 ? 2 : 3, 48);
+                LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Look.dp(look, room(354, 268, 232)));
                 at.setMargins(-Look.dp(look, 22), -Look.dp(look, 46), -Look.dp(look, 22), 0);
                 c.addView(v, at);
             }

@@ -178,8 +178,8 @@ words. "Back" and forward again shows the same words, since they may be on paper
 The points blink before they move. What they show then are other random numbers and never the bits of the key. The land has the corners that it has in the
 drawing of the key.
 
-No picture of the screen can be taken here on a phone, nor of the pages on which you type words. Every other page can be captured, also the one with the
-drawing.
+No picture of the screen can be taken here on a phone, nor of the pages on which you type words. The same goes for the field where you paste an invitation or
+the code of a server during the first start. Every other page can be captured, also the one with the drawing.
 
 ### The drawing of a key
 

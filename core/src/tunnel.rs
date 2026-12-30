@@ -79,17 +79,30 @@ pub struct Way {
 }
 
 impl Way {
+    /// What the notes of a program know the host by. It proves with its key that it is this one, whatever its address is.
+    pub fn which(&self) -> Key {
+        th("allodial-suite/v0/server", &[&self.key])
+    }
+
     /// To type, to send or to scan. Whoever has it can use the host.
     pub fn letters(&self) -> String {
-        letters(NAME, &[&[VERSION], &self.key[..], &self.pass, self.address.as_bytes()].concat())
+        letters(NAME, &[&[VERSION], &self.bytes()[..]].concat())
     }
 
     pub fn read(s: &str) -> Option<Way> {
-        let b = from_letters(NAME, s)?;
-        let mut r = Reader(&b);
-        if r.byte()? != VERSION {
-            return None;
+        match from_letters(NAME, s)?.split_first()? {
+            (&VERSION, b) => Way::from_bytes(b),
+            _ => None,
         }
+    }
+
+    /// The key, the pass, and the address, which goes to the end.
+    pub fn bytes(&self) -> Vec<u8> {
+        [&self.key[..], &self.pass, self.address.as_bytes()].concat()
+    }
+
+    pub fn from_bytes(b: &[u8]) -> Option<Way> {
+        let mut r = Reader(b);
         let (key, pass) = (r.array()?, r.array()?);
         PublicKey::from_slice(&key).ok()?;
         let address = String::from_utf8(r.0.to_vec()).ok()?;

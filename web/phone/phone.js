@@ -271,6 +271,8 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
     new MutationObserver(watch).observe(document.body, { childList: true });
     for (const e of ['click', 'pointerup', 'keyup', 'input', 'resize', 'close', 'cancel', 'fullscreenchange', 'focusin']) addEventListener(e, watch, true);
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', watch);
+    // The light goes out and comes back slowly, and the bars take the color that is there at the end.
+    addEventListener('transitionend', (e) => { if (e.propertyName === 'background-color' && e.target.matches?.('.start, #top, main')) watch(); }, true);
     addEventListener('keydown', (e) => { if (e.key === 'Tab') document.documentElement.classList.add('keys'); }, true);
     addEventListener('pointerdown', () => document.documentElement.classList.remove('keys'), true);
     if (!matchMedia('(any-hover: hover)').matches) for (const sheet of document.styleSheets) unhover(sheet);

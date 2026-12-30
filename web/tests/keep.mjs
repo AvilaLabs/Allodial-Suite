@@ -19,7 +19,7 @@ await live('keep', 7419, async (w) => {
   await a.click('[data-go=storage]', { wait: 500 });
   const says = (p) => p.js(`$('.free', page)?.textContent || ''`);
   w.check('it says for how long', (await says(a)).includes('Kept for 30 days'), await says(a));
-  await a.click(a.text('Change', '#page')); await sleep(200); await a.shot('keep-menu');
+  await a.js(`$('.free', page).scrollIntoView()`); await a.click(a.text('Change', '.free')); await sleep(200); await a.shot('keep-menu');
   await a.click(a.text('Forever', '.menu'));
   await w.until('it is set', async () => (await says(a)).includes('Kept forever'));
   await b.click('[data-go=storage]', { wait: 300 });
@@ -27,7 +27,7 @@ await live('keep', 7419, async (w) => {
   await w.until('the host keeps every save now', async () => soon() === 0, 15000);
   await a.shot('keep-forever');
   // shorter again, which asks first
-  await b.click(b.text('Change', '#page')); await b.click(b.text('30 days', '.menu')); await sleep(300); await b.shot('keep-ask');
+  await b.js(`$('.free', page).scrollIntoView()`); await b.click(b.text('Change', '.free')); await b.click(b.text('30 days', '.menu')); await sleep(300); await b.shot('keep-ask');
   await b.click(b.text('Remove what is older', 'dialog'));
   await w.until('back to a month on both', async () => (await says(a)).includes('Kept for 30 days') && (await says(b)).includes('Kept for 30 days'), 15000);
   w.check('nothing is lost by that today', await a.js(`${F('Untitled.aldoc')}.v.length`) >= 3);

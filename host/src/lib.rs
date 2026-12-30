@@ -9,10 +9,16 @@ pub mod disk;
 #[cfg(unix)]
 pub mod guard;
 #[cfg(unix)]
+pub mod near;
+#[cfg(unix)]
+pub mod places;
+#[cfg(unix)]
 pub mod server;
 
+use std::sync::Arc;
+use suite_core::crypto::Key;
 use suite_core::crypto::Proof;
-use suite_core::host::{Blocks, By, Have, Host, LaneIs, Name, Put, Sheet};
+use suite_core::host::{Blocks, By, Have, Host, LaneIs, Name, Put, Room, Sheet};
 use suite_core::wire::{Reader, Writer};
 use suite_core::{Fail, Result};
 
@@ -21,6 +27,33 @@ pub const LARGEST: usize = suite_core::crypto::PIECE_LARGE + 64 * 1024;
 
 /// The first byte of a block for the common lane. 8 to 11 are for calls (calls.rs).
 pub(crate) const PUT_COMMON: u8 = 12;
+
+/// Goes before another request, with the host it is meant for and the secret of the place it is about.
+pub(crate) const WITHIN: u8 = 16;
+/// How much of a request that is.
+#[cfg(unix)]
+const WITHIN_HEAD: usize = 65;
+
+pub fn within(at: &Name, secret: &Key, request: &[u8]) -> Vec<u8> {
+    [&[WITHIN], &at[..], secret, request].concat()
+}
+
+/// Whether a request brings or gets a piece, which can take a while.
+#[cfg(unix)]
+pub(crate) fn is_piece(request: &[u8]) -> bool {
+    matches!(request.first(), Some(3 | 4 | 7))
+}
+
+/// Takes it apart again.
+#[cfg(unix)]
+pub(crate) fn from_within(body: &[u8]) -> Option<(Name, Key, &[u8])> {
+    let (head, request) = body.split_at_checked(WITHIN_HEAD)?;
+    let (at, secret) = head.strip_prefix(&[WITHIN])?.split_at(32);
+    match request.first() {
+        Some(&WITHIN) => None,
+        _ => Some((at.try_into().ok()?, secret.try_into().ok()?, request)),
+    }
+}
 
 pub enum Ask {
     Now,
@@ -48,6 +81,10 @@ pub enum Ask {
     Leave(Vec<Proof>, bool),
     LeaveLanes(Vec<(Name, [u8; 32])>, bool),
     HowLanes(Vec<Name>),
+    /// These three are about the place itself: how full it is, to have one opened with a word, and which key comes next.
+    How,
+    LetIn([u8; 16]),
+    NextKey(Name),
 }
 
 impl Ask {
@@ -111,6 +148,15 @@ impl Ask {
             Ask::HowLanes(names) => {
                 w.byte(15);
                 names.iter().for_each(|n| w.raw(n));
+            }
+            Ask::How => w.byte(17),
+            Ask::LetIn(word) => {
+                w.byte(18);
+                w.raw(word);
+            }
+            Ask::NextKey(id) => {
+                w.byte(19);
+                w.raw(id);
             }
         }
         w.0
@@ -179,6 +225,9 @@ impl Ask {
                 }
                 Ask::HowLanes(names)
             }
+            17 if r.is_empty() => Ask::How,
+            18 => Ask::LetIn(r.0.try_into().ok()?),
+            19 => Ask::NextKey(r.0.try_into().ok()?),
             _ => return None,
         })
     }
@@ -245,6 +294,34 @@ pub fn read_how(b: &[u8], many: usize) -> Option<Vec<LaneIs>> {
     r.is_empty().then_some(all)
 }
 
+/// Each number has its kind before it, so a program skips those it doesn't know.
+pub fn write_room(r: &Room) -> Vec<u8> {
+    let mut w = Writer::default();
+    for (kind, n) in [(0, Some(r.time)), (1, Some(r.used)), (2, Some(r.leaving)), (3, r.limit), (4, r.free)] {
+        if let Some(n) = n {
+            w.byte(kind);
+            w.raw(&n.to_be_bytes());
+        }
+    }
+    w.0
+}
+
+pub fn read_room(b: &[u8]) -> Option<Room> {
+    let (mut r, mut room) = (Reader(b), Room::default());
+    while !r.is_empty() {
+        let (kind, n) = (r.byte()?, u64::from_be_bytes(r.array()?));
+        match kind {
+            0 => room.time = n,
+            1 => room.used = n,
+            2 => room.leaving = n,
+            3 => room.limit = Some(n),
+            4 => room.free = Some(n),
+            _ => {}
+        }
+    }
+    Some(room)
+}
+
 /// No program asks for more lanes than this in one request.
 const LANES_MOST: usize = 4096;
 
@@ -269,6 +346,47 @@ pub fn read_blocks(b: &[u8]) -> Option<Blocks> {
 /// Something that takes a request to a host and brings back the answer.
 pub trait Carry: Send + Sync {
     fn carry(&self, request: &[u8]) -> Result<Vec<u8>>;
+
+    /// See `Host::which`.
+    fn which(&self) -> Name {
+        [0; 32]
+    }
+
+    /// The same connection once more, if it can be used for the place of a key.
+    fn again(&self) -> Option<Arc<dyn Carry>> {
+        None
+    }
+}
+
+impl Carry for Arc<dyn Carry> {
+    fn carry(&self, request: &[u8]) -> Result<Vec<u8>> {
+        (**self).carry(request)
+    }
+
+    fn which(&self) -> Name {
+        (**self).which()
+    }
+
+    fn again(&self) -> Option<Arc<dyn Carry>> {
+        Some(self.clone())
+    }
+}
+
+/// Puts before every request which place it is about.
+struct Within {
+    at: Name,
+    secret: Key,
+    carry: Arc<dyn Carry>,
+}
+
+impl Carry for Within {
+    fn carry(&self, request: &[u8]) -> Result<Vec<u8>> {
+        self.carry.carry(&within(&self.at, &self.secret, request))
+    }
+
+    fn which(&self) -> Name {
+        self.at
+    }
 }
 
 /// A host at the other end of a connection.
@@ -293,8 +411,14 @@ fn older(e: Fail) -> Fail {
 
 /// What a host says when it won't do something, fit to be shown.
 pub fn refusal(answer: &[u8]) -> Fail {
+    refused(0, answer)
+}
+
+/// The same, with the status of HTTP or the number of a kind of failure.
+pub fn refused(how: u16, answer: &[u8]) -> Fail {
     let text = String::from_utf8_lossy(&answer[..answer.len().min(200)]).into_owned();
-    Fail::Host(text.chars().filter(|c| !c.is_control()).collect())
+    let text: String = text.chars().filter(|c| !c.is_control()).collect();
+    Fail::of_kind(how, text.clone()).unwrap_or(Fail::Host(text))
 }
 
 pub fn read_piece(mut b: Vec<u8>) -> Option<Option<Vec<u8>>> {
@@ -312,6 +436,28 @@ impl<C: Carry> Far<C> {
 }
 
 impl<C: Carry> Host for Far<C> {
+    fn which(&self) -> Name {
+        self.0.which()
+    }
+
+    fn place(&self, at: &Name, secret: &Key) -> Result<Option<Arc<dyn Host>>> {
+        // Whether it is the right one is for the other end to say, since that can be another one from one moment to the next.
+        let one = |carry| Arc::new(Far(Within { at: *at, secret: *secret, carry })) as Arc<dyn Host>;
+        Ok(self.0.again().map(one))
+    }
+
+    fn how(&self) -> Result<Room> {
+        sense(read_room(&self.ask(&Ask::How)?))
+    }
+
+    fn let_in(&self, word: &[u8; 16]) -> Result<Room> {
+        sense(read_room(&self.ask(&Ask::LetIn(*word))?))
+    }
+
+    fn next_key(&self, id: &Name) -> Result<()> {
+        sense(self.ask(&Ask::NextKey(*id))?.is_empty().then_some(()))
+    }
+
     fn now(&self) -> Result<u64> {
         sense(self.ask(&Ask::Now)?.try_into().ok()).map(u64::from_be_bytes)
     }

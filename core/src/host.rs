@@ -1,10 +1,10 @@
 //! What a host does. It keeps blocks and pieces and gives them back. A piece or a whole lane goes when somebody asks who can show that
 //! they may, and only after a while, so that somebody who steals a computer can't destroy anything before its owner notices.
 
-use crate::crypto::{sha256, Proof};
+use crate::crypto::{sha256, Key, Proof};
 use crate::{Fail, Result};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 pub type Name = [u8; 32];
 
@@ -43,7 +43,45 @@ pub struct Blocks {
     pub more: bool,
 }
 
+/// How full a place is, in bytes. A limit is there only if somebody set one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Room {
+    /// Seconds since 1970 by the host's clock.
+    pub time: u64,
+    pub used: u64,
+    /// In pieces that somebody let go, and that are still there for a while.
+    pub leaving: u64,
+    pub limit: Option<u64>,
+    /// What still fits on the disk.
+    pub free: Option<u64>,
+}
+
 pub trait Host: Send + Sync {
+    /// Which one it is. The notes of a computer say what it has read and written at one host, and at another one all of that is different.
+    /// The one on the same computer has zeros, and one elsewhere a hash of the key that it proves itself with.
+    fn which(&self) -> Name {
+        [0; 32]
+    }
+    /// The same host, for the place of the key that this secret comes from. `at` says which host is meant, and it goes on being that one,
+    /// also if this talks to another one later. None if this host has no places, and then it is the same for all keys.
+    fn place(&self, at: &Name, _secret: &Key) -> Result<Option<Arc<dyn Host>>> {
+        match *at == self.which() {
+            true => Ok(None),
+            false => Err(Fail::Elsewhere("isn't the one that was meant".into())),
+        }
+    }
+    /// How full the place is.
+    fn how(&self) -> Result<Room> {
+        Ok(Room { time: self.now()?, ..Default::default() })
+    }
+    /// Has a place opened for this key with a word that is good for one.
+    fn let_in(&self, _word: &[u8; 16]) -> Result<Room> {
+        self.how()
+    }
+    /// Says by its id which key comes after this one. Nobody can say another one later, so whoever steals this key can't take the place.
+    fn next_key(&self, _id: &Name) -> Result<()> {
+        Ok(())
+    }
     /// Seconds since 1970, by the host's clock.
     fn now(&self) -> Result<u64>;
     /// The first block of a lane says who writes it and what lets it go, and the later ones have to say the same.
@@ -64,6 +102,10 @@ pub trait Host: Send + Sync {
         self.put_piece(name, body)
     }
     fn get_piece(&self, name: Name) -> Result<Option<Vec<u8>>>;
+    /// The same, but never from a copy on this computer. It is for finding out what the host itself has.
+    fn get_from_afar(&self, name: Name) -> Result<Option<Vec<u8>>> {
+        self.get_piece(name)
+    }
     fn have(&self, names: &[Name]) -> Result<Vec<Have>>;
     /// Lets pieces go, or says that they stay. Whoever stores one again says that as well.
     fn leave(&self, pieces: &[Proof], go: bool) -> Result<()>;
@@ -136,6 +178,7 @@ pub struct MemoryLane {
 
 /// A host in memory, for tests.
 pub struct MemoryHost {
+    pub which: Name,
     /// The most blocks in one answer.
     pub limit: usize,
     pub time: Mutex<u64>,
@@ -151,6 +194,7 @@ pub struct MemoryHost {
 impl Default for MemoryHost {
     fn default() -> Self {
         MemoryHost {
+            which: [0; 32],
             limit: 4096,
             time: Mutex::default(),
             lanes: Mutex::default(),
@@ -194,6 +238,10 @@ fn some_of<'a>(lanes: impl Iterator<Item = (Option<&'a BTreeMap<u32, Vec<u8>>>, 
 }
 
 impl Host for MemoryHost {
+    fn which(&self) -> Name {
+        self.which
+    }
+
     fn now(&self) -> Result<u64> {
         let now = *self.time.lock().unwrap();
         self.leaving.lock().unwrap().retain(|name, since| {
@@ -326,5 +374,42 @@ impl Host for MemoryHost {
             Some(l) => l.leaving.map_or(LaneIs::There, LaneIs::Leaving),
         };
         Ok(names.iter().map(how).collect())
+    }
+}
+
+/// In the place of a host that this program knows no way to.
+pub struct Gone;
+
+fn gone<T>() -> Result<T> {
+    Err(Fail::Elsewhere("had these files, and there is no way to it from here any more".into()))
+}
+
+impl Host for Gone {
+    fn now(&self) -> Result<u64> {
+        gone()
+    }
+    fn put_block(&self, _: Name, _: By, _: u32, _: &[u8]) -> Result<Put> {
+        gone()
+    }
+    fn get_blocks(&self, _: &[(Name, u32)]) -> Result<Blocks> {
+        gone()
+    }
+    fn put_common(&self, _: Sheet, _: u32, _: &[u8]) -> Result<Put> {
+        gone()
+    }
+    fn get_common(&self, _: &[(Sheet, u32)]) -> Result<Blocks> {
+        gone()
+    }
+    fn put_piece(&self, _: Name, _: &[u8]) -> Result<Put> {
+        gone()
+    }
+    fn get_piece(&self, _: Name) -> Result<Option<Vec<u8>>> {
+        gone()
+    }
+    fn have(&self, _: &[Name]) -> Result<Vec<Have>> {
+        gone()
+    }
+    fn leave(&self, _: &[Proof], _: bool) -> Result<()> {
+        gone()
     }
 }

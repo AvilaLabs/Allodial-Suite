@@ -1,0 +1,413 @@
+//! Two computers and a server of one's own between them. The server is the program itself, and it is killed in the middle.
+
+use allodial_drive::storage::Storage;
+use allodial_drive::{host, outside};
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{BufRead, BufReader};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use suite_core::crypto::{piece_name, Key};
+use suite_core::drive::{hex, Drive};
+use suite_core::host::{Host, Name};
+use suite_core::rows::place_secret;
+use suite_core::Fail;
+use suite_host::places::Invitation;
+use suite_host::server::reply;
+use suite_host::{within, Ask};
+
+const ROOT: Key = [21; 32];
+const PROGRAM: &str = env!("CARGO_BIN_EXE_allodial-drive");
+
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new(name: &str) -> Folder {
+        let p = PathBuf::from("/dev/shm").join(format!("allodial-storage-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&p);
+        fs::create_dir_all(&p).unwrap();
+        Folder(p)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A server that ends with the test.
+struct Server {
+    folder: PathBuf,
+    address: String,
+    runs: Option<Child>,
+    /// The code that it printed when it was new.
+    code: String,
+}
+
+impl Server {
+    fn new(folder: PathBuf) -> Server {
+        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let mut s = Server { folder, address: format!("127.0.0.1:{port}"), runs: None, code: String::new() };
+        s.code = s.start().expect("a new server prints a code");
+        s
+    }
+
+    /// Runs it, and gives the code if it prints one.
+    fn start(&mut self) -> Option<String> {
+        let mut p = Command::new(PROGRAM)
+            .args(["serve".as_ref(), self.folder.as_os_str(), self.address.as_ref()])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut code = None;
+        let mut lines = BufReader::new(p.stdout.take().unwrap()).lines();
+        for l in &mut lines {
+            let l = l.unwrap();
+            if l.starts_with("allodrive1") {
+                code = Some(l);
+            } else if l.starts_with("Stop with") {
+                break;
+            }
+        }
+        std::thread::spawn(move || lines.for_each(drop));
+        self.runs = Some(p);
+        code
+    }
+
+    fn kill(&mut self) {
+        if let Some(mut p) = self.runs.take() {
+            p.kill().unwrap();
+            p.wait().unwrap();
+        }
+    }
+
+    fn another(&self, gb: Option<&str>) -> String {
+        let out = Command::new(PROGRAM).arg("place").arg(&self.folder).args(gb).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let text = String::from_utf8(out.stdout).unwrap();
+        text.lines().find(|l| l.starts_with("allodrive1")).unwrap().into()
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}
+
+fn storage(home: &Path) -> Arc<Storage> {
+    let (here, _) = host(home).unwrap();
+    Arc::new(Storage::open(home.into(), Arc::new(here)).unwrap())
+}
+
+/// Opens it again and again, as a program does that is started again. The host is the same one, since only one can use its folder.
+fn starts(home: &Path) -> impl Fn() -> suite_core::Result<Arc<Storage>> {
+    let (home, here) = (home.to_path_buf(), Arc::new(host(home).unwrap().0));
+    move || Storage::open(home.clone(), here.clone()).map(Arc::new)
+}
+
+fn wrong(s: &Storage, what: &str) -> String {
+    match s.ask(what) {
+        Err(Fail::Disk(m)) => m,
+        r => panic!("{what}: {r:?}"),
+    }
+}
+
+fn at(s: &Storage, code: &str) -> (Name, Arc<dyn Host>) {
+    let at = Invitation::read(code).unwrap().way.which();
+    (at, s.place(&at, &place_secret(&ROOT, &at)).unwrap().unwrap())
+}
+
+/// What is in a folder, without what Drive keeps in it for itself.
+fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut out = BTreeMap::new();
+    for e in fs::read_dir(dir).unwrap() {
+        let e = e.unwrap();
+        let name = e.file_name().into_string().unwrap();
+        if e.file_type().unwrap().is_file() && !name.starts_with('.') {
+            out.insert(name, fs::read(e.path()).unwrap());
+        }
+    }
+    out
+}
+
+/// Rounds until nothing is left to do. What can't be reached for a moment comes later.
+fn settle(all: &mut [&mut Drive], done: impl Fn() -> bool) {
+    let end = Instant::now() + Duration::from_secs(120);
+    let mut calm = 0;
+    while calm < 3 {
+        assert!(Instant::now() < end, "it never ends: {:?}", all.iter().map(|d| &d.status).collect::<Vec<_>>());
+        let mut well = true;
+        for d in all.iter_mut() {
+            match d.round().and_then(|()| d.beat()).map(|_| ()) {
+                Ok(()) => {}
+                Err(e) if e.passes() => well = false,
+                Err(e) => panic!("{e}"),
+            }
+            well &= d.status.safe;
+        }
+        calm = if well && done() { calm + 1 } else { 0 };
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_code_opens_one_place() {
+    let f = Folder::new("code");
+    let server = Server::new(f.0.join("server"));
+    let s = storage(&f.0.join("home"));
+    assert!(wrong(&s, "look nonsense").contains("isn’t the code"));
+    let half = &server.code[..server.code.len() - 3];
+    assert!(wrong(&s, &format!("look {half}")).contains("isn’t the code"));
+    // A camera reads capital letters.
+    let looked = s.ask(&format!("look {}", server.code.to_ascii_uppercase())).unwrap();
+    assert!(looked.contains("\"server\":null") && looked.contains("\"begun\":false"), "{looked}");
+    assert!(!f.0.join("home/server.next").exists() && !f.0.join("home/server").exists());
+
+    let word = Invitation::read(&server.code).unwrap().word;
+    let (at, place) = at(&s, &server.code);
+    assert!(matches!(place.have(&[]), Err(Fail::Stranger(_))));
+    place.let_in(&word).unwrap();
+    place.let_in(&word).unwrap(); // the answer may have been lost
+    assert_eq!(place.have(&[]), Ok(vec![]));
+    let other = s.place(&at, &place_secret(&[22; 32], &at)).unwrap().unwrap();
+    assert!(matches!(other.let_in(&word), Err(Fail::Stranger(_))));
+    let more = Invitation::read(&server.another(Some("2"))).unwrap();
+    assert_eq!(more.way.which(), at);
+    other.let_in(&more.word).unwrap();
+    assert_eq!((other.how().unwrap().limit, place.how().unwrap().limit), (Some(2_000_000_000), None));
+}
+
+#[test]
+fn it_goes_on_where_it_stopped() {
+    let f = Folder::new("stopped");
+    let mut server = Server::new(f.0.join("server"));
+    let (home, look) = (f.0.join("home"), format!("look {}", server.code));
+    let which = Invitation::read(&server.code).unwrap().way.which();
+    let start = starts(&home);
+    // A look isn't a yes, so it is forgotten.
+    start().unwrap().ask(&look).unwrap();
+    assert!(start().unwrap().ask("").unwrap().contains("\"next\":null"));
+    assert!(wrong(&start().unwrap(), "begin").contains("no server"));
+    // After a yes it goes on, until somebody stops it.
+    let s = start().unwrap();
+    s.ask(&look).unwrap();
+    s.ask("begin").unwrap();
+    let s = start().unwrap();
+    assert!(s.ask("").unwrap().contains("\"begun\":true"));
+    assert_eq!(s.which(), [0; 32]);
+    s.ask("stop").unwrap();
+    assert!(start().unwrap().ask("").unwrap().contains("\"next\":null"));
+    // Stopped between the two steps of changing over.
+    s.ask(&look).unwrap();
+    s.ask("begin").unwrap();
+    let next = fs::read(home.join("server.next")).unwrap();
+    s.ask("near").unwrap();
+    s.ask("use").unwrap();
+    fs::write(home.join("server.next"), next).unwrap();
+    let s = start().unwrap();
+    let is = s.ask("").unwrap();
+    assert!(is.contains("\"next\":null") && is.contains("\"near\":true") && s.which() == which, "{is}");
+    assert!(!home.join("server.next").exists());
+    // Only a server that let nobody in yet can be dropped like that.
+    s.ask("stop").unwrap();
+    assert_eq!(s.which(), which);
+
+    // The same server somewhere else is all right, and another one at the same address isn't.
+    let was = server.address.clone();
+    assert!(wrong(&s, "address 127.0.0.1:1").contains("Nothing was changed"));
+    server.kill();
+    server.address = format!("127.0.0.1:{}", TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port());
+    assert!(server.start().is_some(), "it prints a code for as long as nobody has a place there");
+    s.ask(&format!("address {}", server.address)).unwrap();
+    assert!(start().unwrap().ask("").unwrap().contains(&server.address));
+    let mut thief = Server { folder: f.0.join("thief"), address: was.clone(), runs: None, code: String::new() };
+    thief.start().unwrap();
+    let m = wrong(&s, &format!("address {was}"));
+    assert!(m.contains("Nothing was changed"), "{m}");
+    assert!(start().unwrap().ask("").unwrap().contains(&server.address));
+
+    // Damage is said, and never taken for no server.
+    let whole = fs::read_to_string(home.join("server")).unwrap();
+    fs::write(home.join("server"), &whole[..40]).unwrap();
+    assert!(start().is_err());
+}
+
+/// The page says with each request which server it means. What it shows for one never goes to another, whichever is in use by then.
+#[test]
+fn what_is_meant_for_one_server_goes_to_no_other() {
+    let f = Folder::new("meant");
+    let (one, two) = (Server::new(f.0.join("one")), Server::new(f.0.join("two")));
+    let which = |s: &Server| Invitation::read(&s.code).unwrap().way.which();
+    let s = storage(&f.0.join("home"));
+    let looked = s.ask(&format!("look {}", one.code)).unwrap();
+    // The page learns it from the code that somebody gave, and not from the server.
+    assert!(looked.contains(&format!("\"at\":\"{}\"", hex(&which(&one)))), "{looked}");
+    s.ask("first").unwrap();
+    let ask = |at: Name| {
+        let request = within(&at, &place_secret(&ROOT, &at), &Ask::Have(vec![]).write());
+        reply(&request, &*s).0[..3].to_string()
+    };
+    assert_eq!(ask(which(&one)), "401", "it is asked, and doesn't know the key yet");
+    assert_eq!(ask(which(&two)), "421", "nobody is asked");
+}
+
+#[test]
+fn a_first_start_can_take_another_server_after_all() {
+    let f = Folder::new("first");
+    let server = Server::new(f.0.join("server"));
+    let start = starts(&f.0.join("home"));
+    let s = start().unwrap();
+    s.ask(&format!("look {}", server.code)).unwrap();
+    s.ask("first").unwrap();
+    assert!(start().unwrap().ask("").unwrap().contains("\"new\":true"));
+    s.ask("stop").unwrap();
+    assert_eq!((s.which(), start().unwrap().which()), ([0; 32], [0; 32]));
+    s.ask(&format!("look {}", server.code)).unwrap();
+    s.ask("first").unwrap();
+    s.ask("in").unwrap();
+    s.ask("stop").unwrap();
+    assert_ne!(start().unwrap().which(), [0; 32]);
+}
+
+#[test]
+fn two_computers_and_a_server_that_is_killed() {
+    let f = Folder::new("two");
+    let mut server = Server::new(f.0.join("server"));
+    let word = Invitation::read(&server.code).unwrap().word;
+    let (home, dir) = (f.0.join("one"), f.0.join("one's files"));
+    fs::create_dir_all(&dir).unwrap();
+    for i in 0..40usize {
+        fs::write(dir.join(format!("{i}.txt")), vec![i as u8; i * 9000 + 1]).unwrap();
+    }
+    fs::write(dir.join("large"), vec![7; 5_000_000]).unwrap();
+    let s = storage(&home);
+    let mut one = Drive::create(&dir, vec![ROOT], outside(s.clone())).unwrap().0;
+    settle(&mut [&mut one], || true);
+
+    // Somebody says yes. The page would bring the pieces first, and here the folder does all of it.
+    s.ask(&format!("look {}", server.code)).unwrap();
+    s.ask("begin").unwrap();
+    at(&s, &server.code).1.let_in(&word).unwrap();
+    s.ask("near").unwrap();
+    s.ask("use").unwrap();
+    let start = Instant::now();
+    let mut kills = 0;
+    while !(one.status.safe && one.at() == s.which()) {
+        assert!(start.elapsed() < Duration::from_secs(120));
+        if kills < 5 {
+            let folder = server.folder.clone();
+            let mut p = server.runs.take().unwrap();
+            let later = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(15 * kills + 5));
+                p.kill().unwrap();
+                p.wait().unwrap();
+                folder
+            });
+            let _ = one.round().and_then(|()| one.beat());
+            later.join().unwrap();
+            // It says that it waits, and never that it is safe there.
+            assert!(!(one.status.safe && one.at() == s.which()) || one.round().is_err() || !one.status.online);
+            server.start();
+            kills += 1;
+        }
+        // The program on this side stops as well.
+        if kills == 3 {
+            drop(one);
+            one = Drive::open(&dir, &[ROOT], outside(s.clone())).unwrap();
+        }
+        let _ = one.round().and_then(|()| one.beat());
+        std::thread::sleep(Duration::from_millis(30));
+    }
+
+    // Another computer with the same code. The word is used up by now, and the key is known.
+    let (home2, dir2) = (f.0.join("two"), f.0.join("two's files"));
+    fs::create_dir_all(&dir2).unwrap();
+    let s2 = storage(&home2);
+    s2.ask(&format!("look {}", server.code)).unwrap();
+    s2.ask("first").unwrap();
+    let mut two = Drive::create(&dir2, vec![ROOT], outside(s2.clone())).unwrap().0;
+    settle(&mut [&mut one, &mut two], || files(&dir) == files(&dir2));
+    assert_eq!(files(&dir2).len(), 41);
+    // Nothing of it is on this computer besides the files, unless somebody wants that.
+    assert!(fs::read_dir(home2.join("host/pieces")).map_or(0, |d| d.count()) == 0);
+
+    // Both change something while the server is away, and one of them is told that it can't be reached.
+    server.kill();
+    fs::write(dir.join("new on one"), b"one").unwrap();
+    fs::write(dir2.join("new on two"), b"two").unwrap();
+    fs::remove_file(dir2.join("3.txt")).unwrap();
+    for _ in 0..3 {
+        let _ = (one.round(), two.round());
+        assert!(!one.status.safe && !two.status.safe);
+    }
+    server.start();
+    settle(&mut [&mut one, &mut two], || files(&dir) == files(&dir2));
+    let all = files(&dir);
+    assert_eq!((all.len(), all.contains_key("3.txt")), (42, false));
+    assert_eq!((&all["new on one"][..], &all["new on two"][..]), (&b"one"[..], &b"two"[..]));
+
+    // Files that opened here without a connection before they were moved still do.
+    server.kill();
+    let near = at(&s, &server.code).1;
+    let (all, ..) = one.all_pieces();
+    let there = all.iter().filter(|(key, hash, _)| near.get_piece(piece_name(key, hash)).is_ok_and(|p| p.is_some()));
+    assert!(there.count() >= all.len() - 1, "only what the other computer wrote may be missing");
+}
+
+/// Prints how long moving takes with many files: FILES of them, 100,000 if it isn't said. The files are empty, as this is about what is said
+/// of each. Beside them are 2000 with something in them, for how long that takes.
+#[test]
+#[ignore = "takes minutes and only prints"]
+fn how_long_many_files_take() {
+    let f = Folder::new("many");
+    let many = std::env::var("FILES").ok().and_then(|n| n.parse().ok()).unwrap_or(100_000);
+    let server = Server::new(f.0.join("server"));
+    let word = Invitation::read(&server.code).unwrap().word;
+    let dir = f.0.join("files");
+    for i in 0..many {
+        if i % 1000 == 0 {
+            fs::create_dir_all(dir.join(format!("{}", i / 1000))).unwrap();
+        }
+        fs::write(dir.join(format!("{}/a file with some name {i}.txt", i / 1000)), b"").unwrap();
+    }
+    let s = storage(&f.0.join("home"));
+    let mut one = Drive::create(&dir, vec![ROOT], outside(s.clone())).unwrap().0;
+    let took = |what: &str, one: &mut Drive| {
+        let (start, mut longest, mut beats) = (Instant::now(), Duration::ZERO, 0);
+        loop {
+            let round = Instant::now();
+            one.round().unwrap();
+            one.beat().unwrap();
+            beats += 1;
+            longest = longest.max(round.elapsed());
+            if one.status.safe && one.at() == s.which() {
+                break;
+            }
+        }
+        let (all, longest) = (start.elapsed().as_secs_f32(), longest.as_secs_f32());
+        println!("{what}: {all:.1} s in {beats} rounds, the longest one {longest:.1} s");
+    };
+    took(&format!("{many} files on this computer"), &mut one);
+    s.ask(&format!("look {}", server.code)).unwrap();
+    s.ask("begin").unwrap();
+    at(&s, &server.code).1.let_in(&word).unwrap();
+    s.ask("use").unwrap();
+    took("all of it said at the server", &mut one);
+    took("a round with nothing new", &mut one);
+    for i in 0..2000 {
+        fs::write(dir.join(format!("0/with something {i}")), format!("this is text {i}")).unwrap();
+    }
+    took("2000 new files with something in them", &mut one);
+    let s2 = storage(&f.0.join("home2"));
+    s2.ask(&format!("look {}", server.code)).unwrap();
+    s2.ask("first").unwrap();
+    let start = Instant::now();
+    let two = Drive::create(&f.0.join("files2"), vec![ROOT], outside(s2)).unwrap().0;
+    println!("read by a second computer: {:.1} s", start.elapsed().as_secs_f32());
+    assert!(two.all_pieces().0.len() >= 2000);
+}

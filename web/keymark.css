@@ -10,7 +10,8 @@
 
 /* How the pages stand in an app. */
 .start .card { width: min(504px, calc(100% - 48px)); padding: 76px 0 28px; text-wrap: pretty; }
-.start[open] { overflow-x: hidden; }
+.start[open] { overflow-x: hidden; place-items: safe center; } /* a page that is too high begins at the top */
+.start .actions button { scroll-margin: 16px; }
 .start .card > * { flex: none; }
 .start .card p { line-height: 1.6; }
 .start .card .note { line-height: 1.55; }
@@ -37,9 +38,15 @@
   .start :is(.quiet, .solid) { min-height: 48px; font-size: 15px; }
   .start .solid { padding-inline: 26px; }
   .start .keyland.small { margin: 14px auto 10px; }
+  .start .card:has(.typed li:nth-child(13)) > p:not(.hint) { display: none; } /* 24 words need the room */
 }
 @container (max-width: 340px) { .scene .draw:has(.sheet) { display: none; } }
 @container (max-width: 380px) { .start .keyland ol { transform: scale(.88); transform-origin: 50% 44%; } }
+@container (max-width: 380px) { /* so that a word of eight wide letters has room beside its number */
+  .start .typed:not(.few) { column-gap: 4px; }
+  .start .typed:not(.few) li { padding: 0 4px; font-size: 14px; }
+  .start .typed:not(.few) i { width: 19px; font-size: 12px; }
+}
 
 /* One drawing with the words beside it, or below it where it is narrow. */
 .scene .draw { display: grid; place-items: center; }
@@ -211,6 +218,7 @@
   .on-words .draw .keyland { width: min(276px, 100%); }
   .on-words .keyland ol { transform: none; }
   .on-words .words li { font-size: 15px; }
+  .on-words .words li::before { width: 22px; font-size: 13px; }
   .on-words h1 { font-size: 23px; }
   .on-words.scene p { font-size: 14px; line-height: 1.45; }
   .on-words.scene .note { font-size: 12.5px; }
@@ -226,6 +234,7 @@
   .on-words .draw .keyland { width: min(268px, 100%); margin: 0 auto; }
   .on-words .keyland ol { transform: none; }
   .on-words .words li { font-size: 15px; }
+  .on-words .words li::before { width: 22px; font-size: 13px; }
   .on-words.scene p { font-size: 13.5px; line-height: 1.42; }
   .on-words.scene .note { font-size: 12px; }
   .scene .draw:has(.sites) { height: 236px; margin-top: -58px; padding-top: 52px; }

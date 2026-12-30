@@ -10,7 +10,7 @@ await live('app', 7416, async (w) => {
   const tabs = async () => (await A.raw('Target.getTargets')).result.targetInfos.filter((t) => t.type === 'page').length, before = await tabs();
   await toApp(a); await a.shot('app-waiting'); w.check('in a tab of its own', await tabs() === before + 1);
   let url = await asked(a), q = new URL(url).searchParams;
-  w.check('it asks the app on this computer', url.startsWith('http://127.0.0.1:47110/authorize?') && q.get('context') === NAME && q.get('return') === 'http://127.0.0.1:7416/' && !q.has('earlier') && !q.has('from'), url);
+  w.check('it asks the app on this computer', url.startsWith('http://127.0.0.1:47110/authorize?') && q.get('context') === NAME && q.get('return') === `http://127.0.0.1:${w.port}/` && !q.has('earlier') && !q.has('from'), url);
   const good = answer(me, url, 0), bad = good.slice(0, -2) + (good.endsWith('00') ? '01' : '00');
   const refused = async () => /can’t be read|can't be read/.test(await says(a));
   await bring(A, bad, refused); await w.until('a spoiled answer is refused', refused); await a.shot('app-refused');

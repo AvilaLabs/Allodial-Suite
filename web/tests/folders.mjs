@@ -2,7 +2,7 @@ import { live, sleep, F } from './live.mjs';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, renameSync } from 'node:fs';
 // The page beside two computers with real folders.
 await live('folders', 7444, async (w) => {
-  await w.stop(); console.log(await w.start(['demo', w.dir + '/demo', '7444']));
+  await w.stop(); console.log(await w.start(['demo', w.dir + '/demo', String(w.port)]));
   const L = w.dir + '/demo/laptop', D = w.dir + '/demo/desktop';
   const A = await w.browser(), a = await A.window(); await a.ready();
   await w.until('the folders are made', () => existsSync(L) && existsSync(D));

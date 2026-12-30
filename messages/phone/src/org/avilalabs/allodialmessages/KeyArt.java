@@ -419,6 +419,8 @@ final class KeyArt {
         private final float widest;
         private final float[] r;
         private final int base, step;
+        private final boolean small;
+        private float fits = 1;
         private long began = -1;
         private float ms;
         private Runnable settled;
@@ -430,6 +432,7 @@ final class KeyArt {
             setLayoutDirection(LAYOUT_DIRECTION_LTR);
             p = ink(c.getColor(R.color.key));
             this.widest = widest;
+            this.small = small;
             this.settled = settled;
             r = settled == null ? null : random(4 * POINTS);
             base = settled == null ? 60 : 2050;
@@ -445,7 +448,6 @@ final class KeyArt {
             for (int i = 0; i < words.length; i++) {
                 var row = Look.row(c);
                 TextView n = Look.text(c, "" + (i + 1), small ? 12 : 14, R.color.dim), w = Look.text(c, words[i], small ? 15 : 18, R.color.ink);
-                n.setMinWidth(Look.dp(c, small ? 22 : 28));
                 w.setSingleLine();
                 row.addView(n);
                 row.addView(w);
@@ -453,6 +455,26 @@ final class KeyArt {
                 if (settled != null) row.setAlpha(0);
                 addView(row);
             }
+            size();
+        }
+
+        private void size() {
+            for (int i = 0; i < getChildCount(); i++) {
+                ViewGroup row = (ViewGroup) getChildAt(i);
+                TextView n = (TextView) row.getChildAt(0), w = (TextView) row.getChildAt(1);
+                n.setTextSize((small ? 12 : 14) * fits);
+                n.setMinWidth(Math.max(Math.round(Look.dp(getContext(), small ? 22 : 28) * fits), Math.round(n.getTextSize() * 1.6f)));
+                w.setTextSize((small ? 15 : 18) * fits);
+            }
+        }
+
+        private int longest() {
+            int most = 0, free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+            for (int i = 0; i < getChildCount(); i++) {
+                getChildAt(i).measure(free, free);
+                most = Math.max(most, getChildAt(i).getMeasuredWidth());
+            }
+            return most;
         }
 
         @Override protected void onAttachedToWindow() {
@@ -476,7 +498,12 @@ final class KeyArt {
 
         @Override protected void onMeasure(int width, int height) {
             int w = Math.min(MeasureSpec.getSize(width), Look.dp(getContext(), widest)), h = w * 29 / 40;
-            for (int i = 0; i < getChildCount(); i++) getChildAt(i).measure(MeasureSpec.makeMeasureSpec(w * 79 / 200, MeasureSpec.AT_MOST), MeasureSpec.UNSPECIFIED);
+            // All of them get as small as the longest one needs, so that no word runs into the number beside it.
+            float room = w * .375f;
+            for (int i = 0; i < 4 && longest() > room; i++) {
+                fits *= room / longest() * .99f;
+                size();
+            }
             // With large letters the land grows, so that no word lies on another.
             int need = 0;
             for (int i = 0; i < getChildCount(); i++) need = Math.max(need, getChildAt(i).getMeasuredHeight());

@@ -2,11 +2,12 @@
 //!
 //! A lane is one file: the hash of its writer's secret, the hash of the secret that lets it go, then its blocks in order, all of the
 //! same size. A sheet of a common lane is such a file in `common`, with zeros in the place of both, since it has no writer. A piece is
-//! one file too. None of them is ever changed.
+//! one file too, with the SHA-256 of its bytes at the end, since the host can't tell a damaged one otherwise. None of them is ever changed.
 //!
 //! A piece that somebody lets go has a second file with the time of that, and both are deleted when it was long enough ago. One that was
 //! stored for a short time has an empty file in `soon` until somebody says that it stays. A lane that is let go has its time in
-//! `lanes-leaving`. When it is deleted an empty file stays in `lanes-gone`, so nobody can begin it again.
+//! `lanes-leaving`. When it is deleted an empty file stays in `lanes-gone`, so nobody can begin it again. A piece that didn't match its
+//! SHA-256 when it was read has an empty file in `damaged`. It counts as not there from then on, so whoever has it sends it again.
 
 use std::collections::HashMap;
 use std::fs;
@@ -19,7 +20,7 @@ use suite_core::crypto::{sha256, th, Proof, BLOCK};
 use suite_core::disk::move_new;
 use suite_core::drive::hex;
 use suite_core::host::{
-    common_refuses, Blocks, By, Have, Host, LaneIs, Name, Put, Sheet, DELETED, LEAVING, LEAVING_SOON, NO_NUMBER,
+    common_refuses, Blocks, By, Have, Host, LaneIs, Name, Put, Room, Sheet, DELETED, LEAVING, LEAVING_SOON, NO_NUMBER,
     NUMBERS,
 };
 use suite_core::{Fail, Result};
@@ -28,7 +29,7 @@ const ENTRY: u64 = 4 + BLOCK as u64;
 /// What stands before the blocks.
 const HEAD: u64 = 64;
 /// The folder has what this program writes. Until the first release, one from before isn't read.
-const FORMAT: &[u8] = b"allodial-host 2\n";
+const FORMAT: &[u8] = b"allodial-host 3\n";
 /// The most blocks in one answer, about 4 MB.
 const LIMIT: usize = 4096;
 
@@ -39,12 +40,66 @@ pub struct DiskHost {
     next: AtomicU64,
     /// When it last looked for pieces whose time has come.
     swept: AtomicU64,
+    /// Only for the place of one key among others.
+    room: Option<Count>,
     _alone: fs::File,
 }
 
+/// How many bytes are in use, and how many are in pieces that somebody let go.
+#[derive(Default)]
+struct Count {
+    used: AtomicU64,
+    leaving: AtomicU64,
+    limit: Option<u64>,
+}
+
+/// This much of the disk stays free, so that lanes can grow and things can be removed when no more pieces fit: 5 percent, and 1 GB at most.
+const RESERVE: u64 = 1_000_000_000;
+
+/// How many bytes are free on the disk that has this folder, and how many it has.
+pub fn free(p: &Path) -> Result<(u64, u64)> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(p.as_os_str().as_bytes()).map_err(|_| Fail::Disk("not a path".into()))?;
+    // SAFETY: the struct is only numbers, and the call fills it or says that it didn't.
+    let s = unsafe {
+        let mut s: libc::statvfs = std::mem::zeroed();
+        if libc::statvfs(path.as_ptr(), &mut s) != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        s
+    };
+    #[allow(clippy::unnecessary_cast)] // they have other types on other systems
+    let (size, free, all) = (s.f_frsize as u64, s.f_bavail as u64, s.f_blocks as u64);
+    Ok((size * free, size * all))
+}
+
+/// Tells a full disk apart from other trouble with it.
+fn full(e: std::io::Error) -> Fail {
+    match e.kind() {
+        ErrorKind::StorageFull | ErrorKind::QuotaExceeded => Fail::Full("has no room left on its disk".into()),
+        _ => e.into(),
+    }
+}
+
 impl DiskHost {
+    /// Counts what is in use, takes no pieces beyond the limit, and keeps some of the disk free.
+    pub fn open_counted(root: &Path, limit: Option<u64>) -> Result<DiskHost> {
+        let mut h = DiskHost::open(root)?;
+        let all = bytes_in(&root.join("lanes"))? + bytes_in(&root.join("common"))? + bytes_in(&root.join("pieces"))?;
+        let mut leaving = 0;
+        for f in fs::read_dir(root.join("leaving"))? {
+            let mark = f?;
+            let Some(name) = mark.file_name().to_str().and_then(name_of) else { continue };
+            if since(&mark.path())?.is_some() {
+                leaving += size(&h.path("pieces", &name))?;
+            }
+        }
+        h.room = Some(Count { used: (all - leaving).into(), leaving: leaving.into(), limit });
+        Ok(h)
+    }
+
     pub fn open(root: &Path) -> Result<DiskHost> {
-        for d in ["lanes", "lanes-leaving", "lanes-gone", "common", "pieces", "leaving", "soon", "tmp"] {
+        for d in ["lanes", "lanes-leaving", "lanes-gone", "common", "pieces", "leaving", "soon", "damaged", "tmp"] {
             fs::create_dir_all(root.join(d))?;
         }
         let alone = fs::File::create(root.join("lock"))?;
@@ -74,6 +129,7 @@ impl DiskHost {
             turns: Mutex::default(),
             next: AtomicU64::new(0),
             swept: AtomicU64::new(0),
+            room: None,
             _alone: alone,
         })
     }
@@ -108,9 +164,14 @@ impl DiskHost {
                     return Ok(());
                 }
                 let p = self.path("pieces", &name);
-                gone(fs::remove_file(&p))?;
-                suite_core::disk::sync_folder(p.parent().expect("inside a folder"))?;
+                let n = size(&p)?;
+                if n > 0 {
+                    gone(fs::remove_file(&p))?;
+                    self.count(|c| _ = c.leaving.fetch_sub(n, Relaxed));
+                    suite_core::disk::sync_folder(p.parent().expect("inside a folder"))?;
+                }
                 gone(fs::remove_file(self.soon(&name)))?;
+                gone(fs::remove_file(self.beside("damaged", &name)))?;
                 gone(fs::remove_file(mark.path()))
             })?;
         }
@@ -125,11 +186,20 @@ impl DiskHost {
                 // If it stops in between, the lane is gone already and the next time deletes the rest.
                 fs::File::create(self.beside("lanes-gone", &name))?.sync_all()?;
                 suite_core::disk::sync_folder(&self.root.join("lanes-gone"))?;
-                gone(fs::remove_file(self.path("lanes", &name)))?;
+                let p = self.path("lanes", &name);
+                let n = size(&p)?;
+                gone(fs::remove_file(&p))?;
+                self.count(|c| _ = c.used.fetch_sub(n, Relaxed));
                 gone(fs::remove_file(mark.path()))
             })?;
         }
         Ok(())
+    }
+
+    fn count(&self, f: impl FnOnce(&Count)) {
+        if let Some(c) = &self.room {
+            f(c);
+        }
     }
 
     fn beside(&self, folder: &str, name: &Name) -> PathBuf {
@@ -178,10 +248,11 @@ impl DiskHost {
         }
         drop(old);
         Self::new_folder(p)?;
-        let mut f = fs::File::options().read(true).append(true).create(true).open(p)?;
-        if f.metadata()?.len() < HEAD {
+        let mut f = fs::File::options().read(true).append(true).create(true).open(p).map_err(full)?;
+        let before = f.metadata()?.len();
+        if before < HEAD {
             f.set_len(0)?;
-            f.write_all(&head.concat())?;
+            f.write_all(&head.concat()).map_err(full)?;
             suite_core::disk::sync_folder(p.parent().expect("inside a folder"))?;
         } else {
             let mut there = [[0; 32]; 2];
@@ -194,11 +265,21 @@ impl DiskHost {
             let i = find(&f, number)?;
             let mut b = vec![0; BLOCK];
             f.read_exact_at(&mut b, HEAD + i * ENTRY + 4)?;
+            f.sync_data()?; // the program may have been stopped between writing it and this
             return Ok(if number_at(&f, i)? == number && b == block { Put::Stored } else { Put::Taken });
         }
         f.set_len(HEAD + there * ENTRY)?;
-        f.write_all(&[&number.to_be_bytes()[..], block].concat())?;
-        f.sync_data()?;
+        let written = f.write_all(&[&number.to_be_bytes()[..], block].concat()).and_then(|()| f.sync_data());
+        if written.is_err() {
+            // Nobody was told that it is there, so it must not look like it.
+            f.set_len(HEAD + there * ENTRY)?;
+        }
+        let after = f.metadata()?.len();
+        self.count(|c| {
+            c.used.fetch_add(after, Relaxed);
+            c.used.fetch_sub(before, Relaxed);
+        });
+        written.map_err(full)?;
         Ok(Put::Stored)
     }
 
@@ -236,47 +317,113 @@ impl DiskHost {
 
     /// It is a piece like all others from here on.
     fn stays(&self, name: &Name) -> Result<()> {
-        gone(fs::remove_file(self.mark(name)))?;
+        self.unmark(name)?;
         gone(fs::remove_file(self.soon(name)))
+    }
+
+    /// Nobody wants it to go any more.
+    fn unmark(&self, name: &Name) -> Result<()> {
+        let mark = self.mark(name);
+        let counted = self.room.is_some() && since(&mark)?.is_some();
+        gone(fs::remove_file(mark))?;
+        if counted {
+            let n = size(&self.path("pieces", name))?;
+            self.count(|c| {
+                c.used.fetch_add(n, Relaxed);
+                c.leaving.fetch_sub(n, Relaxed);
+            });
+        }
+        Ok(())
+    }
+
+    /// The bytes of a piece, if they are what was stored.
+    fn read_piece(&self, name: &Name) -> Result<Option<Vec<u8>>> {
+        let Some(mut f) = open_if_there(&self.path("pieces", name))? else { return Ok(None) };
+        let mut b = Vec::new();
+        f.read_to_end(&mut b)?;
+        let mark = self.beside("damaged", name);
+        let good = b.len() >= 32 && sha256(&b[..b.len() - 32]) == b[b.len() - 32..];
+        if good != !mark.is_file() {
+            // It may only have been read wrongly, so the next time counts again.
+            if good {
+                gone(fs::remove_file(mark))?;
+            } else {
+                let _ = fs::write(mark, []); // if there is no room, the next time finds out again
+            }
+        }
+        b.truncate(b.len().saturating_sub(32));
+        Ok(good.then_some(b))
+    }
+
+    /// Whether there is room for so many bytes more. They count as used from then on.
+    fn take_room(&self, n: u64) -> Result<()> {
+        let Some(c) = &self.room else { return Ok(()) };
+        let (free, all) = free(&self.root)?;
+        if free < n + RESERVE.min(all / 20) {
+            return Err(Fail::Full("has no room left on its disk".into()));
+        }
+        let used = c.used.fetch_add(n, Relaxed) + n;
+        if c.limit.is_some_and(|l| used > l || used + c.leaving.load(Relaxed) > l + l / 4) {
+            c.used.fetch_sub(n, Relaxed);
+            return Err(Fail::Full("has no room left for this key".into()));
+        }
+        Ok(())
     }
 
     fn put(&self, name: Name, body: &[u8], soon: bool) -> Result<Put> {
         self.in_turn(&name, || {
             let p = self.path("pieces", &name);
-            if let Some(mut f) = open_if_there(&p)? {
-                let mut there = Vec::new();
-                f.read_to_end(&mut there)?;
+            if let Some(there) = self.read_piece(&name)? {
                 if there != body {
                     return Ok(Put::Taken);
                 }
                 if soon {
-                    gone(fs::remove_file(self.mark(&name)))?;
+                    self.unmark(&name)?;
                 } else {
                     self.stays(&name)?;
                 }
+                // The program may have been stopped before this the last time.
+                suite_core::disk::sync_folder(p.parent().expect("inside a folder"))?;
                 return Ok(Put::Stored);
             }
+            // A damaged one is replaced by what comes now, and until then it stays as it is.
+            let (again, damaged) = (p.is_file(), size(&p)?);
             // Marks from before must not take the new one with them.
             self.stays(&name)?;
-            if soon {
-                fs::write(self.soon(&name), [])?;
+            let n = body.len() as u64 + 32;
+            self.take_room(n)?;
+            let tmp = self.root.join("tmp").join(self.next.fetch_add(1, Relaxed).to_string());
+            let stored = self.store(&p, &tmp, name, body, soon, again);
+            if stored.is_err() {
+                self.count(|c| _ = c.used.fetch_sub(n, Relaxed));
+                gone(fs::remove_file(&tmp))?; // or a full disk stays full
+            } else if again {
+                self.count(|c| _ = c.used.fetch_sub(damaged, Relaxed));
+                gone(fs::remove_file(self.beside("damaged", &name)))?;
             }
-            Self::new_folder(&p)?;
-            let n = self.next.fetch_add(1, Relaxed);
-            let tmp = self.root.join("tmp").join(n.to_string());
-            let mut f = fs::File::create(&tmp)?;
-            f.write_all(body)?;
-            f.sync_all()?;
-            move_new(&tmp, &p)?;
+            stored?;
             suite_core::disk::sync_folder(p.parent().expect("inside a folder"))?;
             Ok(Put::Stored)
         })
     }
 
+    fn store(&self, p: &Path, tmp: &Path, name: Name, body: &[u8], soon: bool, again: bool) -> Result<()> {
+        if soon {
+            fs::write(self.soon(&name), []).map_err(full)?;
+        }
+        Self::new_folder(p)?;
+        let mut f = fs::File::create(tmp).map_err(full)?;
+        f.write_all(body).and_then(|()| f.write_all(&sha256(body))).and_then(|()| f.sync_all()).map_err(full)?;
+        match again {
+            true => fs::rename(tmp, p).map_err(full),
+            false => move_new(tmp, p).map(|_| ()),
+        }
+    }
+
     fn new_folder(p: &Path) -> Result<()> {
         let up = p.parent().expect("inside a folder");
         if !up.is_dir() {
-            fs::create_dir_all(up)?;
+            fs::create_dir_all(up).map_err(full)?;
             suite_core::disk::sync_folder(up.parent().expect("inside a folder"))?;
         }
         Ok(())
@@ -299,6 +446,34 @@ fn name_of(hex: &str) -> Option<Name> {
         *b = u8::from_str_radix(hex.get(2 * i..2 * i + 2)?, 16).ok()?;
     }
     (hex.len() == 64).then_some(n)
+}
+
+/// How long a file is, or 0 if it isn't there.
+fn size(p: &Path) -> Result<u64> {
+    match fs::metadata(p) {
+        Ok(m) => Ok(m.len()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(0),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// All files in the folders of a folder.
+fn bytes_in(p: &Path) -> Result<u64> {
+    let mut n = 0;
+    for d in fs::read_dir(p)? {
+        for f in fs::read_dir(d?.path())? {
+            n += f?.metadata()?.len();
+        }
+    }
+    Ok(n)
+}
+
+/// Writes down since when something is let go. What was cut off doesn't stay.
+fn write_since(mark: &Path, now: u64) -> Result<()> {
+    fs::write(mark, now.to_be_bytes()).map_err(|e| {
+        let _ = fs::remove_file(mark);
+        full(e)
+    })
 }
 
 /// When a piece was let go, if it was. A time that was cut off while it was written counts as no time.
@@ -352,6 +527,16 @@ fn open_if_there(p: &Path) -> Result<Option<fs::File>> {
 }
 
 impl Host for DiskHost {
+    fn how(&self) -> Result<Room> {
+        let (free, all) = free(&self.root)?;
+        let mut r = Room { time: self.now()?, free: Some(free), ..Default::default() };
+        if let Some(c) = &self.room {
+            (r.used, r.leaving, r.limit) = (c.used.load(Relaxed), c.leaving.load(Relaxed), c.limit);
+            r.free = Some(free.saturating_sub(RESERVE.min(all / 20)));
+        }
+        Ok(r)
+    }
+
     fn now(&self) -> Result<u64> {
         let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
         let now = t.map_err(|_| Fail::Host("the clock is wrong".into()))?.as_secs();
@@ -398,14 +583,12 @@ impl Host for DiskHost {
     }
 
     fn get_piece(&self, name: Name) -> Result<Option<Vec<u8>>> {
-        let Some(mut f) = open_if_there(&self.path("pieces", &name))? else { return Ok(None) };
-        let mut b = Vec::new();
-        f.read_to_end(&mut b)?;
-        Ok(Some(b))
+        self.read_piece(&name)
     }
 
     fn have(&self, names: &[Name]) -> Result<Vec<Have>> {
         let how = |n| match self.path("pieces", n).is_file() {
+            true if self.beside("damaged", n).is_file() => Have::No,
             true if self.mark(n).is_file() => Have::Leaving,
             true if self.soon(n).is_file() => Have::Soon,
             true => Have::Yes,
@@ -422,8 +605,13 @@ impl Host for DiskHost {
                 if !go {
                     return self.stays(&name);
                 }
-                if self.path("pieces", &name).is_file() && since(&mark)?.is_none() {
-                    fs::write(mark, now.to_be_bytes())?;
+                let n = size(&self.path("pieces", &name))?;
+                if n > 0 && since(&mark)?.is_none() {
+                    write_since(&mark, now)?;
+                    self.count(|c| {
+                        c.used.fetch_sub(n, Relaxed);
+                        c.leaving.fetch_add(n, Relaxed);
+                    });
                 }
                 Ok(())
             })?;
@@ -444,7 +632,7 @@ impl Host for DiskHost {
                 if !go {
                     gone(fs::remove_file(mark))?;
                 } else if since(&mark)?.is_none() {
-                    fs::write(mark, now.to_be_bytes())?;
+                    write_since(&mark, now)?;
                 }
                 Ok(true)
             })?);

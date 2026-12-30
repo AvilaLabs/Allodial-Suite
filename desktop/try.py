@@ -1,9 +1,9 @@
 """Tries the desktop app on a screen that nobody sees. It needs xvfb-run, and gnome-keyring for a keyring of its own.
 
-  cargo build -p allodial-drive-app --features tried && python3 desktop/try.py [PICTURES]
+  cargo build -p allodial-drive && cargo build -p allodial-drive-app --features tried && python3 desktop/try.py [PICTURES]
 
 With ALLODIAL_KEY=folder, the `host` folder of Allodial Key's repository, it also opens Drive with that app, which then has
-the test words. It never asks the app that may be running on this computer."""
+the test words. It never asks the app that may be running on this computer. ONLY=server runs just that part."""
 
 import hmac
 import json
@@ -20,7 +20,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PROGRAM = pathlib.Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'target')) / 'debug/allodial-drive-app'
 PICTURES = sys.argv[1:] and pathlib.Path(sys.argv[1]).resolve()
-PARTS = ('app', 'key', 'new')  # they run at once
+PARTS = ('app', 'key', 'new', 'server')  # they run at once
 PORT = int(os.environ.get('PORT', 47118)) + PARTS.index(os.environ.get('INSIDE', 'app'))
 FILE = "[...S.files.values()].find(f=>cur(f)?.name===%s)"
 
@@ -284,6 +284,97 @@ def new_key(at: pathlib.Path):
     b.close()
 
 
+class Server:
+    """A server of somebody's own, as the program for the terminal runs it."""
+    def __init__(self, folder: pathlib.Path):
+        with socket.socket() as s:
+            s.bind(('127.0.0.1', 0))
+            self.address = '127.0.0.1:%d' % s.getsockname()[1]
+        self.folder, self.p = folder, None
+        self.code = next(line for line in self.start() if line.startswith('allodrive1'))
+
+    def start(self):
+        self.p = subprocess.Popen([PROGRAM.with_name('allodial-drive'), 'serve', self.folder, self.address], stdout=subprocess.PIPE, text=True)
+        said = []
+        while not (said and said[-1].startswith('Stop with')):
+            said.append(self.p.stdout.readline().strip())
+        return said
+
+    def kill(self):
+        self.p.kill()
+        self.p.wait()
+
+
+def two_computers(at: pathlib.Path):
+    """Two of these apps with a folder each, and a server between them."""
+    one, two = at / 'one', at / 'two'
+    (one / 'Files').mkdir(parents=True)
+    (two / 'Files').mkdir(parents=True)
+    for i in range(20):
+        (one / 'Files' / f'{i}.txt').write_text(f'number {i}')
+    large = os.urandom(12_000_000)
+    (one / 'Files/Large.bin').write_bytes(large)
+    server = Server(at / 'server')
+    says, opened = "document.querySelector('dialog.start')?.innerText", "S.ready&&!document.querySelector('dialog.start')"
+    code = f"(document.querySelector('textarea.server-code').value='{server.code}',1)"
+    foot = "document.querySelector('#foot').textContent"
+
+    def names(p: pathlib.Path):
+        return {f.name: f.read_bytes() for f in (p / 'Files').iterdir() if f.is_file()}
+
+    try:
+        a = App(one)
+        a.js('real.keys.look()')
+        a.until('the first one opens', opened)
+        a.js('real.desktop.choose()')
+        a.until('with a folder', 'real.desktop.folder?.safe&&real.desktop.folder.files===21&&S.safe', 60)
+        a.until('all of it is on this computer', f"{foot}.includes('Saved on this computer')")
+        a.js("(go('storage'),Servers.sheet('storage'),1)")
+        a.js(BUTTON % 'Use my own server')
+        a.js(code)
+        a.js(BUTTON % 'Connect')
+        a.until('it connects and asks first', "/21 files, .* will be sent there, encrypted/.test(document.querySelector('dialog.server')?.innerText)")
+        a.picture('server')
+        a.js(BUTTON % 'Move them')
+        time.sleep(0.4)
+        server.kill()
+        (one / 'Files/Meanwhile.txt').write_text('while they moved')
+        time.sleep(3)
+        server.start()
+        a.until('they are on the server, those of the folder too',
+                f"/[1-9a-f]/.test(S.place.at)&&S.place.at===S.place.notes&&S.safe&&real.desktop.folder.safe&&!!{FILE % '`Meanwhile.txt`'}&&{foot}.includes('Everything is safe')", 120)
+        a.picture('moved')
+
+        b = App(two)
+        b.js("([...document.querySelectorAll('dialog button')].find(b=>b.textContent.startsWith('My files are on a server')).click(),1)")
+        b.js(code)
+        b.js(BUTTON % 'Connect')
+        b.until('the second one connects at its first start', f"/Connected to 127/.test({says})")
+        b.js('real.keys.look()')
+        b.until('and has the same files', f"{opened}&&!!{FILE % '`Meanwhile.txt`'}&&!!{FILE % '`Large.bin`'}", 60)
+        b.js('real.desktop.choose()')
+        wait('also in its folder', lambda: names(one) == names(two), 120)
+
+        server.kill()
+        (one / 'Files/3.txt').write_text('changed on one')
+        (two / 'Files/From two.txt').write_text('new on two')
+        (two / 'Files/5.txt').unlink()
+        a.until('without the server one says so', f"{foot}.includes('The server can’t be reached')", 60)
+        time.sleep(3)
+        check('nothing gets lost by that', len(names(one)) == 22 and len(names(two)) == 22)
+        a.picture('away')
+        server.start()
+        wait('afterwards both have both', lambda: names(one) == names(two) and names(one).get('3.txt') == b'changed on one', 120)
+        check('and every byte', len(names(one)) == 22 and names(two)['Large.bin'] == large and '5.txt' not in names(one))
+        a.close()
+        b.close()
+        a = App(one)
+        a.until('it knows its server the next time', f"{opened}&&/[1-9a-f]/.test(S.place.at)&&{foot}.includes('Everything is safe')", 60)
+        a.close()
+    finally:
+        server.kill()
+
+
 def main(at: pathlib.Path):
     files = at / 'Files'
     files.mkdir()
@@ -459,11 +550,11 @@ def long_answers(a: App):
 if __name__ == '__main__':
     if 'INSIDE' not in os.environ:
         runs = [subprocess.Popen(['xvfb-run', '-a', '-s', '-screen 0 1240x820x24', sys.executable, __file__, *sys.argv[1:]],
-                                 env={**os.environ, 'INSIDE': part}) for part in PARTS]
+                                 env={**os.environ, 'INSIDE': part}) for part in PARTS if part in os.environ.get('ONLY', part)]
         sys.exit(max([p.wait() for p in runs]))
     folder = pathlib.Path(tempfile.mkdtemp(prefix='allodial-app-'))
     try:
-        {'app': main, 'key': own_key, 'new': new_key}[os.environ['INSIDE']](folder)
+        {'app': main, 'key': own_key, 'new': new_key, 'server': two_computers}[os.environ['INSIDE']](folder)
     except BaseException:
         print(*[p.read_text()[-1500:] for p in folder.rglob('log')], file=sys.stderr)
         raise

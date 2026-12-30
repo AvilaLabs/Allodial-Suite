@@ -4,8 +4,9 @@
 //! changed in the folder, records it, and then brings the folder in line. A round can be cut off anywhere
 //! and the next one goes on from there.
 
-use crate::crypto::{self, sha256, Key, PIECE_ROOM};
+use crate::crypto::{self, sha256, Key, Seal, PIECE_ROOM};
 use crate::disk::{self, exists, join, move_new, stat, write_whole, Scan, Seen as OnDisk, Stat};
+use crate::host::Name;
 use crate::model::*;
 use crate::rows::{checked, only_receives, read_journal, replay, unchecked, Event, Keep, Rows, DAY};
 use crate::wire::{Reader, Writer};
@@ -47,6 +48,21 @@ pub struct Drive {
     touched: BTreeSet<PathBuf>,
     /// How long something that was moved out of the way is kept here, in seconds.
     pub aside_kept: u64,
+    /// What the last check of the files here found.
+    only_here: Option<OnlyHere>,
+}
+
+/// About a file that can't be brought here.
+const NOBODY: &str =
+    "doesn't have all of it, and no computer has sent it yet. One that is off may have it. If none does, delete the file";
+
+/// Files that the host doesn't have, and that couldn't be sent.
+struct OnlyHere {
+    /// Which host was asked, and on which day.
+    at: (Name, u64),
+    /// When to try the next time.
+    again: u64,
+    hashes: BTreeSet<[u8; 32]>,
 }
 
 /// A folder is a computer among the others, and does what each of them does.
@@ -190,6 +206,7 @@ impl Drive {
             changing: vec![],
             touched: BTreeSet::new(),
             aside_kept: 600,
+            only_here: None,
         }
     }
 
@@ -199,7 +216,7 @@ impl Drive {
             return Err(Fail::Disk("the folder isn't there".into()));
         }
         self.status = Status::default();
-        let r = self.receive();
+        let r = self.follow().and_then(|()| self.receive());
         self.status.online = r.is_ok();
         self.keep_going(r, "receiving")?;
         if !self.status.online {
@@ -215,6 +232,11 @@ impl Drive {
         }
         let r = self.look();
         self.keep_going(r, "looking at the folder")?;
+        // Before anything is taken away here, since it may be the only copy.
+        let r = self.check_files();
+        if r.is_err() {
+            return self.keep_going(r, "checking what the host has");
+        }
         let r = self.settle();
         self.keep_going(r, "settling")?;
         let r = self.arrange();
@@ -649,7 +671,7 @@ impl Drive {
             if self.removed_for_good(f) {
                 return Ok(());
             }
-            return Err(Fail::Lost("doesn't give back all of it. It is tried again later".into()));
+            return Err(Fail::Lost(NOBODY.into()));
         }
         let tmp = self.meta.join("tmp").join(hex(&self.id()));
         let r = self.fetch(f, &tmp).and_then(|()| self.put_in_place(path, w, &tmp));
@@ -666,6 +688,7 @@ impl Drive {
             if self.removed_for_good(f) {
                 return Ok(());
             }
+            return Err(Fail::Lost(NOBODY.into()));
         }
         r
     }
@@ -702,12 +725,21 @@ impl Drive {
 
     /// Downloads a version and checks every byte of it. Nobody else on this computer can read it.
     pub fn fetch(&self, f: &FileData, to: &FsPath) -> Result<()> {
+        self.fetch_with(f, to, Rows::part)
+    }
+
+    fn fetch_with(
+        &self,
+        f: &FileData,
+        to: &FsPath,
+        part: fn(&Rows, &Seal, &[u8; 32]) -> Result<Vec<u8>>,
+    ) -> Result<()> {
         let key =
             file_key(&self.roots, f.sealed).ok_or_else(|| Fail::Disk("sealed under a key we don't have".into()))?;
         let mut out = fs::File::options().write(true).create(true).truncate(true).mode(0o600).open(to)?;
         let mut whole = Sha256::new();
         for hash in &f.parts {
-            let part = self.part(&key, hash)?;
+            let part = part(&self.rows, &key, hash)?;
             whole.update(&part);
             out.write_all(&part)?;
         }
@@ -749,6 +781,9 @@ impl Drive {
             return Ok(false);
         }
         let Content::File(f) = &e.content else { return Ok(false) };
+        if self.only_here.as_ref().is_some_and(|o| o.hashes.contains(&f.hash)) {
+            return Err(Fail::Disk("the host doesn't have it yet, so it stays until then".into()));
+        }
         let aside = self.meta.join("aside").join(format!("{}-{}", hex(&f.hash), hex(&self.id())));
         fs::rename(&at, &aside)?;
         write_whole(&aside.with_extension("name"), path)?;
@@ -775,13 +810,17 @@ impl Drive {
         self.repeat()?;
         if self.new_day() {
             self.put_mark()?;
-            self.check_files()?;
         }
         self.rows.upkeep()
     }
 
-    /// Asks once a day whether the host still has the pieces of every file here, and sends what it lost.
+    /// Asks once a day whether the host still has the pieces of every file here, and sends what it lost. What can't be sent stays in the
+    /// folder, and is tried again after a minute.
     fn check_files(&mut self) -> Result<()> {
+        let now = (self.at(), self.unseen_from);
+        if self.only_here.as_ref().is_some_and(|o| o.at == now && (o.hashes.is_empty() || self.time < o.again)) {
+            return Ok(());
+        }
         let files: Vec<(Id, Id)> = self
             .index
             .values()
@@ -810,14 +849,23 @@ impl Drive {
             if f.parts.is_empty() {
                 continue;
             }
-            if let Err(Fail::Lost(_)) = self.part(&key, &f.parts[(n >> 32) % f.parts.len()]) {
+            if let Err(Fail::Lost(_)) = self.part_from_afar(&key, &f.parts[(n >> 32) % f.parts.len()]) {
                 again.insert((file, version));
             }
         }
+        let mut hashes = BTreeSet::new();
         for (file, version) in again {
+            let hash = match self.content_of(file, version) {
+                Some(Content::File(f)) => f.hash,
+                _ => continue,
+            };
             let r = self.send_again(file, version);
+            if r.is_err() {
+                hashes.insert(hash);
+            }
             self.keep_going(r, "sending a file again")?;
         }
+        self.only_here = Some(OnlyHere { at: now, again: self.time + 60, hashes });
         Ok(())
     }
 
@@ -833,7 +881,7 @@ impl Drive {
         }
         let again = self.send_file(&at, &f);
         let tmp = self.meta.join("tmp").join(hex(&self.id()));
-        let good = again.is_ok() && self.fetch(&f, &tmp).is_ok();
+        let good = again.is_ok() && self.fetch_with(&f, &tmp, Rows::part_from_afar).is_ok();
         let _ = fs::remove_file(&tmp);
         match again {
             Err(Fail::Crash) => return Err(Fail::Crash),

@@ -50,7 +50,7 @@ fn host(folder: &str, port: &str, address: Option<&str>, listen: Option<&str>) -
     let h = Arc::new(suite_host::disk::DiskHost::open(folder.as_ref()).map_err(|e| e.to_string())?);
     let at = match (listen, address) {
         (Some(l), _) => l.parse().map_err(|_| "Write where to listen like 192.168.1.20.")?,
-        (None, Some(a)) => listen_at(a)?,
+        (None, Some(a)) => suite_host::guard::listen_at(a)?,
         (None, None) => IpAddr::from([127, 0, 0, 1]),
     };
     let l = TcpListener::bind((at, port)).map_err(|e| format!("{at}:{port}: {e}"))?;
@@ -71,25 +71,6 @@ fn host(folder: &str, port: &str, address: Option<&str>, listen: Option<&str>) -
     let calls = suite_host::calls::Calls::open(calls).map_err(|e| e.to_string())?;
     suite_host::guard::serve_all(l, h, Some(calls), door);
     Ok(())
-}
-
-/// Where to listen, for an address that other devices use. If it is one of this computer, only there. A name, or the address of a router
-/// that passes everything on, says nothing about where it comes in, so then it is everywhere.
-fn listen_at(address: &str) -> Result<IpAddr, String> {
-    let ip = address.parse().or_else(|_| address.parse().map(|a: std::net::SocketAddr| a.ip()));
-    let Ok(ip) = ip else {
-        let own = address.starts_with("localhost");
-        return Ok(IpAddr::from(if own { [127, 0, 0, 1] } else { [0; 4] }));
-    };
-    let near = match ip {
-        IpAddr::V4(v) => v.is_loopback() || v.is_private() || v.is_link_local(),
-        IpAddr::V6(v) => v.is_loopback(),
-    };
-    match std::net::UdpSocket::bind((ip, 0)) {
-        Ok(_) => Ok(ip),
-        Err(_) if near => Err(format!("This computer doesn't have the address {ip}.")),
-        Err(_) => Ok(IpAddr::from([0; 4])),
-    }
 }
 
 fn person(folder: &str, host: &str, n: &str, name: &str, pace: &str) -> Result<(), String> {
@@ -164,19 +145,7 @@ fn calls(app: &Arc<App>, port: &str, at: Option<&str>) -> Result<Vec<u8>, String
 /// Two rows of the code in one line of text, light on dark.
 fn code(letters: &str) -> Result<Vec<u8>, String> {
     let c = qr::write(&letters.to_ascii_uppercase()).ok_or("This doesn't fit in a code.")?;
-    let n = c.side as i32;
-    let dark = |x: i32, y: i32| (0..n).contains(&x) && (0..n).contains(&y) && c.dark[(y * n + x) as usize];
-    let mut out = String::new();
-    for y in (-2..n + 2).step_by(2) {
-        out.extend((-2..n + 2).map(|x| match (dark(x, y), dark(x, y + 1)) {
-            (false, false) => '\u{2588}',
-            (false, true) => '\u{2580}',
-            (true, false) => '\u{2584}',
-            (true, true) => ' ',
-        }));
-        out.push('\n');
-    }
-    Ok(out.into_bytes())
+    Ok(c.text().into_bytes())
 }
 
 /// Reads a code from a picture in the simplest format there is, P5.

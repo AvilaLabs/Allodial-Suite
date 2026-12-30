@@ -10,14 +10,15 @@ use std::sync::{Arc, Mutex};
 use suite_core::crypto::{open_note, open_piece, piece_name, seal_note, seal_piece, sha256, th, Hash, Key, Seal};
 use suite_core::cut::cut;
 use suite_core::device;
+use suite_core::host::{Have, Host, Name};
 use suite_core::keys::Numbered;
 use suite_core::model::{FileData, Id};
-use suite_core::rows::{hex, in_use, is_readable, known_keys, note_keys, Keep, Outside};
+use suite_core::rows::{hex, in_use, is_readable, known_host, known_keys, note_keys, place_secret, Keep, Outside};
 use suite_core::share::{self, Offer, Sharing};
 use suite_core::web::{Change, New, Web};
 use suite_core::wire::{Reader, Writer};
 use suite_core::{keys, part, Fail, Result};
-use suite_host::{read_piece, refusal, Ask, Carry, Far};
+use suite_host::{read_piece, refused, within, Ask, Carry, Far};
 
 /// Keys are copied from one list to the next, and no list wipes itself when it goes. So blocks are wiped as they are given back. The
 /// longest list of keys is an answer of the Allodial Key app, with 36 bytes for each. Larger blocks than this hold pieces of files and
@@ -67,7 +68,7 @@ const EARLIER: usize = 8;
 
 #[link(wasm_import_module = "page")]
 extern "C" {
-    /// Takes a request to the host. 0 if it can't be reached, 1 if it answered, 2 if it refused. `answered`
+    /// Takes a request to the host. 0 if it can't be reached, 1 if it answered, and the status of HTTP if it refused. `answered`
     /// says how long the answer is and `take` puts it into memory.
     fn carry(request: *const u8, len: usize) -> u32;
     fn answered() -> usize;
@@ -89,15 +90,35 @@ impl Carry for Page {
     fn carry(&self, request: &[u8]) -> Result<Vec<u8>> {
         let how = unsafe { carry(request.as_ptr(), request.len()) };
         if how == 0 {
-            return Err(Fail::Host("can't be reached".into()));
+            return Err(Fail::Away("can't be reached".into()));
         }
         let mut b = vec![0; unsafe { answered() }];
         unsafe { take(b.as_mut_ptr()) };
         if how == 1 {
             Ok(b)
         } else {
-            Err(refusal(&b))
+            Err(refused(how as u16, &b))
         }
+    }
+
+    fn which(&self) -> Name {
+        AT.get()
+    }
+
+    fn again(&self) -> Option<Arc<dyn Carry>> {
+        Some(Arc::new(Page))
+    }
+}
+
+fn door() -> Arc<dyn Host> {
+    Arc::new(Far(Page))
+}
+
+/// Which of these keys are in use at the host. `known` are the ones that it may know, and it is none if it knows none of them.
+fn used_there(at: &Name, known: &[Key], roots: &[Key]) -> Result<bool> {
+    match known_host(&door(), at, known) {
+        Err(Fail::Stranger(_)) => Ok(false),
+        h => Ok(in_use(&*h?, roots)?.contains(&true)),
     }
 }
 
@@ -257,6 +278,9 @@ impl Keep for Shared {
 
 /// A file on its way to the host.
 struct Sending {
+    /// The host that it goes to, and what to show there. If the notes belong to another one by the time that it is all there, it has to be
+    /// sent again.
+    to: (Name, Key),
     sealed: (u32, Id),
     key: Seal,
     whole: Hash,
@@ -332,6 +356,8 @@ struct Engine {
     web: Option<Web>,
     notes: Option<Shared>,
     sending: BTreeMap<u64, Sending>,
+    /// Every piece, while they are brought to another host.
+    moving: Vec<(Seal, [u8; 32])>,
     next: u64,
     seen: Option<(u64, u64, bool)>,
     /// Whether another computer went on with one of the keys that were given.
@@ -350,6 +376,8 @@ struct Engine {
 thread_local! {
     static ENGINE: RefCell<Engine> = RefCell::default();
     static OUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    /// The host to use by now, as the app says. It is the one on this computer until it says something else.
+    static AT: std::cell::Cell<Name> = const { std::cell::Cell::new([0; 32]) };
 }
 
 fn odd() -> Fail {
@@ -385,10 +413,11 @@ impl Engine {
             3 => self.writes(),
             4 => self.view()?.into(),
             5 => {
+                let to = self.place()?;
                 let (sealed, key) = self.web()?.new_seal();
                 self.next += 1;
                 let soon = r.byte() == Some(1);
-                let s = Sending { sealed, key, whole: Hash::default(), size: 0, parts: vec![], soon };
+                let s = Sending { to, sealed, key, whole: Hash::default(), size: 0, parts: vec![], soon };
                 self.sending.insert(self.next, s);
                 self.next.to_string().into()
             }
@@ -398,7 +427,7 @@ impl Engine {
                 s.size += r.0.len() as u64;
                 s.parts.push(sha256(r.0));
                 let p = seal_piece(&s.key, r.0);
-                Ask::PutPiece { name: p.name, body: p.body, soon: s.soon }.write()
+                within(&s.to.0, &s.to.1, &Ask::PutPiece { name: p.name, body: p.body, soon: s.soon }.write())
             }
             7 => {
                 if let Some(s) = self.sending.remove(&r.num().ok_or_else(odd)?) {
@@ -419,7 +448,8 @@ impl Engine {
             10 => {
                 let (key, f) = self.pieces(r)?;
                 let hash = r.num().and_then(|n| f.parts.get(n as usize)).ok_or_else(odd)?;
-                Ask::GetPiece(piece_name(&key, hash)).write()
+                let (at, secret) = self.place()?;
+                within(&at, &secret, &Ask::GetPiece(piece_name(&key, hash)).write())
             }
             11 => {
                 let (key, f) = self.pieces(r)?;
@@ -564,6 +594,7 @@ impl Engine {
                 device::scrub();
                 format!("\"{}\"", self.sharing()?).into()
             }
+            40..=48 => self.about_places(what, r)?,
             _ => return Err(odd()),
         })
     }
@@ -574,6 +605,102 @@ impl Engine {
             None => "none",
             Some(s) if s.done => "ready",
             Some(_) => "behind",
+        })
+    }
+
+    /// The host that the notes belong to, and what to show there.
+    fn place(&mut self) -> Result<(Name, Key)> {
+        let web = self.web()?;
+        let at = web.at();
+        Ok((at, place_secret(web.roots().last().expect("there is always one in use"), &at)))
+    }
+
+    /// Where the files are, and bringing them somewhere else.
+    #[inline(never)]
+    fn about_places(&mut self, what: u32, r: &mut Reader) -> Result<Vec<u8>> {
+        Ok(match what {
+            // The host to use from now on. The next round goes there with everything, if the notes belong to another one.
+            40 => {
+                AT.set(r.array().ok_or_else(odd)?);
+                vec![]
+            }
+            // Whether that host knows this key already, and how much it has for it. Nothing but the question goes there.
+            41 => {
+                let at = r.array().ok_or_else(odd)?;
+                let host = self.web()?.host_at(&at)?;
+                match host.have(&[]) {
+                    Err(Fail::Stranger(_)) => "null".into(),
+                    r => {
+                        r?;
+                        how_full(&*host)?.into()
+                    }
+                }
+            }
+            // Opens a place there for this key.
+            42 => {
+                let (at, word) = r.array().zip(r.array()).ok_or_else(odd)?;
+                let root = match (&self.web, &self.given) {
+                    (Some(w), _) => *w.roots().last().expect("there is always one in use"),
+                    (None, Some(g)) => g.keys[if g.how == How::App { g.keys.len() - 1 } else { 0 }].1,
+                    _ => return Err(odd()),
+                };
+                let host = door().place(&at, &place_secret(&root, &at))?.ok_or_else(odd)?;
+                host.let_in(&word).map_err(|e| match e {
+                    Fail::Stranger(m) => Fail::Disk(format!("The server {m}.")),
+                    e => e,
+                })?;
+                vec![]
+            }
+            // Which pieces it doesn't have yet, a thousand at a time. They are known by their number in the list.
+            43 => {
+                let (at, from) = r.array().zip(r.num()).ok_or_else(odd)?;
+                let from = from as usize;
+                if from == 0 {
+                    self.moving = self.web()?.all_pieces();
+                }
+                let some: Vec<Name> =
+                    self.moving.iter().skip(from).take(1000).map(|(key, hash)| piece_name(key, hash)).collect();
+                let have = self.web()?.host_at(&at)?.have(&some)?;
+                let lacks = have.iter().zip(from..).filter(|(h, _)| **h == Have::No).map(|(_, i)| i.to_string());
+                let lacks = lacks.collect::<Vec<_>>().join(",");
+                format!("{{\"all\":{},\"next\":{},\"lacks\":[{lacks}]}}", self.moving.len(), from + some.len()).into()
+            }
+            // The question for one of them.
+            44 => {
+                let (key, hash) = r.num().and_then(|n| self.moving.get(n as usize)).ok_or_else(odd)?;
+                let ask = Ask::GetPiece(piece_name(key, hash)).write();
+                let (at, secret) = self.place()?;
+                within(&at, &secret, &ask)
+            }
+            // What came of it, to be stored at the other host. Nothing if the old one doesn't have it whole, since whoever stores a damaged
+            // piece keeps the good one from ever getting there.
+            45 => {
+                let (at, n) = r.array().zip(r.num()).ok_or_else(odd)?;
+                let (key, hash) = self.moving.get(n as usize).ok_or_else(odd)?;
+                let body = read_piece(r.0.to_vec()).flatten().filter(|b| open_piece(key, hash, b).is_some());
+                let Some(body) = body else { return Ok(vec![]) };
+                let ask = Ask::PutPiece { name: piece_name(key, hash), body, soon: false }.write();
+                let root = *self.web()?.roots().last().expect("there is always one in use");
+                within(&at, &place_secret(&root, &at), &ask)
+            }
+            // Whether what was sent under this number is somewhere else than the notes by now.
+            46 => {
+                let to = self.place()?.0;
+                let s = r.num().and_then(|n| self.sending.get(&n)).ok_or_else(odd)?;
+                (s.to.0 != to).to_string().into()
+            }
+            47 => {
+                let at = self.place()?.0;
+                how_full(&*self.web()?.host_at(&at)?)?.into()
+            }
+            _ => {
+                let web = self.web()?;
+                let (n, why) = match web.status().trouble.as_ref().and_then(|t| t.kind()) {
+                    Some((n, _, why)) => (n, text(why)),
+                    None => (0, "null".into()),
+                };
+                format!("{{\"at\":\"{}\",\"trouble\":{n},\"why\":{why}}}", hex(&web.at())).into()
+            }
         })
     }
 
@@ -728,7 +855,7 @@ impl Engine {
             return Ok(true);
         }
         if self.fits.is_none() && self.web()?.status().online {
-            self.fits = Some(in_use(&Far(Page), &later[1..])?.contains(&true));
+            self.fits = Some(used_there(&self.web()?.at(), &later, &later[1..])?);
         }
         Ok(self.fits == Some(true))
     }
@@ -840,7 +967,7 @@ impl Engine {
                 Some((_, number, _)) if app && newest >= *number => Ok("older"),
                 Some(_) => wrong(),
                 // Whoever has just typed the words knows whose they are. A key of the app is asked about once it is open.
-                None if !app || in_use(&Far(Page), &all)?.contains(&true) => Ok("ready"),
+                None if !app || used_there(&AT.get(), &all, &all)? => Ok("ready"),
                 None if (0..newest).any(|n| keys.iter().all(|k| k.0 != n)) => Ok("new"),
                 None => Ok("ready"),
             };
@@ -856,7 +983,7 @@ impl Engine {
                 "Allodial Key still has the key from before. Replace the everyday key there first, on its Device page";
             return Err(Fail::Disk(m.into()));
         };
-        if web.state().over && !in_use(&Far(Page), &later[1..])?.contains(&true) {
+        if web.state().over && !used_there(&web.at(), &later, &later[1..])? {
             let gap = (self.number()..newest).any(|n| keys.iter().all(|k| k.0 != n));
             return Ok(if gap { "between" } else { "waiting" });
         }
@@ -930,13 +1057,19 @@ impl Engine {
             n.small.insert(place, b);
         }
         let how = n.how;
+        // A server only has a place for a key once somebody has shown it a word. That is for the person to decide.
+        if fresh {
+            if let Err(Fail::Stranger(_)) = known_host(&door(), &AT.get(), &roots) {
+                return Ok("{\"open\":null,\"stranger\":true}".into());
+            }
+        }
         if n.small.contains_key("key") {
             n.way_in(); // the lock may be another one than the last time
         }
         let notes = Shared(Arc::new(Mutex::new(n)));
         let out = Outside {
             numbers: suite_core::rows::COMPUTERS,
-            host: Arc::new(Far(Page)),
+            host: door(),
             random: Box::new(fill),
             clock: Box::new(|| unsafe { clock() } as u64),
         };
@@ -1044,6 +1177,14 @@ fn who((computer, before): (u8, u32)) -> u32 {
     before * 256 + u32::from(computer)
 }
 
+/// How full the place of this key is.
+fn how_full(host: &dyn Host) -> Result<String> {
+    let r = host.how()?;
+    let or = |n: Option<u64>| n.map_or("null".into(), |n| n.to_string());
+    let (used, leaving, limit, free) = (r.used, r.leaving, or(r.limit), or(r.free));
+    Ok(format!("{{\"used\":{used},\"leaving\":{leaving},\"limit\":{limit},\"free\":{free}}}"))
+}
+
 /// As JSON has it.
 fn text(s: &str) -> String {
     let mut out = String::from("\"");
@@ -1079,10 +1220,11 @@ pub unsafe extern "C" fn call(what: u32, at: *mut u8, len: usize) -> u32 {
     let r = ENGINE.with(|e| e.borrow_mut().call(what, &mut Reader(&input)));
     let (how, out) = match r {
         Ok(b) => (0, b),
+        Err(e) if e.passes() => (2, e.kind().map_or(vec![], |k| k.2.into())),
         Err(Fail::Host(m)) => (2, m.into()),
         Err(Fail::Lost(m)) => (1, format!("The host {m}").into()),
         Err(Fail::Disk(m)) => (1, m.into()),
-        Err(Fail::Crash) => (1, vec![]),
+        Err(_) => (1, vec![]),
     };
     OUT.with(|o| *o.borrow_mut() = out);
     how

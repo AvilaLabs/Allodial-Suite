@@ -197,7 +197,7 @@ mod tests {
         for s in &all {
             for roots in [&[new][..], &[old, new]] {
                 let note = note_keys(roots, s.as_ref());
-                assert!(is_readable(&note) && note.starts_with(b"notes 4\n"));
+                assert!(is_readable(&note) && note.starts_with(b"notes 6\n"));
                 assert_eq!(known_keys(&[new], &note), Some((roots.to_vec(), s.clone())));
                 // The key from before a lock-out opens nothing of it, and nothing of it can be seen.
                 assert_eq!(known_keys(&[old], &note), None);
@@ -210,7 +210,7 @@ mod tests {
                 assert_eq!(note.len(), note_keys(&[new], None).len());
             }
         }
-        assert!(!is_readable(b"notes 3\n and more"));
+        assert!(!is_readable(b"notes 5\n and more"));
     }
 
     #[test]

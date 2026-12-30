@@ -4,7 +4,7 @@
 
 use crate::crypto::{self, sha256, th, Key, Lane, Proof, Seal, BLOCK, PIECE_ROOM};
 use crate::device::wipe;
-use crate::host::{By, Have, Host, Name, Put, LEAVING, NUMBERS};
+use crate::host::{By, Gone, Have, Host, Name, Put, LEAVING, NUMBERS};
 use crate::keys::drawn;
 use crate::model::*;
 use crate::share::{self, Sharing};
@@ -71,6 +71,8 @@ pub struct Status {
     /// What isn't as it should be, and why.
     pub waiting: BTreeMap<Path, String>,
     pub notes: Vec<String>,
+    /// The first thing that kept the host from doing its part, if that can be over the next time.
+    pub trouble: Option<Fail>,
 }
 
 /// Where a computer keeps its own notes. On a disk that is a few files, in a browser its storage.
@@ -91,7 +93,7 @@ pub trait Keep: Send {
 }
 
 /// What the notes are written as. Until the first release this program reads no others.
-const NOTES: &[u8; 8] = b"notes 4\n";
+const NOTES: &[u8; 8] = b"notes 6\n";
 
 /// What the notes say about the keys, and what Drive has for sharing. Only somebody who has the last key gets anything out of it.
 ///
@@ -123,13 +125,28 @@ pub fn known_keys(have: &[Key], note: &[u8]) -> Option<(Vec<Key>, Option<Sharing
     Some(([before.as_chunks::<32>().0, &[*last]].concat(), share::read(sharing)?))
 }
 
+/// What the host at `at` knows a key by that has a place there. The id is its hash. Each host gets another one, so none of them can go to
+/// the next with it.
+pub fn place_secret(root: &Key, at: &Name) -> Key {
+    th("allodial-suite/v0/place", &[root, at])
+}
+
+pub fn place_id(root: &Key, at: &Name) -> Name {
+    sha256(&place_secret(root, at))
+}
+
 pub struct Rows {
+    /// Its host is the one that the notes belong to, for the place of the key in use.
     pub(crate) out: Outside,
+    /// The way to any host.
+    door: Arc<dyn Host>,
     pub(crate) roots: Vec<Key>,
     pub(crate) generation: u32,
     pub(crate) computer: u8,
     /// See `Event::Fresh`.
     remover: Key,
+    /// The host that the notes belong to, as `Host::which` says it.
+    at: Name,
     /// What this computer is called, which the others are told.
     pub name: Option<String>,
     pub state: State,
@@ -206,6 +223,10 @@ pub struct Rows {
     keep: Box<dyn Keep>,
     pub(crate) journal_len: u64,
     pub(crate) needs: BTreeSet<(Id, Id)>,
+    /// Versions that the host doesn't have whole, and when the other computers were last asked for them.
+    lacking: BTreeMap<(Id, Id), u64>,
+    /// The day on which somebody who only looks asked for that.
+    looked_through: u64,
     backup: Option<(u32, u8, u64)>,
     pub(crate) checked_day: u64,
     pub status: Status,
@@ -233,8 +254,9 @@ pub(crate) enum Event {
     /// These paths are about to be changed by us. If the index isn't saved after this, nobody knows whether
     /// what is there now comes from us or from the person.
     Changing { paths: Vec<Path> },
-    /// From here on another generation of the key is used, and this is everything that is known.
-    Moved { generation: u32, computer: u8, base: u64, remover: Key, ops: Vec<u8> },
+    /// From here on another generation of the key or another host is used, and this is everything that is known. `key` is what `which` says
+    /// of the key, as others may know some that came before it, and then its place among them is another one.
+    Moved { host: Name, key: u32, generation: u32, computer: u8, base: u64, remover: Key, ops: Vec<u8> },
     /// The host's clock was set back. What comes before this happened before, whatever time it has.
     SetBack,
     /// Somebody else had said this first, and the person had made the same here. So it counts as said here too when the key is
@@ -264,7 +286,13 @@ impl Rows {
     /// say anything before `start_fresh`.
     pub(crate) fn start(keep: Box<dyn Keep>, roots: Vec<Key>, first: u32, out: Outside) -> Result<(Rows, Found)> {
         let mut rows = Rows::blank(keep, roots, out);
+        rows.out.host = known_host(&rows.door, &rows.at, &rows.roots)?;
         let damaged = rows.bring_back(first)?;
+        rows.enter()?;
+        if let Some(next) = rows.roots.get(rows.generation as usize + 1) {
+            // It isn't at hand later. If the host expects another one already, nothing changes that.
+            let _ = rows.out.host.next_key(&place_id(next, &rows.at));
+        }
         let found = match rows.state.files.len() {
             0 if damaged => Found::Damaged,
             0 => Found::Nothing,
@@ -294,6 +322,7 @@ impl Rows {
         }
         let roots = known_keys(have, &note).ok_or_else(other)?.0;
         let mut rows = Rows::blank(keep, roots, out);
+        let mut key = None;
         let bytes = rows.keep.entries()?;
         let (events, good) = read_journal(&bytes);
         if good < bytes.len() as u64 {
@@ -334,8 +363,9 @@ impl Rows {
                     rows.own.clear();
                     rows.own_starts.clear();
                 }
-                Event::Moved { generation, computer, base, remover, ops } => {
+                Event::Moved { host, key: k, generation, computer, base, remover, ops } => {
                     (rows.generation, rows.computer, rows.base, rows.remover) = (generation, computer, base, remover);
+                    (rows.at, key) = (host, Some(k));
                     rows.newly = Some(std::mem::take(&mut rows.named));
                     rows.own.clear();
                     rows.own_starts.clear();
@@ -345,12 +375,31 @@ impl Rows {
                 }
             }
         }
+        let place = key.and_then(|k| rows.roots.iter().rposition(|r| which(r) == k));
+        rows.generation = place.map_or(rows.generation, |i| i as u32);
+        rows.enter()?;
         rows.load_places()?;
         Ok(rows)
     }
 
+    /// The host at `at`, for the place of this key.
+    pub fn host_for(&self, at: &Name, root: &Key) -> Result<Arc<dyn Host>> {
+        Ok(self.door.place(at, &place_secret(root, at))?.unwrap_or_else(|| self.door.clone()))
+    }
+
+    /// Talks to the host that the notes belong to with the key in use.
+    fn enter(&mut self) -> Result<()> {
+        self.out.host = match self.host_for(&self.at, self.root()) {
+            Err(Fail::Elsewhere(_)) => Arc::new(Gone),
+            h => h?,
+        };
+        Ok(())
+    }
+
     fn blank(keep: Box<dyn Keep>, roots: Vec<Key>, out: Outside) -> Rows {
         Rows {
+            at: out.host.which(),
+            door: out.host.clone(),
             keep,
             name: None,
             out,
@@ -400,6 +449,8 @@ impl Rows {
             newly: None,
             journal_len: 0,
             needs: BTreeSet::new(),
+            lacking: BTreeMap::new(),
+            looked_through: 0,
             backup: None,
             checked_day: 0,
             status: Status::default(),
@@ -537,6 +588,9 @@ impl Rows {
         match r {
             Err(Fail::Crash) => Err(Fail::Crash),
             Err(e) => {
+                if e.passes() {
+                    self.status.trouble.get_or_insert(e.clone());
+                }
                 self.status.notes.push(format!("{doing}: {e}"));
                 Ok(())
             }
@@ -553,6 +607,7 @@ impl Rows {
     // ---- what the others did ------------------------------------------------------------------
 
     pub(crate) fn receive(&mut self) -> Result<()> {
+        self.is_ours()?;
         let now = self.host_time()?;
         let today = now / DAY;
         let settled_day = if now % DAY < LATE { today - 1 } else { today };
@@ -926,12 +981,24 @@ impl Rows {
     }
 
     pub(crate) fn part(&self, key: &Seal, hash: &[u8; 32]) -> Result<Vec<u8>> {
-        let body = self
-            .out
-            .host
-            .get_piece(crypto::piece_name(key, hash))?
-            .ok_or_else(|| Fail::Lost("doesn't have a piece it was given".into()))?;
+        Self::opened(key, hash, self.out.host.get_piece(crypto::piece_name(key, hash))?)
+    }
+
+    /// The same as the host has it, whatever is on this computer.
+    pub(crate) fn part_from_afar(&self, key: &Seal, hash: &[u8; 32]) -> Result<Vec<u8>> {
+        Self::opened(key, hash, self.out.host.get_from_afar(crypto::piece_name(key, hash))?)
+    }
+
+    fn opened(key: &Seal, hash: &[u8; 32], body: Option<Vec<u8>>) -> Result<Vec<u8>> {
+        let body = body.ok_or_else(|| Fail::Lost("doesn't have a piece it was given".into()))?;
         crypto::open_piece(key, hash, &body).ok_or_else(|| Fail::Lost("gave back a damaged piece".into()))
+    }
+
+    fn is_ours(&self) -> Result<()> {
+        match self.at == self.out.host.which() || self.door.which() == self.at {
+            true => Ok(()),
+            false => Err(Fail::Elsewhere("doesn't have these files yet. They have to be moved there first".into())),
+        }
     }
 
     // ---- telling the others -------------------------------------------------------------------
@@ -1046,6 +1113,7 @@ impl Rows {
         if self.computer == 0 {
             return Ok(());
         }
+        self.is_ours()?;
         let (today, started) = (self.host_time()? / DAY, (self.out.clock)());
         if today < self.day {
             return Err(Fail::Host("has set its clock back".into())); // the next round follows it
@@ -1277,6 +1345,7 @@ impl Rows {
     /// Lets the pieces go that only removed versions have, and holds on to all others that somebody wants to go. That
     /// is what a thief would do, or a computer that removes something while another one brings it back.
     fn sort_out(&mut self) -> Result<bool> {
+        self.is_ours()?;
         // Some of what the others said may still be on its way here, and it could need one of them.
         let sure = !self.incomplete() && self.confirmed() >= self.end();
         let mut pieces: BTreeMap<Name, (Proof, bool, bool)> = BTreeMap::new();
@@ -1296,8 +1365,10 @@ impl Rows {
             }
         }
         let all: Vec<(Name, (Proof, bool, bool))> = pieces.into_iter().collect();
+        let mut gone = BTreeSet::new();
         for some in all.chunks(1000) {
             let have = self.how_it_has(&some.iter().map(|p| p.0).collect::<Vec<_>>())?;
+            gone.extend(some.iter().zip(&have).filter(|((_, p), h)| **h == Have::No && p.1).map(|((n, _), _)| *n));
             let those = |fits: &dyn Fn(Have, bool, bool) -> bool| -> Vec<Proof> {
                 let all = some.iter().zip(&have).filter(|((_, p), h)| fits(**h, p.1, p.2));
                 all.map(|((_, p), _)| p.0).collect()
@@ -1311,6 +1382,7 @@ impl Rows {
                 }
             }
         }
+        self.is_lacking(&gone);
         if sure {
             // Taking something back can come too late. Then it is gone, and nobody should be offered it.
             let late: Vec<(Id, Id)> =
@@ -1322,6 +1394,41 @@ impl Rows {
             }
         }
         Ok(sure)
+    }
+
+    /// Whoever has no number doesn't look after anything. They still have to know whether the files are whole, so they ask once a day.
+    pub(crate) fn look_through(&mut self) -> Result<()> {
+        if self.looked_through == self.unseen_from || self.incomplete() {
+            return Ok(());
+        }
+        let mut names = Vec::new();
+        for w in self.state.layout().values() {
+            let Content::File(f) = &w.content else { continue };
+            let Some(key) = file_key(&self.roots, f.sealed) else { continue };
+            names.extend(f.parts.iter().map(|h| crypto::piece_name(&key, h)));
+        }
+        let mut gone = BTreeSet::new();
+        for some in names.chunks(1000) {
+            gone.extend(some.iter().zip(self.have(some)?).filter(|(_, h)| !h).map(|(n, _)| *n));
+        }
+        self.is_lacking(&gone);
+        self.looked_through = self.unseen_from;
+        Ok(())
+    }
+
+    /// The host doesn't have these pieces any more, or never got them. A folder with such a file sends it again.
+    fn is_lacking(&mut self, gone: &BTreeSet<Name>) {
+        if gone.is_empty() {
+            return;
+        }
+        for w in self.state.layout().into_values() {
+            let Content::File(f) = &w.content else { continue };
+            let Some(key) = file_key(&self.roots, f.sealed) else { continue };
+            if f.parts.iter().any(|h| gone.contains(&crypto::piece_name(&key, h))) {
+                self.needs.extend(&w.covers);
+                w.covers.iter().for_each(|v| _ = self.lacking.entry(*v).or_insert(0));
+            }
+        }
     }
 
     /// Old versions that somebody removed once, and that the host doesn't have any more.
@@ -1425,7 +1532,7 @@ impl Rows {
             let key = list_key(self.root(), &id);
             let mut damaged = false;
             for part in ops.chunks(PIECE_ROOM) {
-                let r = match self.part(&key, &sha256(part)) {
+                let r = match self.part_from_afar(&key, &sha256(part)) {
                     Err(Fail::Lost(_)) => self.put_part(&key, part),
                     r => r.map(|_| ()),
                 };
@@ -1535,17 +1642,29 @@ impl Rows {
             self.forget_troubles();
         }
         let ops = write_ops(&self.state.dump());
-        self.write_event(Event::Moved { generation, computer: 0, base: 0, remover: [0; 32], ops })?;
+        self.moved(0, 0, [0; 32], ops)?;
         Ok(damaged)
     }
 
     /// Whoever has a key can have those from before it, which older files are still sealed under. So they are at the
     /// host, sealed under that one, and only the newest has to be given.
+    ///
+    /// Two computers that came to this key on two hosts may each know some that the other doesn't, so there can be more than one list.
     fn keys_before(&self, root: &Key) -> Result<Vec<Key>> {
-        let (name, key) = mark(root);
-        let body = self.out.host.get_piece(name)?;
-        let plain = body.and_then(|b| crypto::open_salted(&key, &b)).unwrap_or_default();
-        Ok(plain.strip_prefix(IN_USE).unwrap_or_default().as_chunks::<32>().0.to_vec())
+        let mut all: Vec<Key> = Vec::new();
+        for n in 0..MARKS {
+            let (name, key) = mark(root, n);
+            let Some(body) = self.out.host.get_piece(name)? else {
+                break;
+            };
+            let plain = crypto::open_salted(&key, &body).unwrap_or_default();
+            for k in plain.strip_prefix(IN_USE).unwrap_or_default().as_chunks::<32>().0 {
+                if !all.contains(k) && k != root {
+                    all.push(*k);
+                }
+            }
+        }
+        Ok(all)
     }
 
     /// What was missing under one key says nothing about another.
@@ -1707,6 +1826,7 @@ impl Rows {
 
     /// Takes a number and tells everything under it.
     pub(crate) fn start_fresh(&mut self) -> Result<()> {
+        self.is_ours()?;
         let (computer, base) = self.free_number()?.unwrap_or((0, 0));
         self.put_mark()?;
         let remover = self.new_remover()?;
@@ -1744,10 +1864,33 @@ impl Rows {
 
     /// Leaves something at the host that says this generation of the key is in use, with the keys from before.
     pub(crate) fn put_mark(&mut self) -> Result<()> {
-        let (name, key) = mark(self.root());
         self.point()?;
         let what = [IN_USE, &self.roots[..self.generation as usize].concat()].concat();
+        let (name, key) = mark(self.root(), 0);
         self.out.host.put_piece(name, &crypto::seal_salted(&key, &what)).map(|_| ())
+    }
+
+    /// The same, and adds another list if the one that is there lacks a key. Beside that it says of every key from before that it is over, for
+    /// those who come from another host and still have one of them.
+    fn put_marks(&mut self) -> Result<()> {
+        for i in 0..self.generation as usize {
+            let (name, key) = mark(&self.roots[i], OVER);
+            self.point()?;
+            self.out.host.put_piece(name, &crypto::seal_salted(&key, IN_USE))?;
+        }
+        self.put_mark()?;
+        for n in 1..MARKS {
+            let there = self.keys_before(self.root())?;
+            let lacks: Vec<Key> =
+                self.roots[..self.generation as usize].iter().filter(|k| !there.contains(*k)).copied().collect();
+            if lacks.is_empty() {
+                return Ok(());
+            }
+            let (name, key) = mark(self.root(), n);
+            self.point()?;
+            self.out.host.put_piece(name, &crypto::seal_salted(&key, &[IN_USE, &lacks.concat()].concat()))?;
+        }
+        Err(Fail::Host("has something else in the place where Drive notes the keys from before".into()))
     }
 
     /// After a laptop was stolen: everything new goes under a later key, which isn't on any computer yet. What the thief
@@ -1762,12 +1905,14 @@ impl Rows {
         };
         let later = &roots[at + 1..];
         let last = later.last().ok_or_else(|| Fail::Disk("there is no key after this one".into()))?;
+        self.let_in_by(later)?;
         self.moves_first = true;
         let r = self.say_it_is_over();
         self.moves_first = false;
         r?;
         // Only now, as somebody else may have moved a moment ago.
         let new = in_use(&*self.out.host, later)?.iter().rposition(|used| *used).map_or(last, |i| &later[i]);
+        let hosts = (self.out.host.clone(), self.host_of_next(later, new)?);
         let mut read: BTreeMap<u8, u64> = self.incoming.iter().map(|(&c, i)| (c, i.used_to())).collect();
         read.insert(self.computer, self.end());
         read.retain(|_, n| *n > 0);
@@ -1777,17 +1922,57 @@ impl Rows {
         let lanes = (self.incoming.clone(), self.settled.clone(), self.unseen_from, self.claimed.clone());
         let blocks = (self.read.clone(), self.settled_read.clone());
         self.forget_later();
+        self.out.host = hosts.1;
         let moved = self.cross_over(new, &mine.3, read);
         match moved {
             Ok((computer, base, remover)) => self.begin(computer, base, remover),
             Err(e) => {
                 (self.computer, self.generation, self.roots, self.state) = mine;
+                self.out.host = hosts.0;
                 (self.own, self.own_starts, self.sent, self.day, self.number, self.base) = row;
                 (self.incoming, self.settled, self.unseen_from, self.claimed) = lanes;
                 (self.read, self.settled_read, self.last_read) = (blocks.0, blocks.1, None);
                 Err(e)
             }
         }
+    }
+
+    /// The host may not let the key in use in any more, a month after another computer has moved to the next one. That one can read
+    /// the rest of what was said under this one.
+    fn let_in_by(&mut self, later: &[Key]) -> Result<()> {
+        if !matches!(self.out.host.have(&[]), Err(Fail::Stranger(_))) {
+            return Ok(());
+        }
+        for root in later.iter().rev() {
+            let host = self.host_for(&self.at, root)?;
+            if !matches!(host.have(&[]), Err(Fail::Stranger(_))) {
+                self.out.host = host;
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
+
+    /// Gives the place at the host to the next key. If the host expects one that comes before that, it goes to each in turn.
+    fn host_of_next(&self, later: &[Key], new: &Key) -> Result<Arc<dyn Host>> {
+        let mut host = self.out.host.clone();
+        for root in later {
+            match host.next_key(&place_id(root, &self.at)) {
+                Ok(()) | Err(Fail::Closed(_)) => {}
+                Err(e) => return Err(e),
+            }
+            let next = self.host_for(&self.at, root)?;
+            match next.have(&[]) {
+                Ok(_) => host = next,
+                Err(Fail::Stranger(_)) => {}
+                Err(e) => return Err(e),
+            }
+            if root == new {
+                break;
+            }
+        }
+        let host = self.host_for(&self.at, new)?;
+        host.have(&[]).map(|_| host)
     }
 
     /// Returns once the host has given it back, so whoever writes under the old key after that can know.
@@ -1834,7 +2019,7 @@ impl Rows {
         self.state = all;
         let none = || Fail::Host(format!("all {COMPUTERS} computer numbers of the next key are in use"));
         let ((computer, base), remover) = (self.free_number()?.ok_or_else(none)?, self.new_remover()?);
-        self.put_mark()?;
+        self.put_marks()?;
         // A computer that comes later finds the older files by this alone. If something else is there, nothing goes over.
         if !self.keys_before(new)?.contains(&self.roots[before]) {
             return Err(Fail::Host("has something else in the place where Drive notes the keys from before".into()));
@@ -1842,9 +2027,228 @@ impl Rows {
         self.point()?;
         self.keep.keys(&self.roots)?;
         let ops = write_ops(&self.state.dump());
-        self.write_event(Event::Moved { generation: self.generation, computer, base, remover, ops })?;
+        self.moved(computer, base, remover, ops)?;
         self.over_at = None;
         Ok((computer, base, remover))
+    }
+
+    fn moved(&mut self, computer: u8, base: u64, remover: Key, ops: Vec<u8>) -> Result<()> {
+        let (host, key, generation) = (self.at, which(self.root()), self.generation);
+        self.write_event(Event::Moved { host, key, generation, computer, base, remover, ops })
+    }
+
+    // ---- going to another host ----------------------------------------------------------------
+
+    /// Whether the notes belong to another host than the one that is to be used by now. It is still the old one until `go_to`.
+    pub fn is_elsewhere(&self) -> bool {
+        self.at != self.door.which()
+    }
+
+    /// The host that the notes belong to.
+    pub fn at(&self) -> Name {
+        self.at
+    }
+
+    /// Goes over if that is needed.
+    pub(crate) fn follow(&mut self) -> Result<()> {
+        match self.is_elsewhere() {
+            true => self.go_to(false).map(|_| ()),
+            false => Ok(()),
+        }
+    }
+
+    /// Takes everything from the host the notes belong to over to the one that is to be used by now. Others may have done so already, or have
+    /// files of their own there under this key. It is all put together, and nothing at the old host is changed. If that is gone for good, this
+    /// brings what is known here.
+    ///
+    /// The pieces go first. Then one entry in the notes counts for all of it, and after that everything is said under a number that is
+    /// free there. If it stops before that entry, the notes still belong to the old host and it is done again.
+    ///
+    /// Gives the versions of which the new host doesn't have everything, since the old one didn't either.
+    pub fn go_to(&mut self, gone: bool) -> Result<Vec<(Id, Id)>> {
+        let at = self.door.which();
+        let new = self.host_for(&at, self.root())?;
+        if !gone {
+            self.read_to_the_end()?;
+        }
+        if self.state.over {
+            let why = "has to wait. Another computer uses the next key by now, so this one has to change to that first";
+            return Err(Fail::Host(why.into()));
+        }
+        let missing = self.copy_pieces((!gone).then(|| self.out.host.clone()), &*new)?;
+
+        let mine = (self.computer, self.generation, self.roots.clone(), self.state.clone(), self.at);
+        let row = (self.own.clone(), self.own_starts.clone(), self.sent, self.day, self.number, self.base);
+        let lanes = (self.incoming.clone(), self.settled.clone(), self.unseen_from, self.claimed.clone());
+        let blocks = (self.read.clone(), self.settled_read.clone());
+        let clocks = (self.time, self.offset, self.was_astray, self.astray);
+        self.at = at;
+        let old = std::mem::replace(&mut self.out.host, new);
+        (self.time, self.offset, self.was_astray, self.astray) = (0, None, false, false);
+        match self.join(&mine.3, mine.0 > 0) {
+            Ok((computer, base, remover)) => {
+                (self.forked, self.copied, self.over_at) = (false, false, None);
+                (self.lists_checked, self.checked_day, self.tidied, self.backup) = (false, 0, 0, None);
+                self.lacking = missing.iter().map(|v| (*v, 0)).collect();
+                self.looked_through = 0;
+                self.begin(computer, base, remover)?;
+                Ok(missing)
+            }
+            Err(e) => {
+                self.out.host = old;
+                (self.computer, self.generation, self.roots, self.state, self.at) = mine;
+                (self.own, self.own_starts, self.sent, self.day, self.number, self.base) = row;
+                (self.incoming, self.settled, self.unseen_from, self.claimed) = lanes;
+                (self.read, self.settled_read, self.last_read) = (blocks.0, blocks.1, None);
+                (self.time, self.offset, self.was_astray, self.astray) = clocks;
+                Err(e)
+            }
+        }
+    }
+
+    /// Says by name which files the host doesn't have whole. The other computers are asked for them once a day. It ends when one of them has
+    /// sent it, or when a person deletes the file. A folder doesn't need this, since it says so about each file that it can't bring.
+    pub(crate) fn name_what_is_lacking(&mut self) -> Result<()> {
+        for v in std::mem::take(&mut self.needs) {
+            self.lacking.entry(v).or_insert(self.time); // another one has asked just now
+        }
+        if self.lacking.is_empty() {
+            return Ok(());
+        }
+        let (mut left, mut names) = (BTreeMap::new(), Vec::new());
+        for (path, w) in self.state.layout() {
+            let Content::File(f) = &w.content else { continue };
+            let those: Vec<_> = w.covers.iter().filter_map(|c| Some((*c, *self.lacking.get(c)?))).collect();
+            let Some(key) = file_key(&self.roots, f.sealed).filter(|_| !those.is_empty()) else { continue };
+            let pieces: Vec<Name> = f.parts.iter().map(|h| crypto::piece_name(&key, h)).collect();
+            for some in pieces.chunks(1000) {
+                if self.have(some)?.contains(&false) {
+                    left.extend(those);
+                    names.push(String::from_utf8_lossy(&path).into_owned());
+                    break;
+                }
+            }
+        }
+        let mut ask = Vec::new();
+        // Without a number nothing can be said.
+        for (&(file, version), asked) in left.iter_mut().filter(|(_, t)| self.computer != 0 && self.time >= **t + DAY) {
+            ask.push(Op::Need { file, version });
+            *asked = self.time;
+        }
+        self.tell(&ask)?;
+        self.lacking = left;
+        let which = match &names[..] {
+            [] => return Ok(()),
+            [n] => format!("“{n}” isn’t whole"),
+            [n, m] => format!("“{n}” and “{m}” aren’t whole"),
+            [n, more @ ..] => format!("“{n}” and {} more files aren’t whole", more.len()),
+        };
+        self.note(format!(
+            "{which}, and no computer has sent what is missing yet. One that is off may have it. If none does, delete it"
+        ));
+        Ok(())
+    }
+
+    /// Reads what the others said there last.
+    fn read_to_the_end(&mut self) -> Result<()> {
+        for _ in 0..50 {
+            self.receive()?;
+            if self.last_read.is_none() {
+                continue; // it has just taken a new number, and has yet to read what was said under the old one
+            }
+            return match self.incomplete() {
+                true => Err(Fail::Host("doesn't give everything yet that another computer said".into())),
+                false => Ok(()),
+            };
+        }
+        Err(Fail::Host("doesn't give back what it was given".into()))
+    }
+
+    /// Every piece that a file was ever made of, with the version it is for. Then the versions that somebody removed or that were only saved in
+    /// the middle of writing, and the ones whose key isn't here.
+    #[allow(clippy::type_complexity)]
+    pub fn all_pieces(&self) -> (Vec<(Seal, [u8; 32], (Id, Id))>, BTreeSet<(Id, Id)>, BTreeSet<(Id, Id)>) {
+        let (mut all, mut brief, mut missing) = (Vec::new(), BTreeSet::new(), BTreeSet::new());
+        for (&id, f) in &self.state.files {
+            let next = f.next();
+            for v in f.versions.values() {
+                let Content::File(data) = &v.content else { continue };
+                if f.removed(v.id).is_some() || f.goes_on_to(&next, v.id).is_some() {
+                    brief.insert((id, v.id));
+                }
+                match file_key(&self.roots, data.sealed) {
+                    Some(key) => all.extend(data.parts.iter().map(|h| (key, *h, (id, v.id)))),
+                    None => _ = missing.insert((id, v.id)),
+                }
+            }
+        }
+        (all, brief, missing)
+    }
+
+    /// Brings the pieces over that the new host doesn't have, as they are. Gives the versions that neither of them has whole, except old ones
+    /// that somebody removed and those that were only saved in the middle of writing.
+    fn copy_pieces(&mut self, old: Option<Arc<dyn Host>>, new: &dyn Host) -> Result<Vec<(Id, Id)>> {
+        let (all, brief, mut missing) = self.all_pieces();
+        for some in all.chunks(1000) {
+            let names: Vec<Name> = some.iter().map(|(key, hash, _)| crypto::piece_name(key, hash)).collect();
+            let have = new.have(&names)?;
+            if have.len() != names.len() {
+                return Err(Fail::Host("answered something else".into()));
+            }
+            for ((name, (key, hash, whose)), _) in names.iter().zip(some).zip(have).filter(|(_, h)| *h == Have::No) {
+                self.point()?;
+                let body = old.as_ref().map_or(Ok(None), |o| o.get_piece(*name))?;
+                // Whoever stores a damaged one keeps the good one from ever getting there.
+                let good = body.filter(|b| crypto::open_piece(key, hash, b).is_some());
+                if good.map(|b| new.put_piece(*name, &b)).transpose()? != Some(Put::Stored) {
+                    missing.insert(*whose);
+                }
+            }
+        }
+        Ok(missing.difference(&brief).copied().collect())
+    }
+
+    /// Reads what is there under this key and puts it together with what is known here.
+    fn join(&mut self, mine: &State, numbered: bool) -> Result<(u8, u64, Key)> {
+        let (root, n) = (*self.root(), self.generation as usize);
+        let used = in_use(&*self.out.host, &self.roots[..=n])?;
+        if !used[n] && used.contains(&true) {
+            let why = "has files under the key from before this one. Change the key on a computer that uses that server first";
+            return Err(Fail::Host(why.into()));
+        }
+        if self.have(&[mark(&root, OVER).0])?[0] {
+            return Err(Fail::Host("has these files under a later key. Change the key here first".into()));
+        }
+        let mut roots = self.keys_before(&root)?;
+        roots.extend(self.roots[..n].iter().filter(|k| !roots.contains(k)).copied().collect::<Vec<_>>());
+        roots.push(root);
+        self.roots = roots;
+        self.read_generation(self.roots.len() as u32 - 1)?;
+        if self.state.over {
+            return Err(Fail::Host("has these files under a later key. Change the key here first".into()));
+        }
+        let there = std::mem::take(&mut self.state);
+        // How much of the rows under the last key counts is about the rows at that host.
+        let mut all = State { cut: there.cut.clone(), ..mine.clone() };
+        let there = there.dump();
+        there.iter().for_each(|o| all.apply(o));
+        let ops = write_ops(&all.dump());
+        self.state = all;
+        // Whoever only looks and knows nothing new needs no number.
+        let news = ops != write_ops(&there);
+        let (mut number, mut remover) = ((0, 0), [0; 32]);
+        if news || numbered {
+            number = self.free_number()?.unwrap_or((0, 0));
+            remover = self.new_remover()?;
+        }
+        if news && number.0 == 0 {
+            return Err(Fail::Host(format!("all {COMPUTERS} computer numbers of this key are in use there")));
+        }
+        self.put_marks()?;
+        self.point()?;
+        self.keep.keys(&self.roots)?;
+        self.moved(number.0, number.1, remover, ops)?;
+        Ok((number.0, number.1, remover))
     }
 
     /// What was said here, and of the others what they said before the first computer moved.
@@ -1958,7 +2362,9 @@ impl Rows {
             // If it was only saved in the middle of writing it may be gone by now. Then it is the last one before it.
             while let Some((version, _)) = content.as_ref().filter(|c| matches!(c.1, Content::File(_)) && lost(c)) {
                 let before = f.versions.get(version).filter(|v| v.goes_on && v.parents.len() == 1);
-                let Some(v) = before.and_then(|v| f.versions.get(&v.parents[0])) else { break };
+                let Some(v) = before.and_then(|v| f.versions.get(&v.parents[0])) else {
+                    break;
+                };
                 content = Some((v.id, v.content.clone()));
             }
             if content.as_ref().is_some_and(|c| c.1 != Content::Folder && lost(c)) {
@@ -2027,8 +2433,10 @@ impl Rows {
                 w.byte(4);
                 paths.iter().for_each(|p| w.bytes(p));
             }
-            Event::Moved { generation, computer, base, remover, ops } => {
+            Event::Moved { host, key, generation, computer, base, remover, ops } => {
                 w.byte(5);
+                w.raw(host);
+                w.num((*key).into());
                 w.num((*generation).into());
                 w.byte(*computer);
                 w.num(*base);
@@ -2073,6 +2481,7 @@ impl Rows {
             self.settled_read.extend(self.read.range((c, 0)..=(c, u64::MAX)));
         }
         let mut w = Writer::default();
+        w.raw(&self.at);
         w.num(self.generation.into());
         w.num(self.unseen_from);
         w.raw(&self.offset.unwrap_or(0).to_be_bytes());
@@ -2098,16 +2507,20 @@ impl Rows {
         let bytes = self.keep.load("places")?;
         let r = (|| {
             let mut r = Reader(unchecked(&bytes)?);
+            let at: Name = r.array()?;
             let (generation, from, offset) = (r.num()?, r.num()?, i64::from_be_bytes(r.array()?));
             let (all, mut read) = (read_places(&mut r)?, BTreeMap::new());
             while !r.is_empty() {
                 read.insert((r.byte()?, r.num()?), r.num()?.try_into().ok()?);
             }
-            Some((generation, from, offset, all, read))
+            Some((at, generation, from, offset, all, read))
         })();
-        let Some((generation, from, offset, all, read)) = r else {
+        let Some((at, generation, from, offset, all, read)) = r else {
             return Err(Fail::Disk("the list of places is damaged".into()));
         };
+        if at != self.at {
+            return Ok(()); // the same for another host, which has other lanes and a clock of its own
+        }
         self.offset = Some(offset);
         if generation != u64::from(self.generation) {
             return Ok(()); // stopped while changing to a new key, and everything under it is read from the start
@@ -2234,15 +2647,35 @@ const IN_USE: &[u8] = b"in use";
 
 /// Which of these keys somebody has begun to use.
 pub fn in_use(host: &dyn Host, roots: &[Key]) -> Result<Vec<bool>> {
-    let have = host.have(&roots.iter().map(|r| mark(r).0).collect::<Vec<_>>())?;
+    let have = host.have(&roots.iter().map(|r| mark(r, 0).0).collect::<Vec<_>>())?;
     if have.len() != roots.len() {
         return Err(Fail::Host("answered something else".into()));
     }
     Ok(have.into_iter().map(|h| h != Have::No).collect())
 }
 
-fn mark(root: &Key) -> (Name, Key) {
-    (th("allodial-suite/v0/mark-name", &[root]), th("allodial-suite/v0/mark-key", &[root]))
+/// The host at `at` for the latest of these keys that it knows. What belongs to the ones before is in the same place.
+pub fn known_host(door: &Arc<dyn Host>, at: &Name, roots: &[Key]) -> Result<Arc<dyn Host>> {
+    let mut why = Fail::Stranger("doesn't know this key".into());
+    for root in roots.iter().rev() {
+        let host = door.place(at, &place_secret(root, at))?.unwrap_or_else(|| door.clone());
+        match host.have(&[]) {
+            Err(e @ Fail::Stranger(_)) => why = e,
+            r => return r.map(|_| host),
+        }
+    }
+    Err(why)
+}
+
+/// How many lists of earlier keys there can be.
+const MARKS: u8 = 9;
+/// Stands beside them and says that a later key is in use.
+const OVER: u8 = 255;
+
+fn mark(root: &Key, n: u8) -> (Name, Key) {
+    let more = [n];
+    let what: &[&[u8]] = if n == 0 { &[root] } else { &[root, &more] };
+    (th("allodial-suite/v0/mark-name", what), th("allodial-suite/v0/mark-key", what))
 }
 
 fn month(day: u64) -> u64 {
@@ -2274,7 +2707,9 @@ fn more_after(bytes: &[u8]) -> bool {
 pub(crate) fn read_journal(bytes: &[u8]) -> (Vec<Noted>, u64) {
     let (mut events, mut rest, mut good) = (Vec::new(), bytes, 0);
     while let Some((body, after)) = read_frame(rest) {
-        let Some((at, event)) = read_event(body) else { break };
+        let Some((at, event)) = read_event(body) else {
+            break;
+        };
         rest = after;
         good = (bytes.len() - rest.len()) as u64;
         events.push(Noted { at, end: good, event });
@@ -2302,6 +2737,8 @@ fn read_event(body: &[u8]) -> Option<(u64, Event)> {
             Event::Changing { paths }
         }
         5 => Event::Moved {
+            host: b.array()?,
+            key: b.num()?.try_into().ok()?,
             generation: b.num()?.try_into().ok()?,
             computer: b.byte()?,
             base: b.num()?,

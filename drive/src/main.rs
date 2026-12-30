@@ -1,6 +1,7 @@
 //! Allodial Drive, for trying out. The page in the browser takes your own key. This program only has the test words, for
 //! the demo and for folders, so nobody's own key passes through it.
 
+use allodial_drive::storage::Storage;
 use allodial_drive::wishes::{self, Wish};
 use allodial_drive::{now, page};
 use std::fs;
@@ -9,12 +10,14 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use suite_core::crypto::Key;
+use suite_core::disk::write_whole;
 use suite_core::drive::{history, peek, Drive, Found, Outside};
 use suite_core::model::{Content, Id, Version};
-use suite_core::{keys, Fail, Result};
-use suite_host::client;
+use suite_core::tunnel::Way;
+use suite_core::{keys, qr, Fail, Result};
 use suite_host::disk::DiskHost;
-use suite_host::server;
+use suite_host::places::{new_word, Invitation, Places};
+use suite_host::{client, guard, server};
 
 const TEST_WORDS: &str =
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
@@ -28,6 +31,8 @@ const HELP: &str = "\
 allodial-drive web FOLDER [PORT]      Drive in your browser, with a host in this folder
 allodial-drive demo FOLDER [PORT]     the same, and two computers with folders beside it, until Ctrl-C
 allodial-drive run FOLDER [ADDRESS]   one computer, with a host at an address (127.0.0.1:7390)
+allodial-drive serve FOLDER ADDRESS   a server for your files and other computers, which reach it at this address
+allodial-drive place FOLDER [GB]      a code for one more person on that server, and how much they may store
 allodial-drive history FILE           every version of a file
 allodial-drive restore FILE NUMBER    puts one of them back
 allodial-drive rewind FOLDER TIME     puts everything back to how it was, for example 10m or 2h or 3d ago
@@ -35,7 +40,7 @@ allodial-drive new-key FOLDER [TIME]  after a computer was stolen. It goes on wi
                                       doesn't have, and puts everything back if you say to when. Use it for each
                                       of your other folders too, without a time
 
-With `web` you open Drive with your own key. The others use public test words, so whatever you put in those folders
+With `web` you open Drive with your own key, and `serve` never sees a key. The others use public test words, so whatever you put in those folders
 can be read by anybody who gets hold of the host's folder. This is a first version, so keep another copy.";
 
 fn main() {
@@ -54,6 +59,12 @@ fn main() {
         },
         ["run", folder] => run(&[("This computer", Path::new(folder))], "127.0.0.1:7390", 10),
         ["run", folder, address] => run(&[("This computer", Path::new(folder))], address, 10),
+        ["serve", folder, address] => serve(Path::new(folder), address),
+        ["place", folder] => another_place(Path::new(folder), None),
+        ["place", folder, gb] => match gb.parse().ok().filter(|n| (1..1_000_000).contains(n)) {
+            Some(gb) => another_place(Path::new(folder), Some(gb)),
+            None => wrong(format!("{gb} isn't a number of GB")),
+        },
         ["history", file] => show_history(Path::new(file)),
         ["restore", file, number] => restore(Path::new(file), number),
         ["rewind", folder, time] => rewind(Path::new(folder), false, time),
@@ -94,6 +105,60 @@ fn host(folder: &Path, port: u16, test: bool) -> Result<(TcpListener, Arc<DiskHo
     Ok((l, Arc::new(host), page))
 }
 
+/// Where a server listens, unless its address says something else.
+const SERVER: u16 = 7390;
+
+/// A server for other computers. It has a place for each key, and learns neither the key nor what is in the files.
+fn serve(folder: &Path, address: &str) -> Result<()> {
+    if folder.is_dir() && !folder.join("places").is_dir() && fs::read_dir(folder)?.next().is_some() {
+        return wrong(format!("{} has other things in it, so pick a new folder", folder.display()));
+    }
+    let at = guard::listen_at(address).map_err(Fail::Disk)?;
+    let whole = match address.parse::<std::net::Ipv6Addr>() {
+        Ok(ip) => format!("[{ip}]:{SERVER}"),
+        Err(_) if address.rsplit_once(':').is_some_and(|(_, port)| port.parse::<u16>().is_ok()) => address.into(),
+        Err(_) => format!("{address}:{SERVER}"),
+    };
+    let port = whole.rsplit_once(':').and_then(|(_, p)| p.parse().ok()).unwrap_or(SERVER);
+    fs::create_dir_all(folder)?;
+    let door = guard::door(folder)?;
+    let way = door.way(&whole);
+    if Way::read(&way.letters()).is_none() {
+        return wrong("this isn't an address. Write it like 192.168.1.20 or home.example");
+    }
+    let places = Places::open(folder, way.which())?;
+    let l = TcpListener::bind((at, port)).map_err(|e| Fail::Disk(format!("{at}, port {port}: {e}")))?;
+    write_whole(&folder.join("address"), whole.as_bytes())?;
+    println!("Everything is kept in {}, encrypted. This program can't read any of it.", folder.display());
+    println!(
+        "It listens on {}, port {port}.",
+        if at.is_unspecified() { "every address".into() } else { at.to_string() }
+    );
+    match places.many() {
+        0 => another_place(folder, None)?,
+        1 => println!("One person has a place here. For another code: allodial-drive place {}", folder.display()),
+        n => println!("{n} people have a place here. For another code: allodial-drive place {}", folder.display()),
+    }
+    println!("Stop with Ctrl-C at any moment. Starting it again goes on where it was.");
+    guard::serve(l, Arc::new(places), door);
+    Ok(())
+}
+
+/// Prints a code that opens one place, also while the server is running.
+fn another_place(folder: &Path, gb: Option<u64>) -> Result<()> {
+    let Ok(address) = fs::read_to_string(folder.join("address")) else {
+        return wrong(format!("{} isn't the folder of a server", folder.display()));
+    };
+    let way = guard::door(folder)?.way(&address);
+    let code = Invitation { way, word: new_word(folder, gb.map(|n| n * 1_000_000_000))? }.letters();
+    println!("\nThis is the code for one person. They put it into Drive, under Storage, on each of their computers.");
+    println!("Until somebody has used it, anybody who sees it can take the place.\n\n{code}\n");
+    if let Some(c) = qr::write(&code.to_ascii_uppercase()) {
+        println!("{}", c.text());
+    }
+    Ok(())
+}
+
 /// The way to the mail providers, which only the page may use.
 fn mail() -> server::Beside {
     let pass = allodial_drive::pass::Pass::default();
@@ -105,14 +170,16 @@ fn web(folder: &Path, port: u16) -> Result<()> {
     println!("Open this in a browser:\n  http://127.0.0.1:{port}/");
     println!("What the host gets to see is in {}", folder.join("host").display());
     println!("Stop with Ctrl-C at any moment. Starting it again goes on where it was.");
-    server::serve_beside(l, host, Some(page), Some(mail()));
+    let storage = Arc::new(Storage::open(folder.to_path_buf(), host)?);
+    let beside = vec![mail(), storage.beside()];
+    server::serve_beside(l, storage, Some(page), beside);
     Ok(())
 }
 
 fn demo(folder: &Path, port: u16) -> Result<()> {
     let (l, host, page) = host(folder, port, true)?;
     let address = l.local_addr()?.to_string();
-    std::thread::spawn(move || server::serve_beside(l, host, Some(page), Some(mail())));
+    std::thread::spawn(move || server::serve_beside(l, host, Some(page), vec![mail()]));
     let (laptop, desktop) = (folder.join("laptop"), folder.join("desktop"));
     println!("Put files in either of these and they appear in the other:");
     println!("  {}\n  {}", laptop.display(), desktop.display());

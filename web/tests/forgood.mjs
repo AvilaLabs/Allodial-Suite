@@ -26,7 +26,7 @@ await live('forgood', 7413, async (w) => {
   await w.until('a folder goes with all that was in it', async () => (await b.names()).join() === 'Old.txt' && await b.js('S.files.size') === 2 && leaving() === 3);
   // old versions
   await a.js(`go('storage')`); await sleep(400); await a.shot('forgood-storage');
-  await a.click(a.text('Remove old versions', '#page')); await a.shot('forgood-old'); await a.click(a.text('Remove old versions', 'dialog'));
+  await a.js(`$('.free', page).scrollIntoView()`); await a.click(a.text('Remove old versions', '#page')); await a.shot('forgood-old'); await a.click(a.text('Remove old versions', 'dialog'));
   await w.until('only the newest is left', async () => await a.js(`${F('Plan.txt')}.v.length`) === 1 && leaving() === 5);
   w.check('and it is right', await textOf(a, 'Plan.txt') === 'three' && await textOf(b, 'Plan.txt') === 'three');
   w.check('what is deleted stays', (await a.js(`[...S.files.values()].length`)) === 2);
