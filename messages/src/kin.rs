@@ -9,16 +9,13 @@
 //!
 //! A list is taken once. The address book has its mark alone, and a new phone takes only the list that fits it.
 //!
-//! When somebody changes their key in another app, Messages carries a row that says so, signed with the owner key from the first day:
-//!
-//!   row 1   = 1 || generation (num) || new everyday key (32) || its hash-based half (32) || curve signature (64)
-//!
-//! The name that was signed isn't in it. Whoever reads it takes the name of the first day, so a row can't be about somebody else. Any other
-//! first byte is for a later version. Nothing behind it is read then, and no key changes.
+//! When somebody changes their key in another app, Messages carries a row that says so, signed with both owner keys from the first day (`rows`).
+//! Any other first byte is for a later version. Nothing behind it is read then, and no key changes.
 
 use crate::invite::Invitation;
+use crate::rows::{Both, BOTH};
 use crate::seal::{hash, Key, Point};
-use crate::tree::{renews, Owner, Renewal, Watch, CHAT, GENERATIONS};
+use crate::tree::{Owner, Watch, CHAT};
 use std::collections::{BTreeMap, HashSet};
 use suite_core::crypto::th;
 use suite_core::keys::{FILE, PAY};
@@ -156,42 +153,19 @@ impl Owners {
 
 // ---- a new key in another app -------------------------------------------------------------------------------
 
-/// Somebody's new key in an app, with the signature of their owner key there.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Signed {
-    pub generation: u32,
-    pub key: Point,
-    pub renewal: Renewal,
-}
-
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Row {
-    One(Signed),
+    New(Box<Both>),
     /// It has the number of its kind, and this version can't check it.
     Later(u8),
 }
 
-impl Signed {
-    pub fn write(&self) -> Vec<u8> {
-        let mut w = Writer::default();
-        w.byte(1);
-        w.num(self.generation.into());
-        w.raw(&self.key);
-        w.raw(&self.renewal);
-        w.0
-    }
-}
-
 impl Row {
+    /// The first kind had only one of the two signatures. It is worth nothing any more.
     pub fn read(b: &[u8]) -> Option<Row> {
-        let mut r = Reader(b);
-        match r.byte()? {
-            0 => None,
-            1 => {
-                let generation = r.num()?.try_into().ok().filter(|g| (1..=GENERATIONS).contains(g))?;
-                let s = Signed { generation, key: r.array()?, renewal: r.array()? };
-                r.is_empty().then_some(Row::One(s))
-            }
+        match *b.first()? {
+            0 | 1 => None,
+            BOTH => Some(Row::New(Box::new(Both::read(b)?))),
             kind => Some(Row::Later(kind)),
         }
     }
@@ -223,6 +197,7 @@ pub enum Present {
 /// What an app keeps for each person: who can sign for them, from the first day, and the key that they have now.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Held {
+    wallet: u32,
     owners: Owners,
     context: String,
     pub present: Present,
@@ -232,7 +207,7 @@ impl Held {
     /// `context` is what they call their keys for us in Messages.
     pub fn new(wallet: u32, list: &List, context: &str) -> Option<Held> {
         let (owners, context) = (list.owners(wallet)?.clone(), context_in(wallet, context)?);
-        Some(Held { owners, context, present: Present::None })
+        Some(Held { wallet, owners, context, present: Present::None })
     }
 
     pub fn key(&self) -> Option<Point> {
@@ -242,28 +217,19 @@ impl Held {
         }
     }
 
-    /// Whether the owner has signed for it. With more than one seed only a later version can say.
-    fn holds(&self, s: &Signed) -> Option<bool> {
-        let [(owner, _)] = &self.owners.seeds[..] else { return None };
-        Some(renews(owner, &self.context, s.generation, &s.key, &s.renewal))
-    }
-
     /// A signed key counts if it is a later one than the last that was signed. So whoever has an old phone can show the old signature again and
     /// nothing comes of it.
     pub fn row(&mut self, row: &Row) -> Taken {
-        let Row::One(s) = row else { return Taken::NeedsUpdate };
+        let Row::New(s) = row else { return Taken::NeedsUpdate };
         let last = if let Present::Signed(_, g) = self.present { g } else { 0 };
         if s.generation <= last {
             return if self.present == Present::Signed(s.key, s.generation) { Taken::Same } else { Taken::No };
         }
-        match self.holds(s) {
-            None => Taken::NeedsUpdate,
-            Some(false) => Taken::Wrong,
-            Some(true) => {
-                self.present = Present::Signed(s.key, s.generation);
-                Taken::Yes
-            }
+        if !s.holds(self.wallet, &self.context, &self.owners) {
+            return Taken::Wrong;
         }
+        self.present = Present::Signed(s.key, s.generation);
+        Taken::Yes
     }
 
     /// A key that only their Messages speaks for. `messages` is the generation of their last signed key there, or 0. A thief who has their phone can
@@ -312,9 +278,9 @@ pub struct Card {
 pub struct Kin {
     cards: BTreeMap<u32, Card>,
     /// Their last signed key in each app.
-    pub(crate) rows: BTreeMap<u32, Signed>,
+    pub(crate) rows: BTreeMap<u32, Both>,
     /// Ours, for them. A new phone of theirs gets it again.
-    ours: BTreeMap<u32, Signed>,
+    ours: BTreeMap<u32, Both>,
     /// When we asked.
     asked: BTreeMap<u32, u64>,
     /// The apps in which they have a key that only a later version can check.
@@ -357,11 +323,12 @@ impl Kin {
         }
         let taken = held.row(&row);
         match (taken, row) {
-            (Taken::Yes, Row::One(s)) => {
-                self.rows.insert(wallet, s);
+            (Taken::Yes, Row::New(s)) => {
+                let key = s.key;
+                self.rows.insert(wallet, *s);
                 self.newer.remove(&wallet);
                 // The question that is there may be by whoever has the old key.
-                let by = |c: &Card| Invitation::of(wallet, &c.invitation).is_some_and(|i| i.known == s.key);
+                let by = |c: &Card| Invitation::of(wallet, &c.invitation).is_some_and(|i| i.known == key);
                 if let Some(c) = self.cards.get_mut(&wallet).filter(|c| !by(c)) {
                     c.fits = Fits::No;
                 }
@@ -417,7 +384,7 @@ impl Kin {
     }
 
     /// Notes a new key of ours in an app. Gives whether it is a later one.
-    pub(crate) fn own(&mut self, wallet: u32, s: Signed) -> bool {
+    pub(crate) fn own(&mut self, wallet: u32, s: Both) -> bool {
         let later = self.ours.get(&wallet).is_none_or(|o| o.generation < s.generation);
         if later {
             self.ours.insert(wallet, s);
@@ -437,6 +404,21 @@ impl Kin {
         self.cards.len() + self.asked.len() != before
     }
 
+    /// The rows, which are written down apart from the rest, and the way back.
+    pub(crate) fn long(&self) -> impl Iterator<Item = (String, &Both)> {
+        let theirs = self.rows.iter().map(|(w, b)| (format!("their{w}"), b));
+        theirs.chain(self.ours.iter().map(|(w, b)| (format!("our{w}"), b)))
+    }
+
+    pub(crate) fn put(&mut self, name: &str, row: Both) -> Option<()> {
+        let (all, wallet) = match name.strip_prefix("their") {
+            Some(w) => (&mut self.rows, w),
+            None => (&mut self.ours, name.strip_prefix("our")?),
+        };
+        all.insert(wallet.parse().ok()?, row);
+        Some(())
+    }
+
     pub(crate) fn write(&self) -> Vec<u8> {
         let mut w = Writer::default();
         w.num(self.cards.len() as u64);
@@ -446,13 +428,6 @@ impl Kin {
             w.byte(c.fits as u8);
             w.bytes(&c.invitation);
             w.bytes(&c.way);
-        }
-        for rows in [&self.rows, &self.ours] {
-            w.num(rows.len() as u64);
-            for (wallet, s) in rows {
-                w.num((*wallet).into());
-                w.bytes(&s.write());
-            }
         }
         w.num(self.asked.len() as u64);
         for (wallet, at) in &self.asked {
@@ -473,12 +448,6 @@ impl Kin {
             let fits = [Fits::Yes, Fits::No, Fits::NeedsUpdate].get(usize::from(r.byte()?)).copied()?;
             let card = Card { wallet, at, fits, invitation: r.bytes()?.to_vec(), way: r.bytes()?.to_vec() };
             k.cards.insert(wallet, card);
-        }
-        for rows in [&mut k.rows, &mut k.ours] {
-            for _ in 0..r.num()? {
-                let (wallet, Row::One(s)) = (wallet(&mut r)?, Row::read(r.bytes()?)?) else { return None };
-                rows.insert(wallet, s);
-            }
         }
         for _ in 0..r.num()? {
             k.asked.insert(wallet(&mut r)?, r.num()?);
@@ -513,7 +482,7 @@ pub struct Person {
     pub generation: u32,
     /// Their owner keys. It is empty as long as a new phone waits for them, and then they aren't checked yet.
     pub list: Vec<u8>,
-    pub rows: Vec<(u32, Signed)>,
+    pub rows: Vec<(u32, Both)>,
 }
 
 impl Person {
@@ -543,7 +512,7 @@ impl Person {
         r.byte()?;
         let (generation, list) = (r.num()?.try_into().ok()?, r.bytes()?.to_vec());
         let row = |r: &mut Reader| match (r.num()?.try_into().ok()?, Row::read(r.bytes()?)?) {
-            (wallet, Row::One(s)) => Some((wallet, s)),
+            (wallet, Row::New(s)) => Some((wallet, *s)),
             _ => None,
         };
         let rows = (0..r.byte()?).map(|_| row(&mut r)).collect::<Option<_>>()?;
@@ -555,7 +524,7 @@ impl Person {
     pub fn held(&self, wallet: u32) -> Option<Held> {
         let mut h = Held::new(wallet, &List::from(&self.list)?, &self.their_context)?;
         if let Some((_, s)) = self.rows.iter().find(|(w, _)| *w == wallet) {
-            h.row(&Row::One(*s));
+            h.row(&Row::New(Box::new(s.clone())));
         }
         Some(h)
     }

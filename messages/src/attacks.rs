@@ -248,7 +248,7 @@ fn new_phone(a: &One, generation: u32) -> One {
     let mut p = found.phone(given(&a.device, generation, 0), now, &mut dice(&mut 9)).unwrap();
     for (n, q) in p.moves() {
         let sign = a.device.answer(&q, &mut |b| b.fill(1)).unwrap();
-        p.moved(n, &sign).unwrap();
+        p.moved(&n, &sign).unwrap();
     }
     let device = SoftDevice(a.device.0);
     One { phone: Mutex::new(p), notes: Notes::default(), device, host: a.host.clone(), dice: 1 + u64::from(generation) }
@@ -270,7 +270,7 @@ fn a_second_new_phone_finds_everybody_and_is_heard() {
         a = new_phone(&a, generation);
         let n = a.phone.lock().unwrap().contacts[0].n;
         a.say(n, &format!("phone {generation}"));
-        turns(&mut [&mut a, &mut b], 20);
+        turns(&mut [&mut a, &mut b], 60);
         assert!(b.texts(k).contains(&(false, format!("phone {generation}"))), "{:?}", b.texts(k));
         b.say(k, &format!("hello, phone {generation}"));
         turns(&mut [&mut a, &mut b], 5);
@@ -366,12 +366,12 @@ fn a_stolen_phone_is_replaced() {
     let m = p.moves();
     // A signature from another device isn't taken.
     let wrong = SoftDevice([9; 64]).answer(&m[0].1, &mut |b| b.fill(1)).unwrap();
-    assert!(p.moved(m[0].0, &wrong).is_err());
+    assert!(p.moved(&m[0].0, &wrong).is_err());
     let right = a.device.answer(&m[0].1, &mut |b| b.fill(1)).unwrap();
-    p.moved(m[0].0, &right).unwrap();
+    p.moved(&m[0].0, &right).unwrap();
     let mut new =
         One { phone: Mutex::new(p), notes: Notes::default(), device: SoftDevice([1; 64]), host: h.clone(), dice: 1 };
-    let n2 = m[0].0;
+    let n2 = m[0].0[0];
     // The new phone has no old messages. They aren't at the host.
     assert_eq!(new.texts(n2), []);
     turns(&mut [&mut new, &mut b], 20);

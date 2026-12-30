@@ -764,7 +764,7 @@ impl World {
         let mut phone = found.phone(give(a, g + 1, s), now, &mut random).unwrap();
         for (n, q) in phone.moves() {
             let a = p.device.answer(&q, &mut random).unwrap();
-            phone.moved(n, &a).unwrap();
+            phone.moved(&n, &a).unwrap();
         }
         let old = p.phone.lock().unwrap();
         // Somebody whom they met after the last book isn't in it.

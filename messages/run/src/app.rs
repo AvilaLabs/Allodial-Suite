@@ -53,7 +53,7 @@ enum Why {
     Find,
     Restore,
     /// Our new key for a contact.
-    Move(u32),
+    Move(Vec<u32>),
     Proof(u32, Id),
     Open,
 }
@@ -1109,7 +1109,7 @@ impl App {
             }
             Why::Move(n) => {
                 let s = i.shared()?;
-                change(&s, |p, _| p.moved(n, &asking.answers[0]))?;
+                change(&s, |p, _| p.moved(&n, &asking.answers[0]))?;
                 if let Some((n, q)) = lock(&s.phone).moves().into_iter().next() {
                     i.asking = Some(Asking { why: Why::Move(n), requests: vec![q], answers: vec![] });
                 }
@@ -1156,7 +1156,7 @@ impl App {
         loop {
             let Some((n, q)) = lock(&s.phone).moves().into_iter().next() else { break };
             let a = device.answer(&q, &mut random)?;
-            change(&s, |p, _| p.moved(n, &a))?;
+            change(&s, |p, _| p.moved(&n, &a))?;
         }
         Ok(object(|j| {
             j.num("contacts", contacts);
@@ -1262,7 +1262,7 @@ fn state(i: &Inner) -> String {
         j.num("pace", p.pace());
         j.num("generation", p.generation());
         j.flag("caught", p.caught_up());
-        j.num("moves", p.moves().len());
+        j.num("moves", p.contacts.iter().filter(|c| c.needs_signing()).count());
         j.num("sealed", p.sealed());
         j.num("seal_days", p.seal_days());
         j.flag("quiet", p.is_quiet());

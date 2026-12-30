@@ -4,10 +4,10 @@
 //! them. The program never sees the seed. Somebody has to approve each request on the device, so an answer can
 //! take long or never come.
 
-use crate::seal::{signed, Point, Random};
-use crate::tree::{
-    is_context, is_text, renews, replace_hash, text_hash, Branch, Owner, Renewal, Watch, CHAT, GENERATIONS, SEAL,
-};
+use crate::kin::{owner_hash, Owners};
+use crate::rows::{self, Both};
+use crate::seal::{signed, Random};
+use crate::tree::{is_context, is_text, text_hash, Branch, Owner, Watch, CHAT, GENERATIONS, SEAL};
 use suite_core::keys::WALLETS;
 use suite_core::wire::{Reader, Writer};
 
@@ -19,8 +19,8 @@ pub enum Request {
     Everyday { wallet: u32, generation: u32 },
     /// `authority_sign`
     Sign { context: String, text: String },
-    /// `authority_replace`
-    Replace { context: String, generation: u32 },
+    /// `authority_replace_many`, for all of these names at once
+    Replace { names: Vec<String>, generation: u32 },
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -29,10 +29,8 @@ pub enum Answer {
     Everyday(Branch),
     /// The signature that rests on the curve. The device makes a second one from hashes, which isn't used here.
     Signature([u8; 64]),
-    Replaced {
-        key: Point,
-        renewal: Renewal,
-    },
+    /// A row for each name, in the same order.
+    Replaced(Vec<Both>),
 }
 
 impl Request {
@@ -45,8 +43,9 @@ impl Request {
                 "It can sign as you until the key is replaced.".into(),
             ],
             Request::Sign { context, text } => vec![context.clone(), text.clone()],
-            Request::Replace { context, generation } => {
-                vec![context.clone(), format!("Replace the everyday key. Generation #{generation}")]
+            Request::Replace { names, generation } => {
+                let who = if names.len() == 1 { "1 person".into() } else { format!("{} people", names.len()) };
+                vec![format!("Replace the everyday key for {who}. Generation #{generation}")]
             }
         }
     }
@@ -68,10 +67,10 @@ impl Request {
                 w.bytes(context.as_bytes());
                 w.bytes(text.as_bytes());
             }
-            Request::Replace { context, generation } => {
+            Request::Replace { names, generation } => {
                 w.byte(3);
-                w.bytes(context.as_bytes());
                 w.num((*generation).into());
+                names.iter().for_each(|n| w.bytes(n.as_bytes()));
             }
         }
         w.0
@@ -84,7 +83,13 @@ impl Request {
             0 => Request::Watch { wallet: r.num()?.try_into().ok()? },
             1 => Request::Everyday { wallet: r.num()?.try_into().ok()?, generation: r.num()?.try_into().ok()? },
             2 => Request::Sign { context: text(r.bytes()?)?, text: text(r.bytes()?)? },
-            3 => Request::Replace { context: text(r.bytes()?)?, generation: r.num()?.try_into().ok()? },
+            3 => {
+                let (generation, mut names) = (r.num()?.try_into().ok()?, vec![]);
+                while !r.is_empty() {
+                    names.push(text(r.bytes()?)?);
+                }
+                Request::Replace { names, generation }
+            }
             _ => return None,
         };
         r.is_empty().then_some(q)
@@ -99,8 +104,13 @@ impl Request {
             (Request::Sign { context, text }, Answer::Signature(s)) => {
                 owner(context).is_some_and(|o| signed(&o, &text_hash(context, text), s))
             }
-            (Request::Replace { context, generation }, Answer::Replaced { key, renewal }) => {
-                owner(context).is_some_and(|o| renews(&o, context, *generation, key, renewal))
+            (Request::Replace { names, generation }, Answer::Replaced(rows)) => {
+                let good = |(name, row): (&String, &Both)| {
+                    let Some((w, o)) = watch.zip(owner(name)) else { return false };
+                    let owners = Owners { m: 1, seeds: vec![(o, owner_hash(w, name))] };
+                    row.generation == *generation && row.holds(w.wallet, name, &owners)
+                };
+                names.len() == rows.len() && names.iter().zip(rows).all(good)
             }
             _ => false,
         }
@@ -113,7 +123,11 @@ impl Answer {
             Answer::Watch(w) => [&[0], &w.wallet.to_be_bytes()[..], &w.key, &w.chain, &w.hash_owner].concat(),
             Answer::Everyday(b) => [&[1], &b.key[..], &b.chain].concat(),
             Answer::Signature(s) => [&[2], &s[..]].concat(),
-            Answer::Replaced { key, renewal } => [&[3], &key[..], renewal].concat(),
+            Answer::Replaced(rows) => {
+                let mut w = Writer(vec![3]);
+                rows.iter().for_each(|b| w.bytes(&b.write()));
+                w.0
+            }
         }
     }
 
@@ -128,7 +142,13 @@ impl Answer {
             }),
             1 => Answer::Everyday(Branch { key: r.array()?, chain: r.array()? }),
             2 => Answer::Signature(r.array()?),
-            3 => Answer::Replaced { key: r.array()?, renewal: r.array()? },
+            3 => {
+                let mut rows = vec![];
+                while !r.is_empty() {
+                    rows.push(Both::read(r.bytes()?)?);
+                }
+                Answer::Replaced(rows)
+            }
             _ => return None,
         };
         r.is_empty().then_some(a)
@@ -162,15 +182,11 @@ impl SoftDevice {
                 }
                 Answer::Signature(Branch::owner(seed, CHAT, context).sign(&text_hash(context, text), random))
             }
-            Request::Replace { context, generation } => {
-                if !is_context(context) || *generation > GENERATIONS {
+            Request::Replace { names, generation } => {
+                if !names.iter().all(|n| is_context(n)) || !(1..=GENERATIONS).contains(generation) {
                     return Err("the device doesn't sign this".into());
                 }
-                let next = Branch::everyday(seed, CHAT, *generation);
-                let (key, half) = (next.at(context).point, next.half(context));
-                let signature =
-                    Branch::owner(seed, CHAT, context).sign(&replace_hash(context, *generation, &key, &half), random);
-                Answer::Replaced { key, renewal: [&half[..], &signature].concat().try_into().expect("both") }
+                Answer::Replaced(rows::all(seed, CHAT, *generation, names, random)?)
             }
         })
     }
@@ -179,6 +195,7 @@ impl SoftDevice {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tree::replace_hash;
 
     const ABOUT: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 
@@ -249,8 +266,8 @@ mod tests {
             Request::Everyday { wallet: SEAL, generation: 0 },
             sign("Prove it"),
             sign("Prove it."),
-            Request::Replace { context: "chat/ana/x".into(), generation: 1 },
-            Request::Replace { context: "chat/ana/x".into(), generation: 2 },
+            Request::Replace { names: vec!["chat/ana/x".into(), "chat/ben/y".into()], generation: 1 },
+            Request::Replace { names: vec!["chat/ana/x".into(), "chat/ben/y".into()], generation: 2 },
         ];
         for (i, q) in all.iter().enumerate() {
             assert_eq!(Request::read(&q.write()).as_ref(), Some(q));

@@ -143,6 +143,9 @@ pub enum What {
     },
     /// Their new keys for other apps, as `kin::Row` has them.
     Rows(Vec<(u32, Vec<u8>)>),
+    /// Our new key in Messages itself: the owner keys from the first day and the row that both of them signed (`rows`). With nothing in it, it
+    /// asks for theirs. These go only over a session with a key that isn't taken yet.
+    Renewed(Option<Box<(List, Vec<u8>)>>),
     /// What somebody changed about a group. Every phone writes it down from the signed words, and it is never sent.
     Changed {
         by: Mid,
@@ -405,6 +408,13 @@ impl What {
                     w.bytes(row);
                 }
             }
+            What::Renewed(new) => {
+                w.raw(&[49, new.is_some().into()]);
+                if let Some((list, row)) = new.as_deref() {
+                    w.raw(list.bytes());
+                    w.bytes(row);
+                }
+            }
             What::Changed { by, kind, who, text } => {
                 w.byte(50);
                 w.raw(by);
@@ -550,6 +560,10 @@ impl What {
                 let count = r.byte().filter(|n| (1..=8).contains(n))?;
                 What::Rows((0..count).map(|_| Some((wallet(r)?, r.bytes()?.to_vec()))).collect::<Option<_>>()?)
             }
+            49 => What::Renewed(match r.byte()? {
+                0 => None,
+                _ => Some(Box::new((List::read(r)?, r.bytes()?.to_vec()))),
+            }),
             50 => What::Changed { by: r.array()?, kind: r.byte()?, who: r.array()?, text: text(r, 2100, true)? },
             52 => What::Invite {
                 group: r.array()?,

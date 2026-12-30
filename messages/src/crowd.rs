@@ -266,7 +266,7 @@ pub struct Crowd {
     joining: Option<Joining>,
     /// How a new phone finds back, and what the device signed for it.
     back: Option<(Cid, Key, Mid)>,
-    proof: Option<Renewal>,
+    pub(crate) proof: Option<Renewal>,
     /// We aren't in it any more, and there is nothing else to know.
     out: bool,
     /// Which contacts were invited, and as whom they come.
@@ -895,15 +895,6 @@ impl Phone {
         }
         self.touch(i);
         Ok(())
-    }
-
-    pub(crate) fn crowd_moved(&mut self, i: usize, renewal: Renewal) {
-        let c = &mut self.contacts[i];
-        c.needs_device = false;
-        if let Some(w) = &mut c.crowd {
-            w.proof = Some(renewal);
-        }
-        self.touch(i);
     }
 
     /// True if it was for this group.

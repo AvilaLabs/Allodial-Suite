@@ -9,13 +9,15 @@
 
 use crate::kin::{hidden, Owners};
 use crate::seal::{signed, Key, Point, Random};
-use crate::tree::{replace_hash, Branch, Owner, GENERATIONS};
+use crate::tree::{replace_hash, Branch, Owner, Renewal, GENERATIONS};
 use std::collections::BTreeSet;
 use suite_core::crypto::{sha256, th};
 use suite_core::slhdsa;
 use suite_core::wire::{Reader, Writer};
 
 const HEIGHT_MOST: usize = 8;
+/// So many names fit under one approval.
+pub const NAMES_MOST: usize = 1 << HEIGHT_MOST;
 /// The kind of row, which is its first byte.
 pub const BOTH: u8 = 2;
 /// The most that a row with one seed can have.
@@ -111,6 +113,12 @@ impl Both {
         r.is_empty().then_some(Both { generation, key, half, up, seals })
     }
 
+    /// The first signature on its own, with the half that it is for. It fits into one block with everything else that a hello says.
+    pub fn renewal(&self) -> Renewal {
+        let curve = self.seals.first().map_or([0; 64], |s| s.curve);
+        [&self.half[..], &curve].concat().try_into().expect("both")
+    }
+
     /// The hash of a row, by which a shorter message can name it.
     pub fn sum(&self) -> Key {
         sha256(&self.write())
@@ -142,8 +150,8 @@ pub fn all(
     names: &[String],
     random: Random,
 ) -> Result<Vec<Both>, String> {
-    if names.is_empty() || names.len() > 1 << HEIGHT_MOST {
-        return Err("One approval is for 1 to 256 people.".into());
+    if names.is_empty() || names.len() > NAMES_MOST {
+        return Err("You can approve 1 to 256 people at a time.".into());
     }
     let (watch, branch) = (Branch::watch(seed, wallet), Branch::everyday(seed, wallet, generation));
     let keys: Vec<_> = names.iter().map(|n| (branch.at(n).point, branch.half(n))).collect();
@@ -157,21 +165,24 @@ pub fn all(
     if hash != secret.sign(&watch.hash_owner, &message, &more) || !slhdsa::verify(&watch.hash_owner, &message, &hash) {
         return Err("This device made a mistake while signing. Try again.".into());
     }
-    let row = |((name, (key, half)), (change, up)): ((&String, (Point, Key)), (&Key, Vec<Key>))| {
+    let mut rows = vec![];
+    for (i, up) in ways.into_iter().enumerate() {
+        let (name, change, (key, half)) = (&names[i], &changes[i], keys[i]);
         let owner = Branch::owner(seed, wallet, name);
         let curve = owner.sign(change, random);
         if watch.owner(name) != Some(owner.point) || !signed(&owner.point, change, &curve) {
-            return Err("This device made a mistake while signing. Try again.".to_string());
+            return Err("This device made a mistake while signing. Try again.".into());
         }
-        let seal = Seal {
-            hash_owner: watch.hash_owner,
-            blind: crate::kin::blind(&watch, name),
-            curve,
-            hash: hash.clone(),
-        };
-        Ok(Both { generation, key, half, up, seals: vec![seal] })
-    };
-    names.iter().zip(keys).zip(changes.iter().zip(ways)).map(row).collect()
+        let (blind, hash) = (crate::kin::blind(&watch, name), hash.clone());
+        rows.push(Both {
+            generation,
+            key,
+            half,
+            up,
+            seals: vec![Seal { hash_owner: watch.hash_owner, blind, curve, hash }],
+        });
+    }
+    Ok(rows)
 }
 
 #[cfg(test)]
@@ -227,7 +238,9 @@ mod tests {
         }
         assert!(!row.holds(PAY, name, &Owners { m: 2, seeds: [&of.seeds[..], &[([7; 32], [7; 32])]].concat() }));
         let b = row.write();
-        assert!(b.len() <= ROW_MOST && [&b[..], &[0]].concat().len() > b.len() && Both::read(&b[..b.len() - 1]).is_none());
+        assert!(
+            b.len() <= ROW_MOST && [&b[..], &[0]].concat().len() > b.len() && Both::read(&b[..b.len() - 1]).is_none()
+        );
         assert!(Both::read(&[&b[..], &[0]].concat()).is_none());
     }
 

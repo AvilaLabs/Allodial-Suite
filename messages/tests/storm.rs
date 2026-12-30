@@ -459,7 +459,7 @@ impl World {
         let mut phone = found.phone(give(a, g + 1, s), now, &mut random).unwrap();
         for (n, q) in phone.moves() {
             let a = p.device.answer(&q, &mut random).unwrap();
-            phone.moved(n, &a).unwrap();
+            phone.moved(&n, &a).unwrap();
         }
         // Contacts whose keys came after the last book aren't in it. Here everybody knows everybody long before.
         assert_eq!(phone.contacts.len(), p.who.len());

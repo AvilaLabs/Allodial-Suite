@@ -9,11 +9,12 @@ use crate::games::{self, Begins, Play, Sent, Start, Taken};
 use crate::group::list::may;
 use crate::hello::{self, hear, say, To};
 use crate::invite::{self, commit, Invitation, Mine, Server};
-use crate::kin::{self, Checked, Kin, List, Person, Signed};
+use crate::kin::{self, Checked, Kin, List, Owners, Person};
 use crate::knock::{self, Knocks};
 use crate::pool::{day_of, Place, Pool, BACK, DAY};
 use crate::prove;
 use crate::ratchet::Tag;
+use crate::rows::{Both, BOTH, NAMES_MOST};
 use crate::seal::{hash, open, pad, seal, unpad, Key, Pair, Point, Random};
 use crate::talk::{Session, Waiting};
 use crate::tree::{renews, Branch, Owner as _, Renewal, Watch, CHAT, SEAL};
@@ -34,6 +35,9 @@ const COMMON_DAY: usize = 64 << 20;
 /// So many parts wait for the next days.
 const LATER_MOST: usize = 256;
 const SPARE: usize = 32;
+/// How long a new key of somebody may wait for its row, and how much of what it says is kept meanwhile.
+const COMING_DAYS: u64 = 14;
+const EARLY_MOST: usize = 256 * 1024;
 /// So many pieces that couldn't be fetched are kept in mind, how long it takes at most until one of them is asked for again, and when
 /// that ends.
 const LATE: usize = 64;
@@ -232,9 +236,13 @@ pub struct Contact {
     said: u64,
     /// When to say hello next, and how long to wait after it.
     hello: Option<(u64, u64)>,
-    /// Our device's signature for our present key, if this phone replaced another. Every hello has it, since
-    /// somebody whose notes were set back doesn't know the key any more.
-    moved: Option<Renewal>,
+    /// Our owner keys' signatures for our present key, if this phone replaced another. Every hello has the first one, since somebody whose notes
+    /// were set back doesn't know the key any more, and whoever asks gets both.
+    pub(crate) moved: Option<Both>,
+    /// Their new key, as long as only a hello speaks for it.
+    coming: Option<Box<Coming>>,
+    /// The rows that are written down. They are long and hardly ever change, so each has a note of its own.
+    rows_kept: BTreeMap<String, (Point, u32)>,
     pub(crate) needs_device: bool,
     hellos: Vec<Tag>,
     pub(crate) session: Option<Session>,
@@ -261,6 +269,69 @@ pub struct Contact {
     pub kin: Kin,
     /// What makes it a group.
     pub crowd: Option<Box<Crowd>>,
+}
+
+/// A key that says it is their new one. Its hello has room for the signature on the curve alone. So the old key and its session stay as they
+/// are until the row is here that both owner keys have signed. Over the session with the new one goes nothing but the rows, and whatever comes
+/// too early waits.
+struct Coming {
+    key: Point,
+    generation: u32,
+    renewal: Renewal,
+    /// The time in their hello, and up to where they have ours.
+    counter: u64,
+    got: u64,
+    since: u64,
+    session: Option<Session>,
+    queue: VecDeque<Waiting>,
+    early: Vec<Vec<u8>>,
+    /// They don't know our new key either, so we say hello to theirs. That takes turns with the old one, or a false one could keep us from it.
+    turn: bool,
+}
+
+impl Coming {
+    fn write(&self) -> Vec<u8> {
+        let mut w = Writer::default();
+        w.raw(&self.key);
+        w.raw(&self.renewal);
+        [self.generation.into(), self.counter, self.got, self.since, self.turn.into()].iter().for_each(|n| w.num(*n));
+        w.num(self.queue.len() as u64);
+        for q in &self.queue {
+            w.bytes(&q.bytes);
+        }
+        w.num(self.early.len() as u64);
+        self.early.iter().for_each(|b| w.bytes(b));
+        w.byte(self.session.is_some().into());
+        if let Some(s) = &self.session {
+            s.write(&mut w);
+        }
+        w.0
+    }
+
+    fn read(b: &[u8]) -> Option<Coming> {
+        let mut r = Reader(b);
+        let (key, renewal, generation) = (r.array()?, r.array()?, r.num()?.try_into().ok()?);
+        let (counter, got, since, turn) = (r.num()?, r.num()?, r.num()?, r.num()? == 1);
+        let queue =
+            (0..r.num()?).map(|_| Some(Waiting { no: 0, bytes: r.bytes()?.to_vec() })).collect::<Option<_>>()?;
+        let early = (0..r.num()?).map(|_| Some(r.bytes()?.to_vec())).collect::<Option<_>>()?;
+        let session = if r.byte()? == 1 { Some(Session::read(&mut r)?) } else { None };
+        r.is_empty().then_some(Coming { key, generation, renewal, counter, got, since, session, queue, early, turn })
+    }
+
+    /// Whether they have heard us, so that rows can go there.
+    fn is_sure(&self) -> bool {
+        self.session.as_ref().is_some_and(|s| s.sure)
+    }
+
+    fn wants(&self) -> bool {
+        self.session.as_ref().is_some_and(|s| s.sure && s.wants(&self.queue))
+    }
+}
+
+/// A record that only concerns the session.
+fn aside(what: What) -> Waiting {
+    Waiting::new(0, &Record { id: [0; 16], no: 0, before: 0, clock: 0, at: 0, what }.write())
 }
 
 /// Something that didn't work, since when, and when it is tried again. The longer it has gone on, the longer it waits.
@@ -591,6 +662,8 @@ impl Contact {
             said: 0,
             hello: None,
             moved: None,
+            coming: None,
+            rows_kept: BTreeMap::new(),
             needs_device: false,
             hellos: vec![],
             session: None,
@@ -628,6 +701,11 @@ impl Contact {
     }
 
     /// The two understand each other, and nothing has to be put right first.
+    /// The device hasn't signed for our key here yet.
+    pub fn needs_signing(&self) -> bool {
+        self.needs_device
+    }
+
     pub(crate) fn can_talk(&self) -> bool {
         let sure = self.session.as_ref().is_some_and(|s| s.sure);
         self.standing() == Standing::Connected && sure && self.hello.is_none()
@@ -738,6 +816,12 @@ impl Contact {
         self.queue = all.into();
     }
 
+    /// All rows of this contact, each with the name of its note: ours in Messages, and both sides' in the other apps.
+    fn rows(&self) -> Vec<(String, &Both)> {
+        let own = self.moved.iter().map(|b| ("own".to_string(), b));
+        own.chain(self.kin.long()).collect()
+    }
+
     fn write(&self) -> Vec<u8> {
         let mut w = Writer::default();
         w.num(self.n.into());
@@ -772,7 +856,7 @@ impl Contact {
         w.bytes(self.scanned.as_ref().map_or(&[], |p| &p[..]));
         w.raw(&self.words_key);
         w.bytes(self.words.map(|x| x.join(" ")).unwrap_or_default().as_bytes());
-        w.bytes(self.moved.as_ref().map_or(&[], |p| &p[..]));
+        w.bytes(&self.coming.as_ref().map(|c| c.write()).unwrap_or_default());
         let (a, b) = self.hello.map_or((0, 0), |(a, b)| (a + 1, b));
         for n in [
             self.since,
@@ -845,7 +929,10 @@ impl Contact {
         c.words_key = r.array()?;
         let words = String::from_utf8(r.bytes()?.to_vec()).ok()?;
         c.words = invite::known_words(&words);
-        c.moved = r.bytes()?.try_into().ok();
+        let coming = r.bytes()?;
+        if !coming.is_empty() {
+            c.coming = Some(Box::new(Coming::read(coming)?));
+        }
         c.since = r.num()?;
         c.their_generation = r.num()?.try_into().ok()?;
         (c.heard, c.said) = (r.num()?, r.num()?);
@@ -1070,6 +1157,15 @@ impl Phone {
                     .entry(u32::from_str_radix(n, 16).ok()?)
                     .or_insert_with(BTreeMap::new)
                     .insert(name.to_string(), v);
+            } else if let Some(rest) = k.strip_prefix("r/") {
+                let (n, name) = rest.split_once('/')?;
+                let (n, b) = (u32::from_str_radix(n, 16).ok()?, Both::read(&v)?);
+                let c = p.contacts.iter_mut().find(|c| c.n == n)?;
+                c.rows_kept.insert(name.to_string(), (b.key, b.generation));
+                match name {
+                    "own" => c.moved = Some(b),
+                    _ => c.kin.put(name, b)?,
+                }
             } else if k.starts_with("old/") {
                 p.old.insert(k, v);
             } else if knock::is_key(&k) {
@@ -1098,6 +1194,15 @@ impl Phone {
     pub fn changes(&mut self) -> Vec<(String, Option<Vec<u8>>)> {
         for n in std::mem::take(&mut self.dirty) {
             if let Some(c) = self.contacts.iter_mut().find(|c| c.n == n) {
+                let (rows, n) = (c.rows(), c.n);
+                let now: BTreeMap<_, _> = rows.iter().map(|(k, b)| (k.clone(), (b.key, b.generation))).collect();
+                for (k, b) in rows.iter().filter(|(k, _)| c.rows_kept.get(k) != now.get(k)) {
+                    self.changed.insert(format!("r/{n:08x}/{k}"), Some(b.write()));
+                }
+                for k in c.rows_kept.keys().filter(|k| !now.contains_key(*k)) {
+                    self.changed.insert(format!("r/{n:08x}/{k}"), None);
+                }
+                c.rows_kept = now;
                 let own = c.write();
                 if c.crowd.as_mut().is_none_or(|w| w.is_new(1, &own)) {
                     self.changed.insert(contact_key(n), Some(own));
@@ -1165,6 +1270,7 @@ impl Phone {
         let waits = |c: &Contact| {
             c.hello.is_some_and(|(at, _)| at <= now && c.theirs.is_some())
                 || c.session.as_ref().is_some_and(|s| s.sure && c.hello.is_none() && s.has_more(&c.queue))
+                || c.coming.as_ref().is_some_and(|x| x.wants())
         };
         let able = |c: &&Contact| !c.copied && !c.needs_device && !c.used;
         !self.caught
@@ -1364,6 +1470,9 @@ impl Phone {
         }
         for k in self.contacts[i].crowd.iter().flat_map(|w| w.names_of_notes()) {
             self.changed.insert(format!("g/{n:08x}/{k}"), None);
+        }
+        for k in self.contacts[i].rows_kept.keys() {
+            self.changed.insert(format!("r/{n:08x}/{k}"), None);
         }
         for w in self.contacts.iter_mut().filter_map(|c| c.crowd.as_mut()) {
             w.without(n);
@@ -2149,6 +2258,10 @@ impl Phone {
                     }
                     self.touch(i);
                 }
+                let new = self.contacts[i].coming.as_mut().and_then(|x| x.session.as_mut());
+                if new.is_some_and(|s| s.look(putting.as_ref(), now, pace)) {
+                    self.touch(i);
+                }
             }
             self.look_crowds(putting.as_ref());
             self.goodbyes(now, random);
@@ -2176,15 +2289,18 @@ impl Phone {
             if c.hellos.contains(&tag) {
                 return;
             }
-            let Some(s) = &mut c.session else { continue };
-            if s.seen(&tag, at) {
-                self.touch(i);
-                return;
+            let new = c.coming.as_mut().and_then(|x| x.session.as_mut());
+            if [c.session.as_mut(), new].into_iter().flatten().any(|s| s.seen(&tag, at)) {
+                return self.touch(i);
             }
-            if s.ratchet.knows(&tag) {
+            let new = c.coming.as_ref().and_then(|x| x.session.as_ref());
+            if c.session.as_ref().is_some_and(|s| s.ratchet.knows(&tag)) {
                 return self.heard(i, block, now, random);
             }
-            if s.ratchet.would_be_ours(&tag) {
+            if new.is_some_and(|s| s.ratchet.knows(&tag)) {
+                return self.heard_new(i, block, now, random);
+            }
+            if [c.session.as_ref(), new].into_iter().flatten().any(|s| s.ratchet.would_be_ours(&tag)) {
                 return self.another(i, now);
             }
         }
@@ -2304,6 +2420,13 @@ impl Phone {
                     c.hello = Some((now, self.me.pace * 30));
                 }
                 self.remind(i, now, random);
+                return;
+            }
+            What::Renewed(new) => {
+                // They ask who has signed for our key. A row of theirs comes to `heard_new`, and here they are known.
+                if new.is_none() {
+                    self.show_row(i);
+                }
                 return;
             }
             What::Used => {
@@ -2449,7 +2572,7 @@ impl Phone {
                     c.kin.row(*wallet, row, &who, now);
                 }
             }
-            What::Got { .. } | What::Used => {}
+            What::Got { .. } | What::Used | What::Renewed(_) => {}
         }
         self.touch(i);
     }
@@ -2535,8 +2658,9 @@ impl Phone {
         }
         if new_phone {
             let kind = r.byte()?;
-            if kind != 1 {
-                self.contacts[i].newer = true;
+            if kind != BOTH {
+                // The one before it had only one of the two signatures, and isn't taken any more.
+                self.contacts[i].newer |= kind > BOTH;
                 self.touch(i);
                 return None;
             }
@@ -2545,19 +2669,14 @@ impl Phone {
             if generation <= c.their_generation || !c.owner.is_some_and(good) {
                 return None;
             }
-            let c = &mut self.contacts[i];
-            (c.theirs, c.their_generation, c.replaced) = (Some(h.from), generation, Some(renewal));
-            // It numbers its records by its own clock, and the old one's may have been ahead.
-            (c.got_no, c.newer) = (0, false);
-            let n = c.n;
-            self.forget_wishes(n);
-            self.note(i, Note::NewPhone, now, random);
-            // It has only the mark of our owner keys.
-            self.hi(i, None, now, random);
-            let ours = self.contacts[i].kin.ours();
-            if !ours.is_empty() {
-                self.push(i, What::Rows(ours), now, random);
-            }
+            let session = (!by_old).then(|| Session::new(h.ratchet, true));
+            let queue = VecDeque::from([aside(What::Got { no: 0 }), aside(What::Renewed(None))]);
+            let (key, since, early) = (h.from, now, vec![]);
+            return self.comes(
+                i,
+                Coming { key, generation, renewal, counter, got, since, session, queue, early, turn: true },
+                now,
+            );
         }
         let again = Some((now, self.me.pace * 30));
         let c = &mut self.contacts[i];
@@ -2565,14 +2684,14 @@ impl Phone {
         if by_old {
             // They don't know our present key. Our own hello has it. Whoever has our old phone can forge
             // this, if they know a signature of the other one's device. All they get is one more hello.
-            if new_phone || long_ago {
+            if long_ago {
                 (c.hello, c.session) = (again, None);
             }
             self.touch(i);
             return None;
         }
         let waiting = c.hello.is_some() && c.session.as_ref().is_some_and(|s| !s.sure);
-        if !new_phone && waiting && c.first {
+        if waiting && c.first {
             // Both began at once. The one who invited goes first, and says it again if that was long ago.
             if long_ago {
                 c.hello = again;
@@ -2583,8 +2702,7 @@ impl Phone {
         c.heard = counter;
         c.requeue(got);
         c.hello = None;
-        let r = Record { id: [0; 16], no: 0, before: 0, clock: 0, at: 0, what: What::Got { no: c.got_no } };
-        c.queue.push_front(Waiting::new(0, &r.write()));
+        c.queue.push_front(aside(What::Got { no: c.got_no }));
         c.session = Some(Session::new(h.ratchet, true));
         self.remind(i, now, random);
         self.touch(i);
@@ -2592,11 +2710,126 @@ impl Phone {
         Some(())
     }
 
+    /// A hello by a key that we don't know yet, with the first of its two signatures. The last hello counts. Nothing that is there is touched, so
+    /// if it was a false one, nothing is lost.
+    fn comes(&mut self, i: usize, mut new: Coming, now: u64) -> Option<()> {
+        let pace = self.me.pace;
+        let c = &mut self.contacts[i];
+        let long_ago = now > c.said + pace * 30;
+        if let Some(x) = c.coming.as_ref().filter(|x| x.key == new.key) {
+            if new.counter <= x.counter {
+                return None;
+            }
+            new.since = x.since;
+            // Both began at once, or ours is on its way and they said theirs again. The one who invited goes first, and says it again if that was
+            // long ago.
+            let ours = x.session.is_some() && !x.is_sure();
+            if !long_ago && (ours && c.first || new.session.is_none() && x.session.is_some()) {
+                return None;
+            }
+        }
+        if new.session.is_none() {
+            // It speaks to the key that we had before. Our own hello has the new one.
+            new.queue.clear();
+            c.hello = Some((now, pace * 30));
+        }
+        c.coming = Some(Box::new(new));
+        self.touch(i);
+        Some(())
+    }
+
+    /// Our row, for somebody who has asked for it.
+    fn show_row(&mut self, i: usize) {
+        let list = List::of(&self.me.watches, &self.contacts[i].context);
+        let c = &mut self.contacts[i];
+        let (Some(row), Some(list)) = (&c.moved, list) else { return };
+        let what = aside(What::Renewed(Some(Box::new((list, row.write())))));
+        let queue = c.coming.as_mut().filter(|x| x.is_sure()).map_or(&mut c.queue, |x| &mut x.queue);
+        // As long as it is on its way, nobody gets it twice.
+        if !queue.iter().any(|w| w.no == 0 && w.bytes.len() == what.bytes.len()) {
+            queue.push_back(what);
+        }
+        self.touch(i);
+    }
+
+    /// A block over the session with a key that isn't taken yet.
+    fn heard_new(&mut self, i: usize, block: &[u8], now: u64, random: Random) {
+        let c = &mut self.contacts[i];
+        let Some(x) = &mut c.coming else { return };
+        let Some(s) = &mut x.session else { return };
+        let Some(b) = s.open(block, now, &mut x.queue, random) else { return };
+        if b.split {
+            // They say hello again.
+            c.coming = None;
+            return self.touch(i);
+        }
+        let mut row = None;
+        let mut asked = false;
+        for r in b.records {
+            match Record::read(&r).map(|r| r.what) {
+                Some(What::Got { no }) if row.is_none() => x.got = no,
+                Some(What::Renewed(None)) => asked = true,
+                Some(What::Renewed(Some(new))) if row.is_none() => row = Some(new),
+                // What is lost here, they send again once they hear that it is missing.
+                Some(_) if x.early.iter().map(Vec::len).sum::<usize>() + r.len() < EARLY_MOST => x.early.push(r),
+                _ => {}
+            }
+        }
+        if asked {
+            self.show_row(i);
+        }
+        self.touch(i);
+        if let Some(new) = row {
+            self.renewed(i, &new.0, &new.1, now, random);
+        }
+    }
+
+    /// The row for the key that is coming. If both owner keys from the first day have signed it, it takes the place of the old one.
+    fn renewed(&mut self, i: usize, list: &List, row: &[u8], now: u64, random: Random) {
+        let c = &mut self.contacts[i];
+        let Some(x) = c.coming.take() else { return };
+        let holds = |b: &Both| {
+            (b.key, b.generation) == (x.key, x.generation)
+                && list.mark() == c.mark
+                && list.owners(CHAT).is_some_and(|o| b.holds(CHAT, &c.their_context, o))
+        };
+        let Some(row) = Both::read(row).filter(holds) else { return self.touch(i) };
+        (c.theirs, c.their_generation, c.replaced) = (Some(x.key), x.generation, Some(row.renewal()));
+        // It numbers its records by its own clock, and the old one's may have been ahead.
+        (c.got_no, c.asked, c.newer) = (0, None, false);
+        if c.list.is_empty() {
+            c.list = list.bytes().to_vec();
+        }
+        (c.heard, c.hello, c.answering) = (x.counter, None, None);
+        c.requeue(x.got);
+        let rest = std::mem::replace(&mut c.queue, x.queue);
+        c.queue.extend(rest);
+        c.session = x.session;
+        self.tags_for = None;
+        let n = c.n;
+        self.forget_wishes(n);
+        self.note(i, Note::NewPhone, now, random);
+        // It has only the mark of our owner keys.
+        self.hi(i, None, now, random);
+        let ours = self.contacts[i].kin.ours();
+        if !ours.is_empty() {
+            self.push(i, What::Rows(ours), now, random);
+        }
+        self.remind(i, now, random);
+        self.touch(i);
+        self.tell_wish(i, now, random);
+        for r in x.early.iter().filter_map(|r| Record::read(r)) {
+            self.record(i, r, now, random);
+        }
+    }
+
     /// Our own first word, for the first time or again.
     fn greet(&mut self, i: usize, now: u64, random: Random) -> Option<(Tag, Vec<u8>)> {
         let c = &self.contacts[i];
         let me = self.me.branch.at(&c.context);
-        let known = c.theirs?;
+        let new = c.coming.as_ref().filter(|x| !x.is_sure() && c.answering.is_none());
+        let to_new = new.is_some_and(|x| x.turn);
+        let known = if to_new { new?.key } else { c.theirs? };
         let mut slot = [0];
         random(&mut slot);
         let (day, slot) = (now / DAY, slot[0] % SLOTS);
@@ -2610,11 +2843,11 @@ impl Phone {
             let (b, a, r) = say(tag, &secret, &[&known, &a.whole()], &me, &to, &w.0, random)?;
             (tag, b, a, r)
         } else {
-            w.num(c.got_no);
+            w.num(if to_new { 0 } else { c.got_no });
             w.num(self.me.generation.into());
-            if let Some(renewal) = &c.moved {
-                w.byte(1);
-                w.raw(renewal);
+            if let Some(row) = &c.moved {
+                w.byte(BOTH);
+                w.raw(&row.renewal());
             }
             let tag = word_tag(&c.pair, c.first, day, slot);
             let (b, a, r) = say(tag, &c.pair, &[&known], &me, &To { once: None, known }, &w.0, random)?;
@@ -2629,8 +2862,19 @@ impl Phone {
         if c.answering.is_some() {
             (c.pair, c.words_key) = (agreed.pair, agreed.words);
         }
-        c.queue.retain(|w| w.no > 0);
-        c.session = Some(Session::new(ratchet, false));
+        if let Some(x) = c.coming.as_mut().filter(|x| !x.is_sure()) {
+            x.turn = !to_new;
+            if to_new {
+                x.queue = VecDeque::from([aside(What::Renewed(None))]);
+                x.session = Some(Session::new(ratchet, false));
+            } else {
+                c.queue.retain(|w| w.no > 0);
+                c.session = Some(Session::new(ratchet, false));
+            }
+        } else {
+            c.queue.retain(|w| w.no > 0);
+            c.session = Some(Session::new(ratchet, false));
+        }
         let wait = c.hello.map_or(self.me.pace * 30, |h| h.1).max(1);
         c.hello = Some((now + wait, (wait * 2).min(DAY)));
         self.tags_for = None;
@@ -2671,6 +2915,7 @@ impl Phone {
             }
             c.hello.is_some_and(|(at, _)| at <= now && c.theirs.is_some())
                 || c.session.as_ref().is_some_and(|s| s.sure && c.hello.is_none() && s.wants(&c.queue))
+                || c.coming.as_ref().is_some_and(|x| x.wants())
         };
         // The one who waited longest.
         let next =
@@ -2682,6 +2927,10 @@ impl Phone {
                 if let Some(b) = self.crowd_next(i, now, random) {
                     return b;
                 }
+            } else if let Some(x) = self.contacts[i].coming.as_mut().filter(|x| x.wants()) {
+                let b = x.session.as_mut().expect("wants").seal(&x.queue, self.pool.read_to(), now, random);
+                self.touch(i);
+                return b;
             } else if self.contacts[i].hello.is_some() {
                 if let Some(b) = self.greet(i, now, random) {
                     return b;
@@ -2756,7 +3005,12 @@ impl Phone {
                 self.tags_for = None;
                 self.touch(i);
             }
-            if self.contacts[i].kin.tick(now) {
+            let c = &mut self.contacts[i];
+            let over = c.coming.as_ref().is_some_and(|x| now > x.since + COMING_DAYS * DAY);
+            if over {
+                c.coming = None;
+            }
+            if c.kin.tick(now) || over {
                 self.touch(i);
             }
         }
@@ -2800,7 +3054,7 @@ impl Phone {
         n: u32,
         wallet: u32,
         (invitation, way): (&[u8], &[u8]),
-        row: Option<Signed>,
+        row: Option<&Both>,
         now: u64,
         random: Random,
     ) -> Result<(), Problem> {
@@ -2819,19 +3073,21 @@ impl Phone {
     }
 
     /// Tells somebody our new key in another app, once the owner key has signed for it. A new phone of theirs hears it again.
-    pub fn tell_row(&mut self, n: u32, wallet: u32, row: Signed, now: u64, random: Random) -> Result<(), Problem> {
+    pub fn tell_row(&mut self, n: u32, wallet: u32, row: Both, now: u64, random: Random) -> Result<(), Problem> {
         let i = self.one_person(n)?;
         let c = &mut self.contacts[i];
         let watch = self.me.watches.iter().find(|w| w.wallet == wallet && wallet != CHAT);
         let context = kin::context_in(wallet, &c.context);
         let good = watch.zip(context).and_then(|(w, context)| {
-            Some(renews(&w.owner(&context)?, &context, row.generation, &row.key, &row.renewal))
+            let owners = Owners { m: 1, seeds: vec![(w.owner(&context)?, kin::owner_hash(w, &context))] };
+            Some(row.holds(wallet, &context, &owners))
         });
         if good != Some(true) {
             return Err("Your device hasn't signed for that key.");
         }
+        let bytes = row.write();
         if c.kin.own(wallet, row) {
-            self.push(i, What::Rows(vec![(wallet, row.write())]), now, random);
+            self.push(i, What::Rows(vec![(wallet, bytes)]), now, random);
         }
         Ok(())
     }
@@ -2870,16 +3126,18 @@ impl Phone {
             checked,
             generation: if c.replaced.is_some() { c.their_generation } else { 0 },
             list: c.list.clone(),
-            rows: c.kin.rows.iter().map(|(w, s)| (*w, *s)).collect(),
+            rows: c.kin.rows.iter().map(|(w, s)| (*w, s.clone())).collect(),
         })
     }
 
     // ---- a new phone ------------------------------------------------------------------------------------
 
-    /// The contacts that the device hasn't signed for yet.
-    pub fn moves(&self) -> Vec<(u32, Request)> {
-        let q = |c: &Contact| Request::Replace { context: c.context.clone(), generation: self.me.generation };
-        self.contacts.iter().filter(|c| c.needs_device).map(|c| (c.n, q(c))).collect()
+    /// The contacts that the device hasn't signed for yet, with as many as it can do at once in each request.
+    pub fn moves(&self) -> Vec<(Vec<u32>, Request)> {
+        let all: Vec<&Contact> = self.contacts.iter().filter(|c| c.needs_device).collect();
+        let names = |some: &[&Contact]| some.iter().map(|c| c.context.clone()).collect();
+        let q = |some| Request::Replace { names: names(some), generation: self.me.generation };
+        all.chunks(NAMES_MOST).map(|some| (some.iter().map(|c| c.n).collect(), q(some))).collect()
     }
 
     /// Whether this is the watch-only key that this phone was set up with.
@@ -2887,22 +3145,28 @@ impl Phone {
         self.me.watches[0] == *watch
     }
 
-    pub fn moved(&mut self, n: u32, a: &Answer) -> Result<(), Problem> {
-        let i = self.here(n)?;
-        let c = &mut self.contacts[i];
-        let q = Request::Replace { context: c.context.clone(), generation: self.me.generation };
-        let Answer::Replaced { key, renewal } = a else { return Err("This isn't an answer to it.") };
-        let (own, half) = (self.me.branch.at(&c.context).point, self.me.branch.half(&c.context));
-        if !q.fits(a, Some(&self.me.watches[0])) || *key != own || renewal[..32] != half {
+    /// The device's answer to one of the requests in `moves`, for these contacts.
+    pub fn moved(&mut self, ns: &[u32], a: &Answer) -> Result<(), Problem> {
+        let all = ns.iter().map(|n| self.here(*n)).collect::<Result<Vec<_>, _>>()?;
+        let names: Vec<String> = all.iter().map(|i| self.contacts[*i].context.clone()).collect();
+        let Answer::Replaced(rows) = a else { return Err("This isn't an answer to it.") };
+        let ours = |(name, row): (&String, &Both)| {
+            row.key == self.me.branch.at(name).point && row.half == self.me.branch.half(name)
+        };
+        let good = names.iter().zip(rows).all(ours);
+        let q = Request::Replace { names, generation: self.me.generation };
+        if !good || !q.fits(a, Some(&self.me.watches[0])) {
             return Err("This isn't your device's answer to it.");
         }
-        if c.crowd.is_some() {
-            self.crowd_moved(i, *renewal);
-            return Ok(());
+        for (i, row) in all.into_iter().zip(rows) {
+            let c = &mut self.contacts[i];
+            (c.moved, c.needs_device) = (Some(row.clone()), false);
+            match &mut c.crowd {
+                Some(w) => w.proof = Some(row.renewal()),
+                None => c.hello = Some((0, self.me.pace * 30)),
+            }
+            self.touch(i);
         }
-        (c.moved, c.needs_device) = (Some(*renewal), false);
-        c.hello = Some((0, self.me.pace * 30));
-        self.touch(i);
         Ok(())
     }
 
