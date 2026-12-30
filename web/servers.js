@@ -24,9 +24,10 @@ const Servers = (() => {
 
   /** What the line at the bottom says, or nothing if it is the same as without a server. */
   function status(waiting) {
-    if (!can()) return null;
+    const calm = S.online && S.safe && !waiting && !S.over && !S.trouble && S.ready;
+    if (!can()) return Phone && real && calm ? ['safe', 'Saved on this phone'] : null;
     const p = is(), n = waiting && `${words.count(waiting, 'change')} ${waiting === 1 ? 'is' : 'are'} waiting here`;
-    if (!away()) return S.online && S.safe && !waiting && !S.over && !S.trouble && S.ready ? ['safe', p.next?.begun ? 'Saved on this computer, and on the way to your server' : 'Saved on this computer'] : null;
+    if (!away()) return calm ? ['safe', p.next?.begun ? 'Saved on this computer, and on the way to your server' : 'Saved on this computer'] : null;
     if (WHY[p.trouble]) return ['stuck', `${WHY[p.trouble][0]}. ${n ? n[0].toUpperCase() + n.slice(1) : 'You can go on working'}`];
     if (!S.online || p.waits && p.trouble) return ['stuck', `The server can’t be reached. ${n ? n[0].toUpperCase() + n.slice(1) : 'You can go on working'}`];
     return null;
