@@ -113,7 +113,7 @@ final class Ask {
             try {
                 on.startActivity(way(on, Reach.Need.STRICT));
             } catch (ActivityNotFoundException x) {
-                on.tell("This phone doesn't have that setting.");
+                on.tell("This phone doesn’t have that setting.");
             }
         }
     }
@@ -131,7 +131,7 @@ final class Ask {
         List<Reach.Need> left = Reach.missing(is(on));
         leave(on, left);
         for (Reach.Need n : left) if (Reach.asks(n)) return;
-        on.tell("You'll now get calls and messages.");
+        on.tell("You’ll now get calls and messages.");
     }
 
     /** It isn't asked for again, until something else is missing. */
@@ -225,7 +225,7 @@ final class Ask {
             default -> null;
         };
         return what == null ? null : "Phones from " + name.substring(0, 1).toUpperCase(Locale.ROOT) + name.substring(1) + " phones may "
-            + "close apps in the background. If calls don't ring, go to your phone's battery settings and " + what + ".";
+            + "close apps in the background. If calls don’t ring, go to your phone’s battery settings and " + what + ".";
     }
 
     /** An alarm that comes at its time also while the phone sleeps. Android allows that to an app that may stay connected. */

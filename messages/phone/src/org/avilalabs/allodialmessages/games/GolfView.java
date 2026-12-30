@@ -321,7 +321,7 @@ final class GolfView extends FlickView {
             }
             if (event >= track.events.length && time > track.seconds() && last() && end < 0) {
                 end = 99;
-                say("That's " + (most + 1), 0);
+                say("That’s " + (most + 1), 0);
             }
         }
         if (ended >= 0) ended += dt;

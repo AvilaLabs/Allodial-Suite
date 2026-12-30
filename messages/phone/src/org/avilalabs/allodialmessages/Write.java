@@ -443,7 +443,7 @@ final class Write extends LinearLayout {
                 ms = from().ms;
                 if (thrown) return;
                 if (b == null) {
-                    on.tell("The microphone isn't working.");
+                    on.tell("The microphone isn’t working.");
                     spoken(this);
                 } else if (send) sent();
                 else {

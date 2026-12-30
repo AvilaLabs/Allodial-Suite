@@ -107,7 +107,7 @@ final class Voice {
             p.prepare();
         } catch (IOException | RuntimeException e) {
             p.release();
-            on.tell("This can't be played.");
+            on.tell("This can’t be played.");
             return;
         }
         player = p;

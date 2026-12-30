@@ -325,7 +325,7 @@ final class CallCodec {
                         // After this only a whole one comes. If something else does, the decoder couldn't begin with that whole one either.
                         if (asks.now(at)) {
                             Core.run("call-broken");
-                            CallLog.tell("the decoder can't go on");
+                            CallLog.tell("the decoder can’t go on");
                         }
                         continue;
                     }

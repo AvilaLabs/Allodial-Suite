@@ -166,25 +166,25 @@ impl SoftDevice {
         Ok(match q {
             Request::Watch { wallet } => {
                 if !WALLETS.contains(wallet) {
-                    return Err("the device doesn't give this key".into());
+                    return Err("the device doesn’t give this key".into());
                 }
                 Answer::Watch(Branch::watch(seed, *wallet))
             }
             Request::Everyday { wallet, generation } => {
                 if !matches!(*wallet, CHAT | SEAL) || *generation > GENERATIONS {
-                    return Err("the device doesn't give this key".into());
+                    return Err("the device doesn’t give this key".into());
                 }
                 Answer::Everyday(Branch::everyday(seed, *wallet, *generation))
             }
             Request::Sign { context, text } => {
                 if !is_context(context) || !is_text(text) {
-                    return Err("the device can't show this text".into());
+                    return Err("the device can’t show this text".into());
                 }
                 Answer::Signature(Branch::owner(seed, CHAT, context).sign(&text_hash(context, text), random))
             }
             Request::Replace { names, generation } => {
                 if !names.iter().all(|n| is_context(n)) || !(1..=GENERATIONS).contains(generation) {
-                    return Err("the device doesn't sign this".into());
+                    return Err("the device doesn’t sign this".into());
                 }
                 Answer::Replaced(rows::all(seed, CHAT, *generation, names, random)?)
             }

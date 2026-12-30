@@ -368,7 +368,7 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
         on.main.post(() -> {
             if (closing) return;
             close();
-            on.tell("The camera isn't working. Another app may be using it.");
+            on.tell("The camera isn’t working. Another app may be using it.");
         });
     }
 
@@ -719,7 +719,7 @@ final class Camera extends FrameLayout implements Layer, TextureView.SurfaceText
             } catch (IOException | RuntimeException e) {
                 if (u != null) on.getContentResolver().delete(u, null, null);
             }
-            String s = good ? "Saved to your photos" : "Couldn't save it.";
+            String s = good ? "Saved to your photos" : "Couldn’t save it.";
             on.main.post(() -> on.tell(s));
         });
     }

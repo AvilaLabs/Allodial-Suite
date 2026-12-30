@@ -130,7 +130,7 @@ try {
 
   console.log('\nNobody answers, and someone is slow');
   // Nobody there has the page open, so nobody would notice. Then it doesn't say that it rings.
-  await dial('Call'); await sleep(4000); check('it only says that it rings if someone could notice', !find('Ringing') && !!find(/Calling|Can't reach their phone/)); await hangs(); await none();
+  await dial('Call'); await sleep(4000); check('it only says that it rings if someone could notice', !find('Ringing') && !!find(/Calling|Can’t reach their phone/)); await hangs(); await none();
   // The page is open now, and doesn't answer.
   await page(link, 'rings');
   await dial('Call'); await sleep(100);

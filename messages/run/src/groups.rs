@@ -12,7 +12,7 @@ fn hexed(b: &[u8]) -> String {
 
 /// A member or a key, as it was given to the screen.
 pub fn unhexed<const N: usize>(s: &str) -> Result<[u8; N], String> {
-    let bad = || "This person isn't in the group.".to_string();
+    let bad = || "This person isn’t in the group.".to_string();
     if s.len() != 2 * N || !s.is_ascii() {
         return Err(bad());
     }
@@ -113,9 +113,9 @@ fn changed(p: &Phone, n: u32, by: &Mid, kind: u8, who: &Mid, text: &str) -> Stri
         0 => format!("{a} started the group"),
         1 => format!("{a} added {b}"),
         2 => format!("{a} removed {b}"),
-        3 if you => "You're an admin now".into(),
+        3 if you => "You’re an admin now".into(),
         3 => format!("{a} made {b} an admin"),
-        4 if you => "You're no longer an admin".into(),
+        4 if you => "You’re no longer an admin".into(),
         4 => format!("{b} is no longer an admin"),
         5 => format!("{a} left"),
         6 => format!("{a} {has} a new phone"),

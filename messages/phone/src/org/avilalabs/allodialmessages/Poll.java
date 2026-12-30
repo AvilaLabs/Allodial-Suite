@@ -43,7 +43,7 @@ final class Poll extends Page {
         answer();
         LinearLayout k = Look.card(c, 16);
         Toggle.line(k, 0, "Allow multiple answers", null, several, is -> several = is);
-        TextView t = say(c, "Everyone can see who voted for what. Polls can't be edited after sending.", 14);
+        TextView t = say(c, "Everyone can see who voted for what. Polls can’t be edited after sending.", 14);
         t.setTextSize(13.5f);
         t.setTextColor(on.getColor(R.color.dim));
         send = Look.pill(on, Look.FULL, "Send", this::send);
@@ -207,7 +207,7 @@ final class Poll extends Page {
 
         private void ask() {
             Sheet s = new Sheet(on, "End the poll?");
-            Look.add(s.in, Look.text(on, "No one can vote after that, and you can't reopen it.", 16, R.color.mid), 10);
+            Look.add(s.in, Look.text(on, "No one can vote after that, and you can’t reopen it.", 16, R.color.mid), 10);
             Look.add(s.in, Look.pill(on, Look.FULL, "End the poll", () -> {
                 s.close();
                 on.command("poll-end", talk.n, id);

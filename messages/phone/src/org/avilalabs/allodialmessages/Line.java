@@ -827,22 +827,22 @@ final class Line extends ViewGroup {
         LinearLayout r = Look.row(on);
         Seal s = new Seal(yes ? 1 : wrong ? 2 : 0, yes && System.currentTimeMillis() / 1000 - u.n.e.optLong("proof_at") < 20);
         r.addView(s, new LinearLayout.LayoutParams(dp(38), dp(38)));
-        String title = mine ? yes ? known ? "It's really " + who : "Confirmed with " + who + "'s key" : no ? "Not confirmed" : wrong ? "This isn't " + who + "'s key" : "Waiting for " + who
-            : yes ? "You confirmed it's you" : no ? "You didn't confirm" : who + " asked you to confirm it's you";
+        String title = mine ? yes ? known ? "It’s really " + who : "Confirmed with " + who + "’s key" : no ? "Not confirmed" : wrong ? "This isn’t " + who + "’s key" : "Waiting for " + who
+            : yes ? "You confirmed it’s you" : no ? "You didn’t confirm" : who + " asked you to confirm it’s you";
         TextView t = Look.weight(Look.text(on, title, 16.5f, wrong ? R.color.red : R.color.ink), 580);
         t.setPadding(dp(11), 0, 0, 0);
         Look.add(r, t, 0, 0, 1);
         Look.add(c, r, 0, LayoutParams.MATCH_PARENT, 0);
         if (!u.n.text.isBlank()) Look.add(c, Look.text(on, "\u201c" + u.n.text + "\u201d", 15.5f, R.color.ink), 10, LayoutParams.WRAP_CONTENT, 0);
         String words = mine ? yes ? (known ? who + " confirmed this with their key. " : "Compare the four words with " + who + " to make "
-            + "sure it’s their key. ") + at + "." : no ? who + " chose \"Not now\". If it's important, check another way." : wrong ? "The answer wasn’t signed with " + who + "'s key. Don't share anything until "
-                + "you've talked to them." : who + " has "
+            + "sure it’s their key. ") + at + "." : no ? who + " chose \"Not now\". If it’s important, check another way." : wrong ? "The answer wasn’t signed with " + who + "’s key. Don’t share anything until "
+                + "you’ve talked to them." : who + " has "
                 + "to confirm with their key." : yes ? at : no ? "You can keep chatting." : "Confirm with your key, but only if you "
                 + "expected this.";
         Look.add(c, Look.text(on, words, 14.5f, R.color.mid), 8, LayoutParams.WRAP_CONTENT, 0);
         if (open) Look.add(c, Look.text(on, "Code " + u.n.e.optString("code") + (mine ? "" : ". Your key shows the same one."), 13, R.color.dim), 6, LayoutParams.WRAP_CONTENT, 0);
         if (!mine && open) {
-            Look.add(c, Look.pill(on, Look.FULL, "Confirm it's me", () -> on.act(() -> Core.json("prove", talk.n, id, 1), on::fresh)), 14);
+            Look.add(c, Look.pill(on, Look.FULL, "Confirm it’s me", () -> on.act(() -> Core.json("prove", talk.n, id, 1), on::fresh)), 14);
             Look.add(c, Look.pill(on, Look.PLAIN, "Not now", () -> on.command("prove", talk.n, id, 0)), 2);
         }
         return c;

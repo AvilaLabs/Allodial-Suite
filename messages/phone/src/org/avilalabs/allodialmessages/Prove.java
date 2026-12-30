@@ -14,11 +14,11 @@ final class Prove {
     private Prove() { }
 
     static void ask(MainActivity on, int n, String who) {
-        Sheet s = new Sheet(on, "Check that it's really " + who);
+        Sheet s = new Sheet(on, "Check that it’s really " + who);
         s.in.addView(new Way(on, who), 2, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Look.dp(on, 132)));
         ((LinearLayout.LayoutParams) s.in.getChildAt(2).getLayoutParams()).topMargin = Look.dp(on, 14);
         org.json.JSONObject p = Person.find(on.state(), n);
-        Look.add(s.in, Look.text(on, who + " confirms with their key. Someone who only has " + who + "'s phone can't."
+        Look.add(s.in, Look.text(on, who + " confirms with their key. Someone who only has " + who + "’s phone can’t."
             + (known(p) ? "" : " Compare the four words with " + who + " too, to make sure it’s their key."), 15, R.color.mid), 12);
         Look.add(s.in, Look.text(on, "What do you want them to confirm? For example, \"Is this your new number?\"", 15, R.color.mid), 10);
         EditText e = Look.add(s.in, Look.field(on, "Your question", false), 14);

@@ -129,11 +129,11 @@ impl Phone {
         }
         let c = &mut self.contacts[i];
         let clock = c.tick(now);
-        let e = c.entry_mut(id).filter(|e| e.mine).ok_or("This message can't be edited.")?;
+        let e = c.entry_mut(id).filter(|e| e.mine).ok_or("This message can’t be edited.")?;
         if !e.takes(&text) {
             return Err(match e.what() {
-                Some(What::Text { .. }) => "A message can't be empty. You can unsend it instead.",
-                _ => "This message can't be edited.",
+                Some(What::Text { .. }) => "A message can’t be empty. You can unsend it instead.",
+                _ => "This message can’t be edited.",
             });
         }
         if e.text().unwrap_or_default() == text {
@@ -172,7 +172,7 @@ impl Phone {
         let c = &self.contacts[i];
         let clock = c.tick(now);
         let ours = |e: &&Entry| e.mine && matches!(e.what(), Some(What::Text { .. } | What::File { .. }));
-        let e = c.entry(id).filter(ours).ok_or("This message can't be unsent.")?;
+        let e = c.entry(id).filter(ours).ok_or("This message can’t be unsent.")?;
         if e.draft {
             // Nobody has heard of it yet.
             self.erase(i, id);

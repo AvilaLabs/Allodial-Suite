@@ -61,7 +61,7 @@ final class Member extends Page {
             LinearLayout k = note(in, "Not verified", "Anyone can use any name in a group. To verify, add " + who
                 + " to your contacts and compare four words on a call.");
             Look.add(k, Look.pill(on, Look.FULL, "Add " + who + " to my contacts", () -> on.act(() -> Core.run("group-meet", n, id),
-                r -> on.tell("Asked " + who + ". You're connected when " + who + "'s phone answers."))), 16);
+                r -> on.tell("Asked " + who + ". You’re connected when " + who + "’s phone answers."))), 16);
         } else {
             int contact = m.optInt("contact");
             LinearLayout k = Look.card(in, 22);
@@ -71,7 +71,7 @@ final class Member extends Page {
             Look.line(k, R.drawable.i_chat, "Write to " + who, null, Look.small(on, R.drawable.i_next, R.color.dim), () -> on.push(new Talk(on, contact)));
         }
         LinearLayout h = Look.card(in, 12);
-        Toggle.line(h, 0, "Hide what " + who + " writes", "Only for you. " + who + " isn't told.", m.optBoolean("hidden"),
+        Toggle.line(h, 0, "Hide what " + who + " writes", "Only for you. " + who + " isn’t told.", m.optBoolean("hidden"),
             is -> on.command("group-hide", n, id, is ? 1 : 0));
         boolean make = m.optBoolean("make_admin"), back = m.optBoolean("admin_back"), remove = m.optBoolean("remove");
         if (!make && !back && !remove) return in;
@@ -103,7 +103,7 @@ final class Member extends Page {
 
     private void remove(String who) {
         Sheet s = new Sheet(on, "Remove " + who + "?");
-        Look.add(s.in, Look.text(on, who + " won't get new messages. " + who + " keeps the existing ones.", 16,
+        Look.add(s.in, Look.text(on, who + " won’t get new messages. " + who + " keeps the existing ones.", 16,
             R.color.mid), 10);
         Look.add(s.in, Look.pill(on, Look.FULL, "Remove", () -> {
             s.close();

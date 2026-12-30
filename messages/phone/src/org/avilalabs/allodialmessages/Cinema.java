@@ -61,7 +61,7 @@ final class Cinema extends FrameLayout implements Layer {
         };
         film.failed = () -> {
             close();
-            on.tell("This phone can't play this video. Save it and open it in another app.");
+            on.tell("This phone can’t play this video. Save it and open it in another app.");
         };
         addView(film, new LayoutParams(1, 1));
         top = Look.row(on);

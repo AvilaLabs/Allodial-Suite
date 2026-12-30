@@ -279,7 +279,7 @@ abstract class WordView extends GameView {
         if (k != NEW) {
             sound(Tones.NOPE, k == AGAIN ? .35f : .5f, k == AGAIN ? 1.25f : 1);
             feel(false);
-            announce(k == AGAIN ? word + " was there already" : word + " doesn't count");
+            announce(k == AGAIN ? word + " was there already" : word + " doesn’t count");
             return false;
         }
         found.add(word);

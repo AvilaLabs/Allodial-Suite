@@ -37,7 +37,7 @@ final class Settings extends Page {
             on.kept("lock", false), is -> {
                 if (is && !Guard.can(on)) {
                     lock[0].set(false);
-                    on.tell("Set a screen lock in Android's settings first.");
+                    on.tell("Set a screen lock in Android’s settings first.");
                     return;
                 }
                 Guard.who(on, is ? "Turn on the app lock" : "Turn off the app lock", ok -> {
@@ -63,7 +63,7 @@ final class Settings extends Page {
         Look.line(b, R.drawable.i_call, "Calls", "Privacy, data use and ringing", Look.small(on, R.drawable.i_next, R.color.dim),
             () -> Calls.choose(on));
         Look.line(b, R.drawable.i_clock, "Recent calls", null, Look.small(on, R.drawable.i_next, R.color.dim), () -> on.push(new Recent(on)));
-        Look.line(b, R.drawable.k_keys, "Keyboard", on.board.ours() ? "Allodial" : "The phone's own", Look.small(on, R.drawable.i_next, R.color.dim),
+        Look.line(b, R.drawable.k_keys, "Keyboard", on.board.ours() ? "Allodial" : "The phone’s own", Look.small(on, R.drawable.i_next, R.color.dim),
             () -> on.push(new Keyboard(on)));
         Look.line(b, R.drawable.i_storage, "Storage", "Manage storage by chat", Look.small(on, R.drawable.i_next, R.color.dim),
             () -> on.push(new Storage(on, 0)));
@@ -117,7 +117,7 @@ final class Settings extends Page {
     private static void old(MainActivity on, int now) {
         Sheet s = new Sheet(on, "Lock old messages");
         Look.add(s.in, Look.text(on, "Older messages are locked on this phone until you unlock them with your key. If someone gets into "
-            + "your phone, they can only read what isn't locked.", 15, R.color.mid), 8);
+            + "your phone, they can only read what isn’t locked.", 15, R.color.mid), 8);
         for (int d : new int[] {30, 365, 0}) s.choice(span(d), d == now, () -> on.command("seal-days", d));
     }
 }

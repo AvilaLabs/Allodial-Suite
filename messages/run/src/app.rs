@@ -130,7 +130,7 @@ fn id(s: &str) -> Result<Id, String> {
 
 fn bytes(s: &str) -> Result<Vec<u8>, String> {
     let b = s.as_bytes().chunks(2).map(|c| std::str::from_utf8(c).ok().filter(|_| c.len() == 2));
-    b.map(|c| u8::from_str_radix(c?, 16).ok()).collect::<Option<_>>().ok_or_else(|| "This isn't a move.".into())
+    b.map(|c| u8::from_str_radix(c?, 16).ok()).collect::<Option<_>>().ok_or_else(|| "This isn’t a move.".into())
 }
 
 fn said(p: Problem) -> String {
@@ -149,7 +149,7 @@ fn apart(s: &str) -> (String, Option<String>) {
 
 /// The host in what somebody scanned or typed: its code, an invitation with it, or an address on this computer.
 fn host_in(s: &str) -> Result<String, String> {
-    let bad = "This isn't a server code.";
+    let bad = "This isn’t a server code.";
     match apart(s) {
         (_, Some(h)) => Way::read(&h).map(|_| h).ok_or_else(|| bad.into()),
         (h, None) if h.contains(':') => Ok(h),
@@ -167,10 +167,10 @@ impl<'a> Args<'a> {
         self.0.next().map(|b| &b[..]).ok_or_else(|| "Something is missing in this command.".into())
     }
     fn text(&mut self) -> Result<&'a str, String> {
-        std::str::from_utf8(self.bytes()?).map_err(|_| "This isn't text.".into())
+        std::str::from_utf8(self.bytes()?).map_err(|_| "This isn’t text.".into())
     }
     fn num<T: std::str::FromStr>(&mut self) -> Result<T, String> {
-        self.text()?.parse().map_err(|_| "This isn't a number.".into())
+        self.text()?.parse().map_err(|_| "This isn’t a number.".into())
     }
     fn id(&mut self) -> Result<Id, String> {
         id(self.text()?)
@@ -190,7 +190,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Inner {
     fn shared(&self) -> Result<Arc<Shared>, String> {
-        self.shared.clone().ok_or_else(|| "The app isn't set up yet.".into())
+        self.shared.clone().ok_or_else(|| "The app isn’t set up yet.".into())
     }
 
     /// What answers in the place of a signing device. With a key of their own, somebody has to type the words for it.
@@ -223,7 +223,7 @@ fn with_file<T>(
 ) -> Result<T, String> {
     let (file, parts) = Phone::cut(like, bytes, &mut random).map_err(said)?;
     let parts: Vec<Change> = parts.into_iter().map(|(name, body)| (piece_key(&name), Some(body))).collect();
-    let r = (s.keep.write(&parts).map_err(|e| format!("Couldn't save. {e}")))
+    let r = (s.keep.write(&parts).map_err(|e| format!("Couldn’t save. {e}")))
         .and_then(|()| change(s, |p, now| f(p, file, now)));
     if r.is_err() {
         // Nothing names them, so they would lie there for ever.
@@ -272,13 +272,13 @@ impl App {
             let keep = Folder::open(root, key).map_err(|e| e.to_string())?;
             let all = keep.all().map_err(|e| e.to_string())?;
             if let Some(s) = all.get("settings") {
-                let settings = Settings::read(s).ok_or("The settings can't be read.")?;
+                let settings = Settings::read(s).ok_or("The settings can’t be read.")?;
                 if !all.contains_key("common") {
                     return Err(
                         "This data is from an earlier test version. Uninstall the app and install it again.".into()
                     );
                 }
-                let mut phone = Phone::open(all, &|k| keep.there(k)).ok_or("The saved messages can't be read.")?;
+                let mut phone = Phone::open(all, &|k| keep.there(k)).ok_or("The saved messages can’t be read.")?;
                 // What disappeared while the app was closed isn't seen again. The loop writes it down.
                 phone.tick_alone(clock(), &mut random);
                 let mut i = lock(&app.inner);
@@ -517,14 +517,14 @@ impl App {
             "talk" => {
                 let n = a.num()?;
                 let p = lock(&s.phone);
-                let c = p.contact(n).ok_or("That contact doesn't exist.")?;
+                let c = p.contact(n).ok_or("That contact doesn’t exist.")?;
                 Ok(talk(&p, c).into_bytes())
             }
             "rows" => {
                 let (n, since, most) = (a.num()?, a.num()?, a.num()?);
                 let from = Some(a.text()?).filter(|t| !t.is_empty()).map(id).transpose()?;
                 let p = lock(&s.phone);
-                let r = p.rows(n, since, most, from).ok_or("That contact doesn't exist.")?;
+                let r = p.rows(n, since, most, from).ok_or("That contact doesn’t exist.")?;
                 Ok(rows(&p, p.contact(n).expect("just seen"), &r).into_bytes())
             }
             "earlier" => {
@@ -611,7 +611,7 @@ impl App {
                 };
                 let whole = match &file {
                     Some(f) => {
-                        Phone::join(f, &mut |k| s.keep.get(k).ok()?).ok_or("The file hasn't fully arrived yet.")?
+                        Phone::join(f, &mut |k| s.keep.get(k).ok()?).ok_or("The file hasn’t fully arrived yet.")?
                     }
                     None => vec![],
                 };
@@ -625,7 +625,7 @@ impl App {
                         with_file(&s, f, &whole, |p, f, now| p.send_cut(to, f, text, how, now, r))?
                     }
                     (Some(t), _) => change(&s, |p, now| p.write(to, t, how, now, r))?,
-                    _ => return Err("This can't be forwarded.".into()),
+                    _ => return Err("This can’t be forwarded.".into()),
                 };
                 Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
             }
@@ -756,7 +756,7 @@ impl App {
                 if what == "small" {
                     return Ok(f.picture.map(|p| p.2).unwrap_or_default());
                 }
-                Phone::join(&f, &mut |k| s.keep.get(k).ok()?).ok_or_else(|| "The file hasn't fully arrived yet.".into())
+                Phone::join(&f, &mut |k| s.keep.get(k).ok()?).ok_or_else(|| "The file hasn’t fully arrived yet.".into())
             }
             "want" => {
                 let (n, id) = (a.num()?, a.id()?);
@@ -838,7 +838,7 @@ impl App {
                 let (side, play) = (e.side(), e.play.clone().ok_or("This game no longer exists.")?);
                 drop(p);
                 drop(i);
-                let none = "The rules don't allow this now.";
+                let none = "The rules don’t allow this now.";
                 Ok(play.attempt(side, &m).filter(|_| play.awaits(side)).ok_or(none)?.bytes())
             }
             "hide" => {
@@ -871,7 +871,7 @@ impl App {
             "one" => {
                 let (n, id) = (a.num()?, a.id()?);
                 let p = lock(&s.phone);
-                let c = p.contact(n).ok_or("That contact doesn't exist.")?;
+                let c = p.contact(n).ok_or("That contact doesn’t exist.")?;
                 let e = c.entry(&id).ok_or("This game no longer exists.")?;
                 Ok(object(|j| j.list("entries", |j| entry(j, &p, c, e, false))).into_bytes())
             }
@@ -917,13 +917,13 @@ impl App {
             "group-page" => {
                 let n = a.num()?;
                 let p = lock(&s.phone);
-                let c = p.contact(n).filter(|c| c.crowd.is_some()).ok_or("This isn't a group.")?;
+                let c = p.contact(n).filter(|c| c.crowd.is_some()).ok_or("This isn’t a group.")?;
                 Ok(object(|j| groups::page(j, &p, c)).into_bytes())
             }
             "delivered" => {
                 let (n, id) = (a.num()?, a.id()?);
                 let p = lock(&s.phone);
-                let c = p.contact(n).filter(|c| c.crowd.is_some()).ok_or("This isn't a group.")?;
+                let c = p.contact(n).filter(|c| c.crowd.is_some()).ok_or("This isn’t a group.")?;
                 let e = c.entry(&id).ok_or("This message no longer exists.")?;
                 Ok(object(|j| groups::delivered(j, &p, c, e)).into_bytes())
             }
@@ -939,14 +939,14 @@ impl App {
                 }
                 change(&s, |p, now| {
                     let may_now = p.crowd(n).and_then(Crowd::group).map_or(0, |g| g.state().may);
-                    let who = || groups::unhexed(what).map_err(|_| "This person isn't in the group.");
+                    let who = || groups::unhexed(what).map_err(|_| "This person isn’t in the group.");
                     let act = match act {
                         "admin" => Act::Admin { who: who()?, on: true },
                         "admin-back" => Act::Admin { who: who()?, on: false },
                         "remove" => Act::Remove(who()?),
                         "name" => Act::Name(what.trim().into()),
                         "about" => Act::About(what.trim().into()),
-                        "timer" => Act::Gone(what.parse().map_err(|_| "This isn't a number.")?),
+                        "timer" => Act::Gone(what.parse().map_err(|_| "This isn’t a number.")?),
                         "picture" => Act::Picture(picture.to_vec()),
                         "may" => {
                             let (right, on) = what.split_once(' ').ok_or("There is no such command.")?;
@@ -969,7 +969,7 @@ impl App {
             "group-face" => {
                 let n = a.num()?;
                 let p = lock(&s.phone);
-                let g = p.crowd(n).and_then(Crowd::group).ok_or("This isn't a group.")?;
+                let g = p.crowd(n).and_then(Crowd::group).ok_or("This isn’t a group.")?;
                 Ok(g.state().picture.clone())
             }
             "group-leave" => {
@@ -1035,7 +1035,7 @@ impl App {
             "vote" => {
                 let (n, id, picks) = (a.num()?, a.id()?, a.text()?);
                 let picks = picks.split(',').filter(|x| !x.is_empty()).map(str::parse);
-                let picks: Vec<u8> = picks.collect::<Result<_, _>>().map_err(|_| "This isn't a number.")?;
+                let picks: Vec<u8> = picks.collect::<Result<_, _>>().map_err(|_| "This isn’t a number.")?;
                 change(&s, |p, now| p.vote(n, &id, &picks, now, r)).map(ok)
             }
             "poll-end" => {
@@ -1086,7 +1086,7 @@ impl App {
     /// Somebody pressed the button.
     fn approve(&self, i: &mut Inner, words: Option<&str>) -> Result<(), String> {
         let device = i.device(words)?;
-        let mut asking = i.asking.take().ok_or("The device isn't asked for anything.")?;
+        let mut asking = i.asking.take().ok_or("The device isn’t asked for anything.")?;
         let q = &asking.requests[asking.answers.len()];
         asking.answers.push(device.answer(q, &mut random)?);
         if asking.answers.len() < asking.requests.len() {
@@ -1101,7 +1101,7 @@ impl App {
                 self.settle(i, phone)
             }
             Why::Find => {
-                let [Answer::Everyday(old)] = &asking.answers[..] else { return Err("This isn't a key.".into()) };
+                let [Answer::Everyday(old)] = &asking.answers[..] else { return Err("This isn’t a key.".into()) };
                 let host = line::at(&i.settings.host);
                 let found = find(old, i.settings.pace, &host, i.lost)?;
                 let requests = found.requests(i.generation + 1);
@@ -1140,7 +1140,7 @@ impl App {
         let (mut found, mut generation) = (None, 0);
         for g in 0..GENERATIONS {
             let q = Request::Everyday { wallet: CHAT, generation: g };
-            let Answer::Everyday(old) = device.answer(&q, &mut random)? else { return Err("This isn't a key.".into()) };
+            let Answer::Everyday(old) = device.answer(&q, &mut random)? else { return Err("This isn’t a key.".into()) };
             match away::find(&old, i.settings.pace, &host, clock(), lost).map_err(|e| e.to_string())? {
                 Some(f) => (found, generation) = (Some(f), g),
                 // One that never wrote an address book may lie in between.
@@ -1188,7 +1188,7 @@ fn answers(device: &SoftDevice, requests: &[Request]) -> Result<Vec<Answer>, Str
 }
 
 fn given(a: &[Answer], generation: u32, seal_generation: u32) -> Result<Given, String> {
-    Given::from(a, generation, seal_generation).ok_or_else(|| "This isn't what the device was asked for.".to_string())
+    Given::from(a, generation, seal_generation).ok_or_else(|| "This isn’t what the device was asked for.".to_string())
 }
 
 /// The address alone, since the code lets everybody in who has it.
@@ -1496,7 +1496,7 @@ fn called(e: &Entry, video: bool, ended: Ended) -> &'static str {
         (Ended::Declined, true, _) => "They declined your call",
         (Ended::Declined, false, _) => "You declined their call",
         (Ended::Busy, ..) => "They were in another call",
-        (Ended::Failed, ..) => "The call didn't get through",
+        (Ended::Failed, ..) => "The call didn’t get through",
     }
 }
 

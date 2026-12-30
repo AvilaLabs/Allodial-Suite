@@ -238,7 +238,7 @@ fn a_later_kind_asks_for_an_update() {
         let k = &p.contact(n).unwrap().kin;
         (k.rows.get(&PAY).cloned(), k.newer.contains(&PAY))
     };
-    assert_eq!(state(&a), (Some(one), true), "the key stays, and the generation isn't noted");
+    assert_eq!(state(&a), (Some(one), true), "the key stays, and the generation isn’t noted");
     let two = row(2, PAY, &named, 2);
     sends(&mut b, k, What::Rows(vec![(PAY, two.write())]));
     turns(&mut [&mut a, &mut b], 50);

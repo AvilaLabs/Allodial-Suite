@@ -646,14 +646,14 @@ final class Calls {
         on.act(() -> Core.json("call-settings"), s -> {
             Sheet x = new Sheet(on, "Calls");
             if (!s.optBoolean("able")) {
-                Look.add(x.in, Look.text(on, "Your server doesn't support calls. It may need an update.", 15, R.color.mid), 8);
+                Look.add(x.in, Look.text(on, "Your server doesn’t support calls. It may need an update.", 15, R.color.mid), 8);
                 return;
             }
             boolean[] is = {s.optBoolean("relayed"), s.optBoolean("thrifty")};
             Runnable keep = () -> on.command("call-settings", is[0] ? 1 : 0, is[1] ? 1 : 0);
             android.widget.LinearLayout a = Look.card(x.in, 14);
             Toggle.line(a, R.drawable.i_server, "Always relay calls", "Hides your IP address from everyone you call. When this is "
-                + "off, contacts you've verified can see it, and calls with them have less delay.", is[0], v -> {
+                + "off, contacts you’ve verified can see it, and calls with them have less delay.", is[0], v -> {
                     is[0] = v;
                     keep.run();
                 });

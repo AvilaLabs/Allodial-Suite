@@ -206,7 +206,7 @@ final class GroupNew extends Page {
             try {
                 Core.json("group-invite", group, p.optInt("n"));
             } catch (Core.Problem e) {
-                wrong = People.name(p) + " wasn't invited. " + e.getMessage();
+                wrong = People.name(p) + " wasn’t invited. " + e.getMessage();
             }
         return wrong;
     }
@@ -300,12 +300,12 @@ final class GroupNew extends Page {
             Look.add(c, field, 8);
             Look.heading(c, "Next steps", 22);
             LinearLayout k = Look.card(c, 0);
-            Look.line(k, 0, "They'll get an invitation", "They can see the group’s name and members.", null, null);
+            Look.line(k, 0, "They’ll get an invitation", "They can see the group’s name and members.", null, null);
             Look.line(k, 0, "You’re the admin", "You can add more admins later.", null, null);
             for (JSONObject p : who) {
                 if (p.optBoolean("met") || p.optBoolean("compared")) continue;
                 String name = People.name(p);
-                Look.line(k, R.drawable.i_shield, name + " isn't verified", "Compare four words with " + name + " to make "
+                Look.line(k, R.drawable.i_shield, name + " isn’t verified", "Compare four words with " + name + " to make "
                     + "sure it’s them.",
                     Look.small(on, R.drawable.i_next, R.color.dim), () -> on.push(new Person(on, p.optInt("n"))));
             }
@@ -422,8 +422,8 @@ final class GroupNew extends Page {
                 person(k, theirs ? p : x, name, theirs ? "Invited you. Your contact" : null, checked ? Look.text(on, "Checked", 13.5f, R.color.accent) : null, null);
             }
             String me = on.state().optString("name");
-            TextView note = say(c, "They'll see your name" + (me.isEmpty() ? "" : ", " + me + ",") + " and what you write. You "
-                + "won't see earlier messages.", 18);
+            TextView note = say(c, "They’ll see your name" + (me.isEmpty() ? "" : ", " + me + ",") + " and what you write. You "
+                + "won’t see earlier messages.", 18);
             note.setTextSize(14.5f);
             TextView join = Look.pill(on, Look.FULL, "Join", () -> {
                 if (done) return;

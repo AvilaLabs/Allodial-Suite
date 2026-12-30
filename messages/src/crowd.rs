@@ -736,9 +736,9 @@ impl Phone {
 
     fn group_at(&self, n: u32) -> Result<(usize, &Group), Problem> {
         let i = self.here(n)?;
-        let w = self.contacts[i].crowd.as_ref().ok_or("This isn't a group.")?;
+        let w = self.contacts[i].crowd.as_ref().ok_or("This isn’t a group.")?;
         let g = w.group().filter(|g| g.is_member() && w.left.is_none());
-        Ok((i, g.ok_or("You're not in this group.")?))
+        Ok((i, g.ok_or("You’re not in this group.")?))
     }
 
     /// The name that we know somebody by, and which contact they are.
@@ -760,7 +760,7 @@ impl Phone {
     /// Whether we may do this in a group. Between two everything goes.
     pub(crate) fn may_say(&self, i: usize, what: u8) -> Result<(), Problem> {
         let Some(w) = &self.contacts[i].crowd else { return Ok(()) };
-        let g = w.group().filter(|g| g.is_member() && w.left.is_none()).ok_or("You're not in this group.")?;
+        let g = w.group().filter(|g| g.is_member() && w.left.is_none()).ok_or("You’re not in this group.")?;
         if what != 0 && !g.state().may(&g.me, what) {
             return Err(match what {
                 may::WRITE => "Only admins can write in this group.",
@@ -1613,7 +1613,7 @@ impl Phone {
     /// Our two owner keys for a group, as they are on our card.
     fn owned(&self, context: &str) -> Result<Owned, Problem> {
         let w = &self.me.watches[0];
-        Ok((w.owner(context).ok_or("The key for this group can't be made.")?, owner_hash(w, context)))
+        Ok((w.owner(context).ok_or("The key for this group can’t be made.")?, owner_hash(w, context)))
     }
 
     fn room_for_group(&self, random: Random) -> Result<String, Problem> {
@@ -1662,7 +1662,7 @@ impl Phone {
         let w = self.contacts[i].crowd.as_mut().expect("just seen");
         let there = w.group.as_ref().expect("just seen").state();
         if w.known.iter().any(|(m, k)| *k == who && there.member(m).is_some()) {
-            return Err("They're already in this group.");
+            return Err("They’re already in this group.");
         }
         w.asked.insert(who, None);
         self.touch(i);
@@ -1676,7 +1676,7 @@ impl Phone {
         let k = self.at(from)?;
         let e = self.contacts[k].entry(id).filter(|e| !e.mine).ok_or("This invitation no longer exists.")?;
         let Some(What::Invite { group, title, .. }) = e.what().cloned() else {
-            return Err("This isn't an invitation.");
+            return Err("This isn’t an invitation.");
         };
         let (name, at) = (short(name).ok_or("Enter your name.")?, e.at);
         // They asked again, because our first yes didn't bring us in. It goes out once more.
@@ -1795,7 +1795,7 @@ impl Phone {
     pub fn change_group(&mut self, n: u32, act: Act, now: u64) -> Result<(), Problem> {
         let (i, g) = self.group_at(n)?;
         if act == Act::Leave || !g.could_do(&act) {
-            return Err("You can't do this in this group.");
+            return Err("You can’t do this in this group.");
         }
         let w = self.contacts[i].crowd.as_mut().expect("just seen");
         if let Act::Link(l) = &act {
@@ -1859,7 +1859,7 @@ impl Phone {
     /// becomes an admin before that. Without a connection the keys are kept out of sight until there is one.
     pub fn leave(&mut self, n: u32, next: Option<&Mid>, now: u64, random: Random) -> Result<(), Problem> {
         let i = self.here(n)?;
-        let w = self.contacts[i].crowd.as_ref().ok_or("This isn't a group.")?;
+        let w = self.contacts[i].crowd.as_ref().ok_or("This isn’t a group.")?;
         if w.alone() || !w.group.as_ref().is_some_and(Group::is_member) {
             if let Some(w) = &mut self.contacts[i].crowd {
                 w.put(None);
@@ -1898,7 +1898,7 @@ impl Phone {
             return Err("A poll needs a question and 2 to 12 answers.");
         }
         if question.len() > QUESTION_MOST || answers.iter().any(|a| a.len() > ANSWER_MOST) {
-            return Err("That's too long for a poll.");
+            return Err("That’s too long for a poll.");
         }
         let r = self.push(i, What::Poll { question, answers, several }, now, random);
         self.insert_own(i, &r, now);
@@ -1909,12 +1909,12 @@ impl Phone {
     pub fn vote(&mut self, n: u32, id: &Id, picks: &[u8], now: u64, random: Random) -> Result<(), Problem> {
         let i = self.group_at(n)?.0;
         let e = self.contacts[i].entry(id).ok_or("This poll no longer exists.")?;
-        let Some(p @ What::Poll { answers, several, .. }) = e.what() else { return Err("This isn't a poll.") };
+        let Some(p @ What::Poll { answers, several, .. }) = e.what() else { return Err("This isn’t a poll.") };
         if e.among.as_ref().is_some_and(|a| a.ended().is_some()) {
             return Err("This poll is over.");
         }
         if picks.iter().any(|p| usize::from(*p) >= answers.len()) || (!several && picks.len() > 1) {
-            return Err("This isn't one of the answers.");
+            return Err("This isn’t one of the answers.");
         }
         let what = What::Vote { to: *id, poll: poll_hash(p), picks: picks.to_vec() };
         self.act(i, what, now, random);
@@ -1961,7 +1961,7 @@ impl Phone {
     pub fn ask_member(&mut self, n: u32, m: &Mid, now: u64, random: Random) -> Result<u32, Problem> {
         let (i, g) = self.group_at(n)?;
         if *m == g.me || g.state().member(m).is_none() {
-            return Err("This person isn't in the group.");
+            return Err("This person isn’t in the group.");
         }
         let (name, known) = self.name_of(n, m);
         if known.is_some() {
@@ -1969,7 +1969,7 @@ impl Phone {
         }
         let k = self.invite(&name, now, random)?;
         let letters = self.letters(k).expect("a new one");
-        self.tell_one(i, m, 0, &letters, now, random).ok_or("They can't be reached right now. Try again later.")?;
+        self.tell_one(i, m, 0, &letters, now, random).ok_or("They can’t be reached right now. Try again later.")?;
         Ok(k)
     }
 
@@ -1994,7 +1994,7 @@ impl Phone {
             g.time(&pair, now, random);
         }
         self.did(k, now, random);
-        let letters = self.link(new).ok_or("The link isn't ready yet. Try again in a minute.")?.letters();
+        let letters = self.link(new).ok_or("The link isn’t ready yet. Try again in a minute.")?.letters();
         let i = self.here(n)?;
         for m in to {
             self.tell_one(i, &m, 1, &letters, now, random);
@@ -2005,7 +2005,7 @@ impl Phone {
     /// What this phone notes about a group and tells nobody.
     pub fn note_group(&mut self, n: u32, f: impl FnOnce(&mut Crowd)) -> Result<(), Problem> {
         let i = self.here(n)?;
-        f(self.contacts[i].crowd.as_mut().ok_or("This isn't a group.")?);
+        f(self.contacts[i].crowd.as_mut().ok_or("This isn’t a group.")?);
         self.touch(i);
         Ok(())
     }

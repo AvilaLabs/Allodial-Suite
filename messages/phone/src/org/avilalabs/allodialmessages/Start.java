@@ -342,7 +342,7 @@ final class Start extends Page {
         text(c, "No account and no phone number. You sign in to every Allodial app with one key that only you have.");
         gap(c);
         way(c, "I have an invitation", "Scan or paste it", () -> go(this::bring));
-        way(c, "I've used Messages before", "Restore your contacts with your key", () -> {
+        way(c, "I’ve used Messages before", "Restore your contacts with your key", () -> {
             lost = true;
             go(this::where);
         });
@@ -362,7 +362,7 @@ final class Start extends Page {
         LinearLayout c = page();
         title(c, "Add your invitation", 28);
         gap(c);
-        way(c, "Scan it", "It's on their phone", () -> scan("Scan the code on their phone"));
+        way(c, "Scan it", "It’s on their phone", () -> scan("Scan the code on their phone"));
         way(c, "Paste it", "Copy the whole message they sent you", this::paste);
         ends(c, null, null);
         return c;
@@ -372,7 +372,7 @@ final class Start extends Page {
         room(false);
         LinearLayout c = page();
         title(c, "Which server?", 28);
-        text(c, "It delivers your messages and can't read them. You get the code from whoever runs the server.");
+        text(c, "It delivers your messages and can’t read them. You get the code from whoever runs the server.");
         gap(c);
         way(c, "Scan the code", null, () -> scan("Scan the server code"));
         way(c, "Paste the code", null, this::paste);
@@ -442,7 +442,7 @@ final class Start extends Page {
         LinearLayout c = page();
         title(c, draft.invitation ? "Invitation added" : "Your name", 28);
         text(c, draft.invitation ? "It expires 14 days after it was created."
-            : "People you connect with can see your name. The server can't.");
+            : "People you connect with can see your name. The server can’t.");
         EditText name = Look.add(c, Look.field(on, "Your name", false), 16), them = Look.field(on, "Who invited you?", false);
         name.setText(draft.name);
         them.setText(draft.them);
@@ -489,7 +489,7 @@ final class Start extends Page {
             + "every Allodial app.");
         gap(c);
         if (Ask.can(on, Kin.DRIVE)) {
-            way(c, "Use your key from Allodial Drive", "You don't have to enter it again", this::ask);
+            way(c, "Use your key from Allodial Drive", "You don’t have to enter it again", this::ask);
             way(c, "Use another key", null, () -> go(this::ways));
         } else ways(c);
         ends(c, null, null);
@@ -497,8 +497,8 @@ final class Start extends Page {
     }
 
     private void ways(LinearLayout c) {
-        way(c, "I've used an Allodial app before", "Sign in with the same key", () -> go(this::have));
-        way(c, "I'm new", "Create your key", this::first);
+        way(c, "I’ve used an Allodial app before", "Sign in with the same key", () -> go(this::have));
+        way(c, "I’m new", "Create your key", this::first);
     }
 
     private View ways() {
@@ -536,7 +536,7 @@ final class Start extends Page {
         room(false);
         LinearLayout c = page();
         boolean another = why == Ask.ANOTHER;
-        title(c, another ? "Choose a key for Messages" : why == Ask.WRONG ? "Couldn't get your key from Drive" : why == Ask.UPDATE ? "Update both apps first" : "Drive "
+        title(c, another ? "Choose a key for Messages" : why == Ask.WRONG ? "Couldn’t get your key from Drive" : why == Ask.UPDATE ? "Update both apps first" : "Drive "
             + "couldn’t share your key", 28);
         text(c, another ? "In Drive you chose to use a separate key for Messages."
             : why == Ask.WRONG ? "Enter the key from your paper instead."
@@ -605,9 +605,9 @@ final class Start extends Page {
     static void about(LinearLayout c) {
         text(c, "A small device with its own screen and buttons that keeps your key offline, so malware on your phone can\'t get it. You "
             + "can build one from an inexpensive board.", false);
-        text(c, "Messages doesn't support signing devices yet. Don't enter a signing device's key on this phone. Use a different key for "
+        text(c, "Messages doesn’t support signing devices yet. Don’t enter a signing device’s key on this phone. Use a different key for "
             + "now.", false);
-        note(c, "It's meant for long-term security, but it's also new, and we don't recommend it for important keys yet.");
+        note(c, "It’s meant for long-term security, but it’s also new, and we don’t recommend it for important keys yet.");
     }
 
     /** One quiet line. Whoever doesn't press it has the part kept. */
@@ -729,7 +729,7 @@ final class Start extends Page {
             if (!more) return;
             String last = t[0].words().get(n - 1);
             if (!last.equals(w[ask[n - 1] - 1])) {
-                hint.setText("“" + last + "” isn't word " + ask[n - 1] + ". Check your paper, or go back to see the words.");
+                hint.setText("“" + last + "” isn’t word " + ask[n - 1] + ". Check your paper, or go back to see the words.");
                 t[0].drop();
                 had[0]--;
             } else if (n == ask.length) {
@@ -752,8 +752,8 @@ final class Start extends Page {
         title(c, "Where is your key?", 28);
         gap(c);
         way(c, "On paper", "Enter your key (12 or 24 words)", this::typed);
-        way(c, "I'm not sure", "What to look for", () -> go(this::unsure));
-        note(c, "If your key is on a signing device, don't enter it here. Messages doesn't support those yet, so create a separate key.");
+        way(c, "I’m not sure", "What to look for", () -> go(this::unsure));
+        note(c, "If your key is on a signing device, don’t enter it here. Messages doesn’t support those yet, so create a separate key.");
         ends(c, null, null);
         return c;
     }
@@ -762,7 +762,7 @@ final class Start extends Page {
         room(true);
         LinearLayout c = page();
         title(c, "What to look for", 28);
-        text(c, "Look for a sheet of paper with 12 or 24 words. It's the same one for every Allodial app.");
+        text(c, "Look for a sheet of paper with 12 or 24 words. It’s the same one for every Allodial app.");
         gap(c);
         way(c, "I found it", null, this::typed);
         way(c, "I can’t find it", null, () -> go(this::nowhere));
@@ -773,8 +773,8 @@ final class Start extends Page {
     private View nowhere() {
         room(true);
         LinearLayout c = page();
-        title(c, "A lost key can't be recovered", 28);
-        text(c, "You can't get back into anything that key opened, and neither can we. Anyone who says they can is trying to scam you.");
+        title(c, "A lost key can’t be recovered", 28);
+        text(c, "You can’t get back into anything that key opened, and neither can we. Anyone who says they can is trying to scam you.");
         text(c, "You can create a new key and start fresh.");
         ends(c, "Create a new key", this::first);
         return c;
@@ -791,7 +791,7 @@ final class Start extends Page {
         LinearLayout c = page();
         title(c, "Enter your key", 18);
         int from = c.getChildCount();
-        text(c, "This keyboard is built into the app, so no other app can see your key." + (high() <= 700 ? "" : " Don't enter the key of a "
+        text(c, "This keyboard is built into the app, so no other app can see your key." + (high() <= 700 ? "" : " Don’t enter the key of a "
             + "signing device."));
         note(c, First.asked(on));
         int to = c.getChildCount();
@@ -883,7 +883,7 @@ final class Start extends Page {
 
     private View failed(String why) {
         LinearLayout c = page();
-        title(c, "That didn't work", 28);
+        title(c, "That didn’t work", 28);
         text(c, why == null ? "Try it again." : why);
         text(c, "Your key is still fine. Nothing was lost.");
         if (given != null) {
@@ -902,7 +902,7 @@ final class Start extends Page {
     private View before() {
         room(false);
         LinearLayout c = page();
-        title(c, "You've used Messages with this key", 28);
+        title(c, "You’ve used Messages with this key", 28);
         text(c, "You can restore your contacts on this phone. Messages works on one phone at a time, so your other phone will be signed "
             + "out.");
         text(c, draft.invitation ? "Your invitation will be answered next." : "Your messages stay on the other phone.");
@@ -924,7 +924,7 @@ final class Start extends Page {
             + "Otherwise, leave this empty.");
         EditText days = Look.add(c, Look.field(on, "Days since then", true), 16);
         days.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-        note(c, "Your contacts will be told that you have a new phone. Messages from the old phone aren't restored.");
+        note(c, "Your contacts will be told that you have a new phone. Messages from the old phone aren’t restored.");
         TextView[] go = {null};
         go[0] = ends(c, "Back", this::back, "Restore my contacts", () -> {
             if (busy) return;
@@ -944,7 +944,7 @@ final class Start extends Page {
                 return x.invitation ? Core.json("accept", x.code, x.them, x.scanned && x.met ? 1 : 0).optInt("n") : 0;
             }), r -> ended(r, () -> {
                 on(go[0], true);
-                on.tell(r.wrong == null ? "That didn't work. Try again." : r.wrong);
+                on.tell(r.wrong == null ? "That didn’t work. Try again." : r.wrong);
             }));
         });
         return c;
@@ -1076,14 +1076,14 @@ final class Start extends Page {
             if (given || !small) picture(c, new KeyArt.Opened(on, drawing), Look.dp(on, given ? small ? 140 : 196 : 112), given ? 14 : 6);
             if (given) {
                 title(c, "Your Allodial Key opens this too", 18, small);
-                text(c, "You're using the same key as in Drive.", less);
+                text(c, "You’re using the same key as in Drive.", less);
                 text(c, "Your key exists only on your paper. We’ll never ask you for it.", less);
             } else {
                 if (!small) Look.add(c, Look.text(on, p.caption(), 12, R.color.dim), 0).setGravity(android.view.Gravity.CENTER);
                 title(c, p.title(), 14, small);
                 body(c, p, small, less, java.util.Map.of("shop", () -> shop(false)));
             }
-            if (wrong != null) text(c, "The invitation couldn't be answered. Your key is fine. " + wrong, less);
+            if (wrong != null) text(c, "The invitation couldn’t be answered. Your key is fine. " + wrong, less);
             ends(c, null, null, p.next(), done);
             return c;
         }
@@ -1132,7 +1132,7 @@ final class Start extends Page {
         room(false);
         LinearLayout c = page();
         title(c, "Test words", 28);
-        text(c, "Pick one of four demo keys. Anyone can use them, so don't write anything private. Use a different one on each phone.");
+        text(c, "Pick one of four demo keys. Anyone can use them, so don’t write anything private. Use a different one on each phone.");
         TextView shown = Look.text(on, "", 14, R.color.dim);
         TextView[] pills = new TextView[4];
         int[] person = {0};

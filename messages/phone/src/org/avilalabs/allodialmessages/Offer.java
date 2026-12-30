@@ -313,7 +313,7 @@ final class Offer extends Page {
 
     private LinearLayout done(LinearLayout bar) {
         LinearLayout c = column("You’re all set");
-        say(c, "Allodial Keyboard is now your phone's keyboard. You can change it in Messages under Settings > Keyboard.", 12);
+        say(c, "Allodial Keyboard is now your phone’s keyboard. You can change it in Messages under Settings > Keyboard.", 12);
         write(c);
         Start.ends(bar, null, null, "Done", this::end);
         return c;
@@ -323,16 +323,16 @@ final class Offer extends Page {
         boolean apart = apart();
         LinearLayout c = column("How it handles what you type");
         part(c, "Internet access", apart
-            ? "The app has no internet permission. You can check this in Android's settings under the app's permissions."
+            ? "The app has no internet permission. You can check this in Android’s settings under the app’s permissions."
             : "The keyboard never sends what you type. It is part of Messages, though, and Messages has internet access. If you want "
                 + "Android to enforce it, use the separate Allodial Keyboard app.");
         part(c, "What it saves", "The words you use, which words you use together, where you tap, and your recent emoji. This is stored in "
-            + "an encrypted file that other apps can't open, and it isn't backed up.");
+            + "an encrypted file that other apps can’t open, and it isn’t backed up.");
         part(c, "What it doesn’t save", "Passwords, anything with a number in it, words that could be a key, and anything typed in a "
             + "private browser tab.");
         part(c, "Delete learned words", (apart ? "Open Allodial Keyboard" : "Go to Settings > Keyboard in Messages")
             + " and tap “Learned words”. You can remove single words, turn learning off, or delete everything.");
-        part(c, "Open source", "The source code is public. It hasn't had an outside review yet.");
+        part(c, "Open source", "The source code is public. It hasn’t had an outside review yet.");
         return c;
     }
 

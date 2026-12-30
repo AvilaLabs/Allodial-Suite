@@ -127,7 +127,7 @@ final class Photos extends View {
             if (i == away) continue;
             if (b != null) fill(c, b, r);
             boolean rest = i == MOST - 1 && u.notes.length > MOST;
-            String say = broken[i] ? "Can't be shown" : rest ? "+" + (u.notes.length - MOST + 1) : u.notes[i].e.optBoolean("whole") ? null
+            String say = broken[i] ? "Can’t be shown" : rest ? "+" + (u.notes.length - MOST + 1) : u.notes[i].e.optBoolean("whole") ? null
                 : u.notes[i].coming() || u.n.mine ? u.n.mine ? "Sending" : "On its way" : "Tap to download";
             if (u.notes[i].e.optBoolean("video") && !rest && say == null) play(c, r, Pictures.LONG.get(u.notes[i].id));
             if (rest) {

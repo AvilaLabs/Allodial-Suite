@@ -279,10 +279,10 @@ final class Gauge {
                 int most = 0;
                 if (f != null) for (int k : f) most = Math.max(most, k);
                 s.append(s.length() == 0 ? "" : "\n").append(side != null && side == CameraCharacteristics.LENS_FACING_FRONT ? "Front camera" : "Back camera").append(": ")
-                    .append(soft ? "soft background, " : "no soft background, ").append(most == 2 ? "finds faces with eyes and mouth" : most == 1 ? "finds faces" : "doesn't find faces");
+                    .append(soft ? "soft background, " : "no soft background, ").append(most == 2 ? "finds faces with eyes and mouth" : most == 1 ? "finds faces" : "doesn’t find faces");
             }
         } catch (CameraAccessException | IllegalArgumentException e) {
-            return "The cameras don't say what they can do.";
+            return "The cameras don’t say what they can do.";
         }
         return s.toString();
     }
@@ -295,7 +295,7 @@ final class Gauge {
             android.widget.LinearLayout c = plain("Data used by calls");
             say(c, "Technical details of your last 20 calls, without names. Stored only on this phone.", 8);
             JSONArray all = all(on);
-            if (all.length() == 0) say(c, "No calls yet. Calls shorter than ten seconds aren't listed.", 14);
+            if (all.length() == 0) say(c, "No calls yet. Calls shorter than ten seconds aren’t listed.", 14);
             else {
                 android.widget.LinearLayout r = Look.row(on);
                 r.addView(Look.pill(on, Look.SOFT, "Copy", () -> {

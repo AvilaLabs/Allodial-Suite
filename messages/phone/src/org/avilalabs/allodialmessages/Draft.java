@@ -49,7 +49,7 @@ final class Draft {
             Files.write(next.toPath(), all);
             Files.move(next.toPath(), file(on).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (GeneralSecurityException | IOException | JSONException e) {
-            throw new Core.Problem("The invitation couldn't be saved.");
+            throw new Core.Problem("The invitation couldn’t be saved.");
         }
     }
 
@@ -99,7 +99,7 @@ final class Draft {
 
     /** What the other person gets, with the letters at the end. It is for somebody who has never heard of this. */
     static String message(String letters) {
-        return "Let's talk on Allodial Messages. In the app, tap “I have an invitation” and paste this whole message. It works once and "
+        return "Let’s talk on Allodial Messages. In the app, tap “I have an invitation” and paste this whole message. It works once and "
             + "expires in 14 days.\n\n" + letters;
     }
 
@@ -111,7 +111,7 @@ final class Draft {
         if (all.isBlank()) throw new Core.Problem("Copy the code first, then paste it here.");
         boolean any = Pattern.compile("allo(host)?1[a-z0-9]", Pattern.CASE_INSENSITIVE).matcher(all).find();
         // A server can also have an address, for trying things out.
-        if (!any && !all.trim().matches("[\\w.\\-\\[\\]:]+:\\d{1,5}")) throw new Core.Problem("There's no code in this. Copy the whole "
+        if (!any && !all.trim().matches("[\\w.\\-\\[\\]:]+:\\d{1,5}")) throw new Core.Problem("There’s no code in this. Copy the whole "
             + "message and paste it again.");
         Core.Problem why = null;
         for (String code : letters(all)) try {
@@ -136,7 +136,7 @@ final class Draft {
         try {
             return read(code);
         } catch (Core.Problem e) {
-            throw code.toLowerCase(java.util.Locale.ROOT).startsWith("allo1") ? e : new Core.Problem("That's a different kind of code.");
+            throw code.toLowerCase(java.util.Locale.ROOT).startsWith("allo1") ? e : new Core.Problem("That’s a different kind of code.");
         }
     }
 }

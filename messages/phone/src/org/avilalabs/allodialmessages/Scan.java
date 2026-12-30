@@ -119,7 +119,7 @@ final class Scan<T> extends Page implements SurfaceHolder.Callback {
         on.main.post(() -> {
             if (ended) return;
             on.pop();
-            on.tell("The camera isn't working. Send an invitation instead.");
+            on.tell("The camera isn’t working. Send an invitation instead.");
         });
     }
 

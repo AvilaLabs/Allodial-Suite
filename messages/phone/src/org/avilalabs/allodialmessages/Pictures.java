@@ -83,7 +83,7 @@ final class Pictures {
                 else if (s.video) video(on, n, s, then);
                 else photo(on, n, s, then);
             } catch (IOException | RuntimeException e) {
-                bad(on, s, LARGE.equals(e.getMessage()) ? LARGE : s.file ? "This file can't be read." : s.video ? "This video can't be read." : "This photo can't be read.", then);
+                bad(on, s, LARGE.equals(e.getMessage()) ? LARGE : s.file ? "This file can’t be read." : s.video ? "This video can’t be read." : "This photo can’t be read.", then);
             } catch (OutOfMemoryError e) {
                 bad(on, s, "This file is too large for your phone’s memory.", then);
             }
@@ -155,7 +155,7 @@ final class Pictures {
         byte[] clean = Clean.of(raw);
         // The camera of the app writes no place into it.
         if (clean != null || s.taken != null) put(on, n, s, "video.mp4", clean == null ? raw : clean, x, y, little, then);
-        else ask(on, s, "This video may contain its location, which can't be removed from this type of file.",
+        else ask(on, s, "This video may contain its location, which can’t be removed from this type of file.",
             () -> put(on, n, s, "video.mp4", raw, x, y, little, then), then);
     }
 
@@ -179,7 +179,7 @@ final class Pictures {
         // What a photo says about its place goes here too. Of the kinds that can't be cleaned, somebody decides.
         boolean photo = !Clean.kind(raw).isEmpty() || name.toLowerCase(java.util.Locale.ROOT).matches(".*\\.(tiff?|dng|cr2|cr3|nef|arw|orf|rw2|raf|heic|heif|mov|m4v)");
         if (clean != null || !photo) put(on, n, s, name, out, 0, 0, new byte[0], then);
-        else ask(on, s, "This file may contain the date and location, which can't be removed from this type of file. Add it as a photo to "
+        else ask(on, s, "This file may contain the date and location, which can’t be removed from this type of file. Add it as a photo to "
             + "remove them.", () -> put(on, n, s, name, out, 0, 0, new byte[0], then), then);
     }
 
@@ -282,7 +282,7 @@ final class Pictures {
                 o.write(Core.run("whole", n, id));
                 on.main.post(() -> on.tell("Saved"));
             } catch (IOException | RuntimeException | Core.Problem e) {
-                on.main.post(() -> on.tell("Couldn't save. " + (e instanceof Core.Problem ? e.getMessage() : "")));
+                on.main.post(() -> on.tell("Couldn’t save. " + (e instanceof Core.Problem ? e.getMessage() : "")));
             }
         });
     }
@@ -381,7 +381,7 @@ final class Pictures {
                 byte[] all = j;
                 on.main.post(() -> to.accept(shown, all));
             } catch (IOException | RuntimeException | OutOfMemoryError e) {
-                on.main.post(() -> on.tell("This photo can't be read."));
+                on.main.post(() -> on.tell("This photo can’t be read."));
             }
         });
     }
@@ -396,7 +396,7 @@ final class Pictures {
                 byte[] all = j;
                 on.command("set-face", n, 0, all);
             } catch (IOException | RuntimeException | OutOfMemoryError e) {
-                on.main.post(() -> on.tell("This photo can't be read."));
+                on.main.post(() -> on.tell("This photo can’t be read."));
             }
         });
     }

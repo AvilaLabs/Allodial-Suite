@@ -107,7 +107,7 @@ final class Storage extends Page {
         JSONArray l = o.optJSONArray("largest");
         int k = l == null ? 0 : l.length();
         boolean alone = n == People.SELF;
-        say(c, alone ? k == 0 ? "No photos or files in your notes." : size(o.optLong("bytes")) + " in your notes, largest first." : k == 0 ? "You and " + People.name(p) + " haven't shared any photos or files." : size(o.optLong("bytes")) + " with " + People.name(p)
+        say(c, alone ? k == 0 ? "No photos or files in your notes." : size(o.optLong("bytes")) + " in your notes, largest first." : k == 0 ? "You and " + People.name(p) + " haven’t shared any photos or files." : size(o.optLong("bytes")) + " with " + People.name(p)
             + ", largest first. Deleting here only removes it from this phone.", 10);
         if (k == 0) return;
         LinearLayout card = Look.card(c, 20);

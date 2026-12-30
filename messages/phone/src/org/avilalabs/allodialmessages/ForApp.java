@@ -30,17 +30,17 @@ final class ForApp extends Page {
     static String title(String app) { return Kin.called(app) + " and this key"; }
 
     static String lock(String app) {
-        return "This phone has no screen lock, so it can\'t share your key with " + Kin.called(app) + ". Set a screen lock in Android's settings "
+        return "This phone has no screen lock, so it can\'t share your key with " + Kin.called(app) + ". Set a screen lock in Android’s settings "
             + "first.";
     }
 
-    static String[] names(String app) { return new String[] {"Share this key with " + Kin.called(app), "Don't share", "Use a separate key for " + Kin.called(app)}; }
+    static String[] names(String app) { return new String[] {"Share this key with " + Kin.called(app), "Don’t share", "Use a separate key for " + Kin.called(app)}; }
 
     static String[] says(String app) {
-        return new String[] {"It will open with this key, so you don't have to enter your words again.",
-            Kin.called(app) + " will ask for your key. Someone with access to Messages won't be able to "
+        return new String[] {"It will open with this key, so you don’t have to enter your words again.",
+            Kin.called(app) + " will ask for your key. Someone with access to Messages won’t be able to "
                 + (app.equals(Kin.PAY) ? "spend your money in Pay." : "open your files or share as you."),
-            "The two apps can't be linked to each other. You'll have a second set of words to keep safe."};
+            "The two apps can’t be linked to each other. You’ll have a second set of words to keep safe."};
     }
 
     /** How it is now, in a few words. */
@@ -73,13 +73,13 @@ final class ForApp extends Page {
         all.addView(Look.scroll(c));
         boolean is = Part.is(on, app);
         int choice = Part.choice(on, app);
-        say(c, !can(on) ? lock(app) : is ? "Your key is shared with " + name + ". It's encrypted and protected by your fingerprint or screen "
+        say(c, !can(on) ? lock(app) : is ? "Your key is shared with " + name + ". It’s encrypted and protected by your fingerprint or screen "
             + "lock. With it, "
             + (app.equals(Kin.PAY) ? "Pay can spend your money and contact people as you. " : "Drive can open and change your files, and share as you. ")
-            + "It's deleted once " + name + " has it." : choice != Part.KEEP ? "Your key isn't shared with " + name + "."
-            : on.kept("kind", "used").equals("given") ? "Your key isn't shared with " + name + ". Messages got its key from another app, so it "
-                + "can't share it."
-            : "Your key isn't shared with " + name + " now. " + name + " may already have it.", 12);
+            + "It’s deleted once " + name + " has it." : choice != Part.KEEP ? "Your key isn’t shared with " + name + "."
+            : on.kept("kind", "used").equals("given") ? "Your key isn’t shared with " + name + ". Messages got its key from another app, so it "
+                + "can’t share it."
+            : "Your key isn’t shared with " + name + " now. " + name + " may already have it.", 12);
         LinearLayout k = Look.card(c, 18);
         for (int i = 0; i < 3; i++) {
             int n = i;
@@ -96,9 +96,9 @@ final class ForApp extends Page {
                 if (!yes) Same.stop(on, app);
                 else Ask.people(on, app, why -> {
                     t[0].set(why == Ask.YES);
-                    if (why == Ask.NONE) on.tell(name + " isn't set up yet, or uses a different key.");
+                    if (why == Ask.NONE) on.tell(name + " isn’t set up yet, or uses a different key.");
                     else if (why == Ask.UPDATE) on.tell(update(name));
-                    else if (why == Ask.WRONG) on.tell(name + " didn't respond correctly.");
+                    else if (why == Ask.WRONG) on.tell(name + " didn’t respond correctly.");
                 });
             });
     }
@@ -109,7 +109,7 @@ final class ForApp extends Page {
         if (what == Part.KEEP) {
             if (Part.is(on, app)) return;
             if (can(on)) type();
-            else on.tell("Set a screen lock in Android's settings first.");
+            else on.tell("Set a screen lock in Android’s settings first.");
             return;
         }
         Part.choose(on, app, what);
@@ -163,7 +163,7 @@ final class ForApp extends Page {
                         Core.run("mine", words);
                         Part.choose(on, from.app, Part.KEEP);
                         return ForApp.keep(on, from.app, words) ? ""
-                            : "This phone's secure storage isn't working.";
+                            : "This phone’s secure storage isn’t working.";
                     } catch (Core.Problem e) {
                         return e.getMessage();
                     }

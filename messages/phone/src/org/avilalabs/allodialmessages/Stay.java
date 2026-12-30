@@ -399,9 +399,9 @@ public final class Stay extends Service {
         Look.add(s.in, Look.text(on, "How messages are received while your phone sleeps. Calls ring right away with the first three "
             + "options.", 15, R.color.mid), 8);
         way(on, s, NORMAL, false, "The server can see when you send a message, but not to whom or what it says.");
-        way(on, s, NORMAL, true, "The server can't see when you send messages. They may arrive up to 15 minutes late while a phone sleeps.");
-        way(on, s, ALWAYS, true, "The server can't see when you send messages. They arrive right away, but this uses much more battery.");
-        way(on, s, OFF, false, "You won't get messages or calls while the app is closed. The server can see when you send a message.");
+        way(on, s, NORMAL, true, "The server can’t see when you send messages. They may arrive up to 15 minutes late while a phone sleeps.");
+        way(on, s, ALWAYS, true, "The server can’t see when you send messages. They arrive right away, but this uses much more battery.");
+        way(on, s, OFF, false, "You won’t get messages or calls while the app is closed. The server can see when you send a message.");
     }
 
     /** `quiet` goes for both directions: this phone rings nobody for a message, and asks the others not to ring it. */

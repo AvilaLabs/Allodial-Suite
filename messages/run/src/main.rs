@@ -51,7 +51,7 @@ fn main() {
 /// The host of the suite. With an address, other devices can reach it there, over a protected connection and with the code that is
 /// printed. Without one it is only for this computer. LISTEN is the address to listen on if it is another one.
 fn host(folder: &str, port: &str, address: Option<&str>, listen: Option<&str>) -> Result<(), String> {
-    let port: u16 = port.parse().map_err(|_| "This isn't a port.")?;
+    let port: u16 = port.parse().map_err(|_| "This isn’t a port.")?;
     let h = Arc::new(suite_host::disk::DiskHost::open(folder.as_ref()).map_err(|e| e.to_string())?);
     let at = match (listen, address) {
         (Some(l), _) => l.parse().map_err(|_| "Write where to listen like 192.168.1.20.")?,
@@ -134,7 +134,7 @@ fn person(folder: &str, host: &str, n: &str, name: &str, pace: &str) -> Result<(
 
 /// The page for calls. Without an address this computer isn't told to others, and calls go through the host.
 fn calls(app: &Arc<App>, port: &str, at: Option<&str>) -> Result<Vec<u8>, String> {
-    let port = port.parse().map_err(|_| "This isn't a port.")?;
+    let port = port.parse().map_err(|_| "This isn’t a port.")?;
     if let Some(at) = at.filter(|a| !a.is_empty()) {
         let at: std::net::SocketAddr = at.parse().map_err(|_| "Write it like 192.168.1.20:7641.")?;
         if at.ip().is_unspecified() {
@@ -156,7 +156,7 @@ fn echo(app: &Arc<App>, how: &[&str]) -> Result<Vec<u8>, String> {
         ["log"] => return suite_messages_run::echo::log(None).map(|()| b"{}".to_vec()),
         ["log", path] => return suite_messages_run::echo::log(Some(path)).map(|()| b"{}".to_vec()),
         ["line", loss, kbit, hold] => {
-            let n = |s: &str| s.parse::<f64>().ok().filter(|n| *n >= 0.0).ok_or("This isn't a number.");
+            let n = |s: &str| s.parse::<f64>().ok().filter(|n| *n >= 0.0).ok_or("This isn’t a number.");
             app.calls.make_worse((n(loss)? * 10.0) as u64, (n(kbit)? * 1000.0) as u64, (n(hold)? * 1000.0) as u64);
             return Ok(b"{}".to_vec());
         }
@@ -175,7 +175,7 @@ fn echo(app: &Arc<App>, how: &[&str]) -> Result<Vec<u8>, String> {
 
 /// Two rows of the code in one line of text, light on dark.
 fn code(letters: &str) -> Result<Vec<u8>, String> {
-    let c = qr::write(&letters.to_ascii_uppercase()).ok_or("This doesn't fit in a code.")?;
+    let c = qr::write(&letters.to_ascii_uppercase()).ok_or("This doesn’t fit in a code.")?;
     Ok(c.text().into_bytes())
 }
 
@@ -186,7 +186,7 @@ fn scan(path: &str) -> Result<Vec<u8>, String> {
     let mut next = || parts.next().and_then(|p| std::str::from_utf8(p).ok()).unwrap_or_default().to_string();
     let (kind, w, h) = (next(), next().parse().unwrap_or(0), next().parse().unwrap_or(0));
     if kind != "P5" || b.len() < w * h {
-        return Err("This isn't a picture in the format P5.".into());
+        return Err("This isn’t a picture in the format P5.".into());
     }
     qr::read(&b[b.len() - w * h..], w, h).map(String::into_bytes).ok_or_else(|| "There is no code in it.".into())
 }

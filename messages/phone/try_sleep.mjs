@@ -140,7 +140,7 @@ try {
   console.log('\nThe other one can\'t be reached');
   wake(); await talk(); await say('quit').catch(() => {});
   { const n = screen().find((x) => x.says === 'Call' && x.top < 200); sh(`pm grant ${APP} android.permission.RECORD_AUDIO`); if (n) sh(`input tap ${(n.left + n.right) >> 1} ${(n.top + n.low) >> 1}`); }
-  await until('the app says so', () => find("Can't reach their phone"), 40000); await picture('59-not-reached');
+  await until('the app says so', () => find("Can’t reach their phone"), 40000); await picture('59-not-reached');
   await until('and offers a message', () => find('Voice message'), 70000); await picture('60-leave'); await press('Voice message', 2500); await picture('61-speaks');
   check('it records', !!find('Send'), screen().map((n) => n.says));
 

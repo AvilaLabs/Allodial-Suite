@@ -691,7 +691,7 @@ final class SketchView extends GameView {
         }
         String before = "";
         if (v.has("their_found")) before = v.optString("their_found").equals("1") ? "You found it. " : "It was: " + v.optString("their_word") + ". ";
-        if (v.has("my_found")) before = v.optString("my_found").equals("1") ? name + " found your " + v.optString("my_word") + ". " : name + " didn't find your " + v.optString("my_word") + ". ";
+        if (v.has("my_found")) before = v.optString("my_found").equals("1") ? name + " found your " + v.optString("my_word") + ". " : name + " didn’t find your " + v.optString("my_word") + ". ";
         return before + (turn ? before.isEmpty() ? "Draw something for " + name + "." : "Now you draw." : name + " is drawing.");
     }
 

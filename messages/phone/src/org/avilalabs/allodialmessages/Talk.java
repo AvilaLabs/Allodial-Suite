@@ -353,12 +353,12 @@ final class Talk extends Page {
         under.setText(gone > 0 ? "Messages disappear after " + timeName(gone) : group() && people > 0 ? people == 1 ? "1 person" : people + " people" : People.standing(p));
         String st = p.optString("standing");
         String trouble = alone() ? "" : !s.optBoolean("online") && !s.optString("trouble").equals("not connected yet") ? "No connection. "
-            + "Messages will send when you're back online."
+            + "Messages will send when you’re back online."
             : st.equals("copied") ? "Someone else is using your key. Tap the name." : p.optBoolean("second") && !p.optBoolean("compared")
             && !p.optBoolean("met") ? "Two people answered your invitation. Tap the name." : st.equals("waiting") ? p.optBoolean("asked") ? "Request sent. An admin has to let you "
                 + "in." : "Waiting for the person who invited you to come online."
-            : st.equals("out") ? "You're not in this group." : closed() ? "Only admins can write here." : Later.waits(n) ? "Your messages "
-                + "will send when it's ready." : "";
+            : st.equals("out") ? "You’re not in this group." : closed() ? "Only admins can write here." : Later.waits(n) ? "Your messages "
+                + "will send when it’s ready." : "";
         if (!trouble.contentEquals(bar.getText())) bar.setText(trouble);
         // Red is for what is wrong, and to wait or to be out isn't.
         bar.setTextColor(on.getColor(st.equals("waiting") || st.equals("out") || closed() ? R.color.dim : R.color.red));
@@ -439,7 +439,7 @@ final class Talk extends Page {
 
     void deleteForAll(Note x) {
         Sheet s = new Sheet(on, "Delete for everyone?");
-        Look.add(s.in, Look.text(on, "It will be deleted for everyone, and they'll see that you deleted a message. They may have already "
+        Look.add(s.in, Look.text(on, "It will be deleted for everyone, and they’ll see that you deleted a message. They may have already "
             + "read it.", 15, R.color.mid), 8);
         Look.add(s.in, Look.pill(on, Look.FULL, "Delete", () -> {
             s.close();
@@ -452,7 +452,7 @@ final class Talk extends Page {
     void remove(Note x) {
         String id = x.e.optString("who"), who = names.getOrDefault(id, "them");
         Sheet s = new Sheet(on, "Remove " + who + "?");
-        Look.add(s.in, Look.text(on, who + " won't get new messages.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.text(on, who + " won’t get new messages.", 15, R.color.mid), 8);
         Look.add(s.in, Look.pill(on, Look.FULL, "Remove", () -> {
             s.close();
             on.command("group-act", n, "remove", id);
@@ -475,8 +475,8 @@ final class Talk extends Page {
             && !p.optString("words").isEmpty() && !on.kept(key, false);
         // Said until somebody has read it, and before the first note is lost.
         boolean only = alone() && !on.kept(key, false);
-        String words = only ? "Notes are only on this phone. If you lose it, they're gone." : waits ? "Waiting for " + who + "'s phone. "
-            + "You can already send messages." : check ? "Make sure it's really " + who + ". Compare four words on a call." : "";
+        String words = only ? "Notes are only on this phone. If you lose it, they’re gone." : waits ? "Waiting for " + who + "’s phone. "
+            + "You can already send messages." : check ? "Make sure it’s really " + who + ". Compare four words on a call." : "";
         if (words.equals(offered)) return;
         offered = words;
         offer.removeAllViews();
@@ -1048,7 +1048,7 @@ final class Talk extends Page {
             }, r -> { });
         }, bad -> {
             String why = ((Pictures.Shot) bad).why;
-            if (!on.isDestroyed()) on.tell(why.isEmpty() ? "It wasn't sent." : why + " Nothing was sent.");
+            if (!on.isDestroyed()) on.tell(why.isEmpty() ? "It wasn’t sent." : why + " Nothing was sent.");
             passed(on, n, text);
         });
     }
@@ -1261,7 +1261,7 @@ final class Talk extends Page {
 
     void takeBack(Note x) {
         Sheet s = new Sheet(on, "Unsend this message?");
-        Look.add(s.in, Look.text(on, group() ? "It will be deleted for everyone, and they'll see that a message was unsent. They may have "
+        Look.add(s.in, Look.text(on, group() ? "It will be deleted for everyone, and they’ll see that a message was unsent. They may have "
             + "already read it."
             : "It will be removed from both phones, with a note that a message was unsent. " + name() + " may have seen it already.", 15, R.color.mid), 8);
         Look.add(s.in, Look.pill(on, Look.FULL, "Unsend", () -> {
@@ -1347,9 +1347,9 @@ final class Talk extends Page {
                 if (g == null) return;
                 take(g);
                 if (byId.containsKey(id)) jump(id);
-                else on.tell("This message isn't here any more.");
+                else on.tell("This message isn’t here any more.");
             });
-        } else if (!more) on.tell("This message isn't here any more.");
+        } else if (!more) on.tell("This message isn’t here any more.");
     }
 
     void picture(Line l, Photos from, int at) {
@@ -1395,7 +1395,7 @@ final class Talk extends Page {
     private void fetch(Note x) {
         if (x.mine || x.e.optBoolean("coming")) return;
         Sheet s = new Sheet(on, "Download this?");
-        Look.add(s.in, Look.text(on, "Too large to download automatically. If you download it, the server can see that you're getting "
+        Look.add(s.in, Look.text(on, "Too large to download automatically. If you download it, the server can see that you’re getting "
             + "something from " + name() + ".", 15, R.color.mid), 8);
         Look.add(s.in, Look.pill(on, Look.FULL, "Download", () -> {
             s.close();

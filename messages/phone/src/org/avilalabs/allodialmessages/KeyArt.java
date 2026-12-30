@@ -579,7 +579,7 @@ final class KeyArt {
         int side = Look.dp(c, 16);
         top.setPadding(side, Look.dp(c, 11), side, Look.dp(c, 11));
         top.setBackgroundColor(0xffdfe8df);
-        TextView name = Look.text(c, "Sample shop", 15, R.color.ink), is = Look.text(c, go != null ? "Sign in" : "You're signed in", 13, R.color.ink);
+        TextView name = Look.text(c, "Sample shop", 15, R.color.ink), is = Look.text(c, go != null ? "Sign in" : "You’re signed in", 13, R.color.ink);
         name.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
         Look.add(top, name, 0, 0, 1);
         top.addView(is);

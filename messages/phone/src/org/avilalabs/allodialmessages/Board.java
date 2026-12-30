@@ -66,10 +66,10 @@ final class Board implements Layer {
 
     /** Why the one of the phone is there if nobody chose, or null. */
     String why() {
-        if (access.isTouchExplorationEnabled()) return "Your phone's keyboard is used while a screen reader is on. You can still choose "
+        if (access.isTouchExplorationEnabled()) return "Your phone’s keyboard is used while a screen reader is on. You can still choose "
             + "Allodial.";
         return on.getResources().getConfiguration().getLocales().get(0).getLanguage().equals("en") ? null
-            : "Allodial Keyboard only supports English for now, so your phone's keyboard is used.";
+            : "Allodial Keyboard only supports English for now, so your phone’s keyboard is used.";
     }
 
     int chosen() { return on.number("keyboard", AUTO); }

@@ -80,7 +80,7 @@ impl Invitation {
     }
 
     pub fn read(s: &str) -> Result<Invitation, &'static str> {
-        let damaged = "This isn't a whole invitation. A letter may be wrong or missing.";
+        let damaged = "This isn’t a whole invitation. A letter may be wrong or missing.";
         let b = from_letters(NAME, s).ok_or(damaged)?;
         match b.first() {
             Some(&VERSION) => {}
@@ -96,7 +96,7 @@ impl Invitation {
             CHAT => Ok(Some(i)),
             PAY => Err("This invitation is for Allodial Pay. Open it there."),
             FILE => Err("This invitation is for Allodial Drive. Open it there."),
-            _ => Err("This invitation is for an app that this version doesn't know."),
+            _ => Err("This invitation is for an app that this version doesn’t know."),
         }
     }
 
@@ -195,7 +195,7 @@ mod tests {
         };
         assert!(with(0, &[2]).contains("newer") && with(0, &[0]).contains("older"));
         assert!(with(1, &PAY.to_be_bytes()).contains("Pay") && with(1, &FILE.to_be_bytes()).contains("Drive"));
-        assert!(with(1, &[0, 0, 0, 9]).contains("doesn't know"));
+        assert!(with(1, &[0, 0, 0, 9]).contains("doesn’t know"));
         assert_eq!(read_confirm(&confirm(&[1; 16])), Some([1; 16]));
         assert!(read_confirm(&s).is_none() && Invitation::read(&confirm(&[1; 16])).is_err());
         assert_ne!(words(&[1; 32], &[0; 16]), words(&[1; 32], &[1; 16]));

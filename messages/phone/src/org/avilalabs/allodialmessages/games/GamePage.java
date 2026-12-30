@@ -488,7 +488,7 @@ final class GamePage extends Page {
             Look.rise(status, 6);
         }
         status.setTextColor(on.getColor(e.optBoolean("turn") || Games.won(e) ? R.color.accent : R.color.ink));
-        more.setText(e.optBoolean("bad") ? "Their phone sent an invalid move. It doesn't count." : why);
+        more.setText(e.optBoolean("bad") ? "Their phone sent an invalid move. It doesn’t count." : why);
         more.setVisibility(more.length() == 0 ? View.INVISIBLE : View.VISIBLE);
         tools();
     }

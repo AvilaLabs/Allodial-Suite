@@ -24,14 +24,14 @@ final class Add extends Page {
         LinearLayout c = plain("Add someone");
         Look.line(Look.card(c, 18), R.drawable.i_note, People.SELF_NAME, null, Look.small(on, R.drawable.i_next, R.color.dim),
             () -> People.self(on, () -> instead(new Talk(on, People.SELF))));
-        Look.heading(c, "You're together", 22);
+        Look.heading(c, "You’re together", 22);
         LinearLayout r = Look.row(on);
         r.setGravity(android.view.Gravity.FILL_VERTICAL);
         Look.add(c, r, 0);
         big(r, R.drawable.i_code, "Show my code", "They scan it", true, () -> name(on, "Who is it?", "Show my code", n -> invite(n, false)));
         big(r, R.drawable.i_scan, "Scan their code", "They show it", false, () -> scan());
         say(c, "One of you shows a code and the other scans it. Then you switch.", 14).setTextSize(14.5f);
-        Look.heading(c, "You're apart", 30);
+        Look.heading(c, "You’re apart", 30);
         LinearLayout k = Look.card(c, 0);
         Look.line(k, R.drawable.i_forward, "Send an invitation", "Send it through any app. Afterward, you compare four words on a call.", Look.small(on, R.drawable.i_next, R.color.dim),
             () -> name(on, "Who is it for?", "Create invitation", n -> invite(n, true)));
@@ -102,7 +102,7 @@ final class Add extends Page {
 
     /** Whoever shows the code of their server by mistake is told so while the camera is still on. */
     private static String invitation(String code) throws Core.Problem {
-        if (!code.toLowerCase(java.util.Locale.ROOT).startsWith("allo1")) throw new Core.Problem("This isn't an invitation. On their "
+        if (!code.toLowerCase(java.util.Locale.ROOT).startsWith("allo1")) throw new Core.Problem("This isn’t an invitation. On their "
             + "phone, tap Add someone, then Show my code.");
         return code;
     }

@@ -525,13 +525,13 @@ impl Calls {
         let d = {
             let mut r = lock(&self.room);
             if r.busy() {
-                return Err("You're already in a call.".into());
+                return Err("You’re already in a call.".into());
             }
             (r.live, r.side) = (None, None);
             let due = millis() + u64::from(after) * 1000;
             r.trial = Some(Trial { block: block.clone(), due, late: 0, state: "", why: "" });
             self.changed(&mut r);
-            r.desk.clone().ok_or("This server doesn't support calls.")?
+            r.desk.clone().ok_or("This server doesn’t support calls.")?
         };
         *lock(&d.rang) = Some(Instant::now());
         desk::ring_later(&d.line, &block, after).map_err(|e| e.to_string())
@@ -586,7 +586,7 @@ impl Calls {
         if let Some(l) = r.live.as_mut().filter(|l| !l.is_over()) {
             second = l.n != n && l.call.state() == State::Talking && free;
             if !second && (l.n != n || l.call.state() != State::Incoming) {
-                return Err("You're already in a call.".into());
+                return Err("You’re already in a call.".into());
             }
             if !second {
                 // They are calling at this moment, perhaps without a sound here yet. So both want the same.
@@ -597,7 +597,7 @@ impl Calls {
                 return Ok(());
             }
         }
-        let d = r.desk.clone().ok_or("This server doesn't support calls.")?;
+        let d = r.desk.clone().ok_or("This server doesn’t support calls.")?;
         let once = Once::new(&mut random);
         let ring = Ring::new(&once, &mut random);
         // It is written down before anything is sent, like all that uses the keys of the conversation.
@@ -889,7 +889,7 @@ impl Calls {
     /// All commands that begin with `call-`.
     pub fn command(self: &Arc<Calls>, args: &[Vec<u8>]) -> Out {
         let word = |i: usize| args.get(i).and_then(|b| std::str::from_utf8(b).ok()).unwrap_or_default();
-        let num = |i: usize| word(i).parse::<u64>().map_err(|_| "This isn't a number.".to_string());
+        let num = |i: usize| word(i).parse::<u64>().map_err(|_| "This isn’t a number.".to_string());
         let yes = |i: usize| word(i) == "1";
         let bytes = |i: usize| args.get(i).map(|b| &b[..]).unwrap_or_default();
         let ok = || Ok(b"{}".to_vec());
@@ -961,7 +961,7 @@ impl Calls {
             "call-settings" => {
                 let mut r = lock(&self.room);
                 if args.len() > 2 {
-                    let d = r.desk.clone().ok_or("This server doesn't support calls.")?;
+                    let d = r.desk.clone().ok_or("This server doesn’t support calls.")?;
                     let flags = if yes(1) { RELAYED } else { 0 } | if yes(2) { THRIFTY } else { 0 };
                     d.shared.keep.write(&[(SETTINGS.into(), Some(vec![flags]))]).map_err(|e| e.to_string())?;
                     r.flags = flags;
@@ -985,7 +985,7 @@ impl Calls {
             "call-try" => self.try_out(num(1)?.min(120) as u8).and_then(|()| ok()),
             // How it is with the connection that rings (`bell`), and looking after it.
             "call-bell" => {
-                let d = lock(&self.room).desk.clone().ok_or("This server doesn't support calls.")?;
+                let d = lock(&self.room).desk.clone().ok_or("This server doesn’t support calls.")?;
                 Ok(d.bell.show(num(1)?, Duration::from_millis(num(2)?.min(3_600_000))).into_bytes())
             }
             // For tests in an emulator (`bell::STOPPED`).

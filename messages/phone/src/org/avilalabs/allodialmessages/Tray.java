@@ -310,7 +310,7 @@ final class Tray extends FrameLayout {
         // One file says how large it is by itself.
         size.setVisibility(all.size() == 1 && all.get(0).file && waits == null ? GONE : VISIBLE);
         String f = Storage.size(full), l = Storage.size(less);
-        size.setText(waits != null ? "Sends when it's ready" : !known ? "Getting ready" : !photo ? f : original ? "Original size, " + f : "Smaller, " + l);
+        size.setText(waits != null ? "Sends when it’s ready" : !known ? "Getting ready" : !photo ? f : original ? "Original size, " + f : "Smaller, " + l);
         size.setClickable(known && photo);
         size.setTextColor(known && photo ? ink.accent : ink.dim);
         size.setContentDescription(!known || !photo ? size.getText() : original ? "Original size, " + f + ". Tap for smaller, " + l : "Smaller, " + l

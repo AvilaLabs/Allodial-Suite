@@ -83,7 +83,7 @@ final class People extends Page {
         t.setTextSize(24);
         t.setGravity(Gravity.CENTER);
         Look.add(empty, t, 26);
-        TextView m = say(empty, "Scan each other's codes in person, or send an invitation.", 10);
+        TextView m = say(empty, "Scan each other’s codes in person, or send an invitation.", 10);
         m.setGravity(Gravity.CENTER);
         Look.add(empty, Look.pill(on, Look.FULL, "Add someone", () -> on.push(new Add(on))), 26);
         empty.setVisibility(View.GONE);
@@ -177,7 +177,7 @@ final class People extends Page {
     @Override void update(JSONObject s) {
         // After a start the list is there before the state is.
         if (s.has("own")) version.setText(s.optBoolean("own") ? "Early version, not yet reviewed"
-            : "Test version with public keys. Don't share anything private.");
+            : "Test version with public keys. Don’t share anything private.");
         // A short gap isn't worth a word. The list would only move for it.
         boolean away = !s.optBoolean("online");
         if (away && offline == 0) {
@@ -242,7 +242,7 @@ final class People extends Page {
 
     private void said() {
         boolean show = offline > 0 && android.os.SystemClock.uptimeMillis() - offline > 4000;
-        if (show) line.setText("No connection. Messages will send when you're back online.");
+        if (show) line.setText("No connection. Messages will send when you’re back online.");
         line.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
@@ -751,7 +751,7 @@ final class People extends Page {
             case "invited" -> "Invitation sent";
             case "answered" -> "Waiting for their phone";
             case "waiting" -> p.optBoolean("asked") ? "Request sent" : "Waiting for their phone";
-            case "out" -> "You're not in this group";
+            case "out" -> "You’re not in this group";
             case "group" -> "";
             case "used" -> "Someone else used this invitation";
             case "expired" -> "The invitation has expired";
@@ -854,10 +854,10 @@ final class People extends Page {
                 own ? "If your phone is hacked, the attacker can read your messages. If you enter your key on it, they can get that too."
                     : "If your phone is hacked, the attacker can read your messages. They can\'t get the key on your signing device.",
                 "The other person can share your messages or take screenshots, even of disappearing ones.",
-                own ? "Anyone who has your key can act as you. The app doesn't store it."
+                own ? "Anyone who has your key can act as you. The app doesn’t store it."
                     : "This phone uses public test words. Anyone can read what you write.",
-                "The server can't see who you talk to. It can see your IP address and when the app is open.",
-                "Messages are stored only on your phones. Your key can't restore them if you lose yours.",
+                "The server can’t see who you talk to. It can see your IP address and when the app is open.",
+                "Messages are stored only on your phones. Your key can’t restore them if you lose yours.",
                 "This app hasn\'t had an outside review yet."})
                 say(c, s, 14);
             return Look.scroll(c);

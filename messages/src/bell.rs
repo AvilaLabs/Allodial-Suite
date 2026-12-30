@@ -69,7 +69,7 @@ impl Phone {
             .values()
             .filter(|e| e.mine && matches!(e.what(), Some(What::Call { .. })) && c.state(e) != State::Arrived);
         if unheard.count() >= UNHEARD {
-            return Err("Their phone hasn't been online for a long time.");
+            return Err("Their phone hasn’t been online for a long time.");
         }
         let id = ring[..16].try_into().expect("16");
         let what = What::Call { ring: Some(Box::new(*ring)), video, ended: Ended::Open, seconds: 0 };

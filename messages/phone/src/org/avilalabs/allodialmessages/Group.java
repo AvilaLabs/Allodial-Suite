@@ -68,7 +68,7 @@ final class Group extends Page {
         Look.add(in, title, 14);
         if (!here) {
             boolean asked = p.optBoolean("asked"), waits = p.optString("standing").equals("waiting");
-            say(in, asked ? "Request sent. An admin has to let you in." : "You're not in this group.", 8).setGravity(Gravity.CENTER);
+            say(in, asked ? "Request sent. An admin has to let you in." : "You’re not in this group.", 8).setGravity(Gravity.CENTER);
             LinearLayout k = Look.card(in, 22);
             // What we are still on the way into has to be left, and nothing else is there to delete.
             if (waits) red(k, "Cancel request", () -> on.act(() -> Core.run("group-leave", n, ""), r -> on.only(new People(on))));
@@ -235,7 +235,7 @@ final class Group extends Page {
 
     private void times(int now) {
         Sheet s = new Sheet(on, "Disappearing messages");
-        Look.add(s.in, Look.text(on, "New messages are deleted from everyone's phone after this time. People can still take screenshots.",
+        Look.add(s.in, Look.text(on, "New messages are deleted from everyone’s phone after this time. People can still take screenshots.",
             14.5f, R.color.mid), 8);
         for (int i = 0; i < Talk.TIMES.length; i++) {
             int seconds = Talk.TIMES[i];

@@ -62,7 +62,7 @@ final class Core {
     /** The window and the service may both ask for it, and only the first does something. */
     static synchronized void open(Context c) throws Problem {
         File folder = new File(c.getNoBackupFilesDir(), "messages");
-        if (!folder.isDirectory() && !folder.mkdirs()) throw new Problem("There's no storage available.");
+        if (!folder.isDirectory() && !folder.mkdirs()) throw new Problem("There’s no storage available.");
         run("open", folder.getPath(), key("notes"));
         Calls.begin(c);
     }
@@ -85,7 +85,7 @@ final class Core {
             m.init(k);
             return m.doFinal(("allodial-suite/v0/messages/" + what).getBytes(StandardCharsets.US_ASCII));
         } catch (GeneralSecurityException | java.io.IOException e) {
-            throw new Problem("This phone's secure storage isn't working.");
+            throw new Problem("This phone’s secure storage isn’t working.");
         }
     }
 }

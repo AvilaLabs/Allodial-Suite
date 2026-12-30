@@ -1323,14 +1323,14 @@ impl Phone {
             return Err("You need another person for this.");
         }
         if is_group(n) {
-            return Err("This doesn't work in a group.");
+            return Err("This doesn’t work in a group.");
         }
         self.here(n)
     }
 
     /// Where a conversation is, for what also goes with notes to oneself.
     pub(crate) fn here(&self, n: u32) -> Result<usize, Problem> {
-        self.contacts.iter().position(|c| c.n == n).ok_or("That contact doesn't exist.")
+        self.contacts.iter().position(|c| c.n == n).ok_or("That contact doesn’t exist.")
     }
 
     pub fn contact(&self, n: u32) -> Option<&Contact> {
@@ -1438,7 +1438,7 @@ impl Phone {
 
     /// The one who invited scans the second code.
     pub fn scan_confirm(&mut self, n: u32, letters: &str) -> Result<bool, Problem> {
-        let code = invite::read_confirm(letters).ok_or("This isn't the code on the other phone.")?;
+        let code = invite::read_confirm(letters).ok_or("This isn’t the code on the other phone.")?;
         let i = self.at(n)?;
         let c = &mut self.contacts[i];
         if !c.first {
@@ -1845,9 +1845,9 @@ impl Phone {
         let q = self.proof_request(n, id).ok_or("There is no open question.")?;
         let signature = match answer {
             None => None,
-            Some(a) if !q.fits(a, Some(&self.me.watches[0])) => return Err("This isn't your device's answer to it."),
+            Some(a) if !q.fits(a, Some(&self.me.watches[0])) => return Err("This isn’t your device’s answer to it."),
             Some(Answer::Signature(s)) => Some(*s),
-            Some(_) => return Err("This isn't the right code."),
+            Some(_) => return Err("This isn’t the right code."),
         };
         let i = self.at(n)?;
         let e = self.contacts[i].entry_mut(id).expect("just seen");
@@ -1875,7 +1875,7 @@ impl Phone {
 
     pub fn start_game(&mut self, n: u32, kind: u8, begins: Begins, now: u64, random: Random) -> Result<Id, Problem> {
         let i = self.at(n)?;
-        games::name(kind).ok_or("This version doesn't have this game.")?;
+        games::name(kind).ok_or("This version doesn’t have this game.")?;
         let (mut id, mut dice) = ([0; 16], [0; 32]);
         random(&mut id);
         random(&mut dice);
@@ -1896,7 +1896,7 @@ impl Phone {
             return Err("This game is played in rounds.");
         }
         let m = e.and_then(|e| e.play.as_ref()).map_or(m.to_vec(), |p| p.cover(side, &own, m.to_vec()));
-        self.make_move(i, &game, side, m, &own, now).ok_or("The rules don't allow this now.")?;
+        self.make_move(i, &game, side, m, &own, now).ok_or("The rules don’t allow this now.")?;
         self.after_move(i, &game, side, &own, now);
         let play = self.contacts[i].entry_mut(&game).and_then(|e| e.play.as_mut());
         if let Some(p) = play {
@@ -1952,7 +1952,7 @@ impl Phone {
     /// Hides our ships in a game of sea battle.
     pub fn hide(&mut self, n: u32, game: Id, fleet: [u8; 5], now: u64) -> Result<(), Problem> {
         let own = self.own(self.at(n)?, &game);
-        self.play(n, game, &games::hidden(&own, &fleet).ok_or("The ships don't fit like this.")?, now)
+        self.play(n, game, &games::hidden(&own, &fleet).ok_or("The ships don’t fit like this.")?, now)
     }
 
     /// Begins a round against the clock. `ms` is the time by the clock of this phone, in milliseconds.
@@ -2196,7 +2196,7 @@ impl Phone {
     pub fn want(&mut self, n: u32, id: &Id) -> Result<(), Problem> {
         let i = self.here(n)?;
         let e = self.contacts[i].entry_mut(id).ok_or("This message no longer exists.")?;
-        let f = e.file().ok_or("This isn't a file.")?.clone();
+        let f = e.file().ok_or("This isn’t a file.")?.clone();
         e.wanted = true;
         for h in &f.parts {
             let name = piece_name(&f.seal(), h);
@@ -3142,7 +3142,7 @@ impl Phone {
         let i = self.one_person(n)?;
         let of = Invitation::of(wallet, invitation).filter(|i| row.is_none_or(|r| r.key == i.known));
         if wallet == CHAT || kin::context_in(wallet, "chat/").is_none() || of.is_none() || way.len() > WAY_MOST {
-            return Err("This isn't an invitation for another app.");
+            return Err("This isn’t an invitation for another app.");
         }
         let c = &mut self.contacts[i];
         if !c.kin.may_ask(wallet, now) {
@@ -3164,7 +3164,7 @@ impl Phone {
             Some(row.holds(wallet, &context, &owners))
         });
         if good != Some(true) {
-            return Err("Your device hasn't signed for that key.");
+            return Err("Your device hasn’t signed for that key.");
         }
         let bytes = row.write();
         if c.kin.own(wallet, row) {
@@ -3230,14 +3230,14 @@ impl Phone {
     pub fn moved(&mut self, ns: &[u32], a: &Answer) -> Result<(), Problem> {
         let all = ns.iter().map(|n| self.here(*n)).collect::<Result<Vec<_>, _>>()?;
         let names: Vec<String> = all.iter().map(|i| self.contacts[*i].context.clone()).collect();
-        let Answer::Replaced(rows) = a else { return Err("This isn't the right code.") };
+        let Answer::Replaced(rows) = a else { return Err("This isn’t the right code.") };
         let ours = |(name, row): (&String, &Both)| {
             row.key == self.me.branch.at(name).point && row.half == self.me.branch.half(name)
         };
         let good = names.iter().zip(rows).all(ours);
         let q = Request::Replace { names, generation: self.me.generation };
         if !good || !q.fits(a, Some(&self.me.watches[0])) {
-            return Err("This isn't your device's answer to it.");
+            return Err("This isn’t your device’s answer to it.");
         }
         for (i, row) in all.into_iter().zip(rows) {
             let c = &mut self.contacts[i];

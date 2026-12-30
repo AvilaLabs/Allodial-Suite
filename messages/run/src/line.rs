@@ -47,7 +47,7 @@ impl Line {
     fn connect(&self) -> Result<BufReader<TcpStream>> {
         let mut all = self.address.to_socket_addrs().map_err(|_| Fail::Host("there is no such address".into()))?;
         let a = all.find(|a| a.ip().is_loopback());
-        let a = a.ok_or_else(|| Fail::Host("needs its code, since an address alone can't be protected".into()))?;
+        let a = a.ok_or_else(|| Fail::Host("needs its code, since an address alone can’t be protected".into()))?;
         let s = TcpStream::connect_timeout(&a, Duration::from_secs(5)).map_err(trouble)?;
         s.set_read_timeout(Some(Duration::from_secs(20))).map_err(trouble)?;
         s.set_write_timeout(Some(Duration::from_secs(20))).map_err(trouble)?;

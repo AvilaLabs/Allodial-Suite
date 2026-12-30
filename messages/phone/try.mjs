@@ -411,7 +411,7 @@ all: try {
 
   console.log('\nIs it really Ben?');
   await press('Verify', 1500);
-  if (!find(/^Ask Ben/)) await press(/^Check that it's really Ben/, 1200);
+  if (!find(/^Ask Ben/)) await press(/^Check that it’s really Ben/, 1200);
   await picture('9-check');
   await press(/^Your question/, 900); await type('Is this your new number?'); await noKeys();
   await press(/^Ask Ben/, 1500);
@@ -438,7 +438,7 @@ all: try {
   await keyboard(); await picture('11-keyboard'); await press(/^Learned words/, 1500); await picture('12-learned');
   await down('Delete all'); await press('Delete all', 1200); await press('Delete', 1500);
   check('all of it can be deleted', !find(/zorblat/i) && find(/^(Learned words|Words you use)/));
-  await keyboard(); await press(/^The phone's own/, 900); await ben1(); await press('Message', 1800);
+  await keyboard(); await press(/^The phone’s own/, 900); await ben1(); await press('Message', 1800);
   check('whoever wants the one of the phone gets it', theirs() && !keys());
   await back(900); await keyboard(); await press(/^Allodial/, 900);
   await ben1(); await press('Message', 1300);

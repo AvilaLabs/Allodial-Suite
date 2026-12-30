@@ -691,7 +691,7 @@ public final class CallPage extends Activity implements Calls.Seer {
     /** What is sent in the place of answering. */
     private void words() {
         android.widget.PopupMenu m = new android.widget.PopupMenu(this, offer, Gravity.CENTER_HORIZONTAL);
-        String[] all = {"I can't talk now. What is it?", "I'll call you back.", "I'm on my way."};
+        String[] all = {"I can’t talk now. What is it?", "I’ll call you back.", "I’m on my way."};
         for (String w : all) m.getMenu().add(w);
         m.getMenu().add("Other message…");
         m.setOnMenuItemClickListener(i -> {
@@ -704,7 +704,7 @@ public final class CallPage extends Activity implements Calls.Seer {
                     JSONObject p = Person.find(Core.json("state"), n);
                     Core.json("write", n, w, "", 0, p == null ? 0 : p.optInt("gone"));
                 } catch (Core.Problem e) {
-                    Calls.MAIN.post(() -> android.widget.Toast.makeText(getApplicationContext(), "The message couldn't be sent.", android.widget.Toast.LENGTH_LONG).show());
+                    Calls.MAIN.post(() -> android.widget.Toast.makeText(getApplicationContext(), "The message couldn’t be sent.", android.widget.Toast.LENGTH_LONG).show());
                 }
             }, "words").start();
             else startActivity(new Intent(this, MainActivity.class).setAction(Intent.ACTION_MAIN).putExtra("n", n).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -888,7 +888,7 @@ public final class CallPage extends Activity implements Calls.Seer {
             if (!lost) root.postDelayed(clock, left);
         }
         line.setText(switch (s.optString("state")) {
-            case "calling" -> lost ? "Can't reach their phone" : "Calling";
+            case "calling" -> lost ? "Can’t reach their phone" : "Calling";
             case "rings" -> "Ringing";
             case "incoming" -> s.optBoolean("trial") ? "This phone rings" : s.optBoolean("video") ? "Video call" : "Voice call";
             case "talking" -> {
@@ -902,7 +902,7 @@ public final class CallPage extends Activity implements Calls.Seer {
                 case "missed" -> s.optBoolean("caller") ? "No answer" : "Missed call";
                 case "declined" -> "Declined";
                 case "busy" -> "In another call";
-                case "failed" -> s.optBoolean("caller") ? "Couldn't reach their phone" : "Not connected";
+                case "failed" -> s.optBoolean("caller") ? "Couldn’t reach their phone" : "Not connected";
                 default -> "Call ended";
             };
         });
@@ -1210,7 +1210,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         super.onRequestPermissionsResult(request, names, results);
         if (request == ANSWER && Calls.has(this, Manifest.permission.RECORD_AUDIO)) answer(s.optBoolean("video"));
         else if (request == PICTURE && Calls.has(this, Manifest.permission.CAMERA)) pictures();
-        else hint.setText(request == ANSWER ? "Allow the microphone so they can hear you." : "Messages doesn't have permission to use "
+        else hint.setText(request == ANSWER ? "Allow the microphone so they can hear you." : "Messages doesn’t have permission to use "
             + "the camera.");
         hint.setVisibility(View.VISIBLE);
     }

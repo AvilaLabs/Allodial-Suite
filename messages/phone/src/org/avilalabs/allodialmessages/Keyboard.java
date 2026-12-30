@@ -53,10 +53,10 @@ final class Keyboard extends Page {
         int spread = Offer.spread(on);
         shown = now();
         LinearLayout k = Look.card(c, 18);
-        choice(k, "Allodial", spread == 2 ? "Used in Messages and your other apps" : "Used only in Messages, so your phone's keyboard "
-            + "doesn't see your messages",
+        choice(k, "Allodial", spread == 2 ? "Used in Messages and your other apps" : "Used only in Messages, so your phone’s keyboard "
+            + "doesn’t see your messages",
             ours, Board.OURS);
-        choice(k, "The phone's own", "It can see what you type here", !ours, Board.PHONES);
+        choice(k, "The phone’s own", "It can see what you type here", !ours, Board.PHONES);
         String why = on.board.chosen() == Board.AUTO ? on.board.why() : null;
         if (why != null) say(c, why, 12);
         if (!ours) {
@@ -66,7 +66,7 @@ final class Keyboard extends Page {
             phone(c, spread);
             return;
         }
-        TextView t = say(c, "For voice typing or GIFs, hold the comma and slide to the small keyboard. That switches to your phone's "
+        TextView t = say(c, "For voice typing or GIFs, hold the comma and slide to the small keyboard. That switches to your phone’s "
             + "keyboard once.", 14);
         t.setTextSize(14);
         t.setTextColor(on.getColor(R.color.dim));
@@ -116,7 +116,7 @@ final class Keyboard extends Page {
         r.setSelected(spread == 2);
         if (spread == 2) Look.line(k, 0, "Use another keyboard", "Choose from the keyboards on your phone",
             Look.small(on, R.drawable.i_next, R.color.dim), () -> on.board.pick());
-        if (spread > 0) Look.line(k, 0, "Turn off for other apps", "You'll still have it in Messages", Look.small(on, R.drawable.i_next, R.color.dim), () -> {
+        if (spread > 0) Look.line(k, 0, "Turn off for other apps", "You’ll still have it in Messages", Look.small(on, R.drawable.i_next, R.color.dim), () -> {
             off = true;
             Offer.androids(on);
         });
@@ -180,7 +180,7 @@ final class Keyboard extends Page {
             all.addView(Look.scroll(c));
             say(c, "This is stored in an encrypted file on this phone.", 12);
             if (!b.fine()) {
-                TextView t = say(c, "The file can't be opened, so the keyboard has stopped learning. Delete it to start over.", 10);
+                TextView t = say(c, "The file can’t be opened, so the keyboard has stopped learning. Delete it to start over.", 10);
                 t.setTextColor(on.getColor(R.color.red));
             }
             int touches = 0, pairs = 0, used = 0;
@@ -207,7 +207,7 @@ final class Keyboard extends Page {
             }
             Look.add(c, Look.pill(on, Look.SOFT, "Delete all", () -> {
                 Sheet s = new Sheet(on, "Delete learned words?");
-                Look.add(s.in, Look.text(on, "The keyboard starts over from scratch. This can't be undone.", 15, R.color.mid), 8);
+                Look.add(s.in, Look.text(on, "The keyboard starts over from scratch. This can’t be undone.", 15, R.color.mid), 8);
                 Look.add(s.in, Look.pill(on, Look.FULL, "Delete", () -> {
                     s.close();
                     b.delete();
