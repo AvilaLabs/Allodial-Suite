@@ -5,9 +5,8 @@
 :is(.start, #app) { container-type: size; color: var(--ink); transition: background-color .7s var(--ease), color .7s var(--ease); }
 :is(.start, #app).key { color-scheme: dark; --main: #0f0d0c; --side: #171412; --on: #2a2522; --line: #3a332f; --ink: #f2efed; --mid: #c2bab5; --dim: #9a918b; --accent: var(--key); }
 
-.mark { color: var(--key); }
-.mark { display: inline-block; width: 28px; height: 28px; }
-.mark svg { display: block; width: 100%; height: 100%; }
+.opened .mark { display: inline-block; color: var(--key); }
+.opened .mark svg { display: block; width: 100%; height: 100%; }
 
 /* How the pages stand in an app. */
 .start .card { width: min(504px, calc(100% - 48px)); padding: 76px 0 28px; text-wrap: pretty; }
@@ -60,11 +59,11 @@
 }
 
 /* A sheet with twelve words written by hand. */
-.sheet svg { display: block; width: 300px; }
-.sheet .page { fill: var(--side); stroke: var(--line); stroke-width: 1.5; stroke-linejoin: round; }
-.sheet .head { stroke: var(--dim); stroke-width: 3; stroke-linecap: round; opacity: .5; }
-.sheet .n { stroke: var(--dim); stroke-width: 2; stroke-linecap: round; opacity: .6; }
-.sheet .w { fill: none; stroke: var(--key); stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 1; animation: written .3s var(--late) ease-out backwards; }
+:where(.start, #app) .sheet svg { display: block; width: 300px; }
+:where(.start, #app) .sheet .page { fill: var(--side); stroke: var(--line); stroke-width: 1.5; stroke-linejoin: round; }
+:where(.start, #app) .sheet .head { stroke: var(--dim); stroke-width: 3; stroke-linecap: round; opacity: .5; }
+:where(.start, #app) .sheet .n { stroke: var(--dim); stroke-width: 2; stroke-linecap: round; opacity: .6; }
+:where(.start, #app) .sheet .w { fill: none; stroke: var(--key); stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: 1; animation: written .3s var(--late) ease-out backwards; }
 @keyframes written { from { stroke-dashoffset: 1; opacity: 0; } to { stroke-dashoffset: 0; opacity: 1; } }
 @container (max-width: 560px) { .sheet svg { width: 172px; } }
 
@@ -100,7 +99,7 @@
 /* Phones that aren't as high. */
 @container (max-width: 560px) and (max-height: 790px) {
   .scene .draw:has(.sheet) { height: 124px; margin: 0 0 8px; }
-  .sheet svg { width: 112px; }
+  :where(.start, #app) .sheet svg { width: 112px; }
   .scene .says { gap: 8px; }
   .card.scene p { line-height: 1.5; }
 }
@@ -119,7 +118,7 @@
   .card.scene .actions { padding-top: 6px; }
   .scene .draw:has(.sheet) { height: 92px; margin: 0 0 6px; }
   .scene .draw:has(.opened) { height: 140px; }
-  .sheet svg { width: 88px; }
+  :where(.start, #app) .sheet svg { width: 88px; }
   .opened .mark { width: 104px; height: 104px; }
 }
 /* "Nobody can reset it" has to be on the screen as a whole, so on a small phone it goes without the drawing. */
@@ -131,7 +130,7 @@
 
 /* ---- the pages of web/first.js, with what is drawn by web/keyart.js ---- */
 :is(.start, #app) { --point: #e39468; }
-.points { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+:where(.start, #app) .points { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
 .card .strong { color: var(--ink); }
 
 .login { position: relative; width: 300px; height: 246px; }
@@ -168,12 +167,12 @@
 
 .keyland.forms li { opacity: 0; transition: opacity .3s; }
 .keyland.forms li.there { opacity: 1; }
-.why { list-style: none; padding: 0; display: grid; gap: 12px; margin: 6px 0; }
-.why li { display: grid; grid-template-columns: 44px 1fr; gap: 14px; align-items: center; font-size: 15px; line-height: 1.45; color: var(--mid); }
-.why strong { font-weight: 500; color: var(--ink); }
-.why svg { width: 44px; color: var(--dim); }
-.why .mine { stroke: var(--key); }
-.why g.mine[stroke=none] { stroke: none; fill: var(--key); }
+:where(.start, #app) .why { list-style: none; padding: 0; display: grid; gap: 12px; margin: 6px 0; }
+:where(.start, #app) .why li { display: grid; grid-template-columns: 44px 1fr; gap: 14px; align-items: center; font-size: 15px; line-height: 1.45; color: var(--mid); }
+:where(.start, #app) .why strong { font-weight: 500; color: var(--ink); }
+:where(.start, #app) .why svg { width: 44px; color: var(--dim); }
+:where(.start, #app) .why .mine { stroke: var(--key); }
+:where(.start, #app) .why g.mine[stroke=none] { stroke: none; fill: var(--key); }
 
 /* Somebody else's site, so it doesn't look like us. */
 .shop { width: 300px; border-radius: 16px; overflow: hidden; background: #f4f1ea; color: #23201c; }
@@ -184,7 +183,7 @@
 .shop code { font: 16px ui-monospace, 'DejaVu Sans Mono', monospace; }
 .withkey { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 50px; border-radius: 99px; background: #1a110c; color: #f6c5a6; font-size: 14.5px; font-weight: 500; white-space: nowrap; }
 
-.caption { font-size: 12.5px; color: var(--dim); text-align: center; margin-top: 26px; text-wrap: balance; }
+:where(.start, #app) .caption { font-size: 12.5px; color: var(--dim); text-align: center; margin-top: 26px; text-wrap: balance; }
 .scene .draw { position: relative; }
 @container (min-width: 561px) {
   .on-sites .draw { height: min(640px, 84cqh); margin: 0 -24px 0 -56px; }
@@ -199,7 +198,7 @@
   .card.on-sites { overflow: visible; }
   .scene .draw:has(.sites) { height: 366px; margin: -72px -22px 6px; padding: 60px 10px 18px; overflow: hidden; mask-image: linear-gradient(#0000, #000 17%, #000 calc(100% - 14px), #0000); }
   .scene .draw:has(.sheet) { height: 128px; margin: 0 0 8px; }
-  .sheet svg { width: 116px; }
+  :where(.start, #app) .sheet svg { width: 116px; }
   .scene .draw:has(.keyland) { height: auto; margin: 0 0 6px; }
   .on-words .draw .keyland { margin: 6px auto; width: min(372px, 100%); }
   .on-opened .draw:has(.opened) { height: 112px; margin: 0 0 4px; }
@@ -218,7 +217,7 @@
   .scene .draw:has(.sites) { height: 280px; }
   .scene .draw:has(.login), .scene .draw:has(.shop) { height: 226px; }
   :is(.login, .shop) { zoom: .88; }
-  .why { gap: 8px; } .why li { font-size: 14px; }
+  :where(.start, #app) .why { gap: 8px; } :where(.start, #app) .why li { font-size: 14px; }
   .on-opened .draw:has(.opened) { height: 102px; }
 }
 @container (max-width: 560px) and (max-height: 700px) {
@@ -231,14 +230,14 @@
   .on-words.scene .note { font-size: 12px; }
   .scene .draw:has(.sites) { height: 236px; margin-top: -58px; padding-top: 52px; }
   .scene .draw:has(.sheet) { height: 84px; margin: 0; }
-  .sheet svg { width: 78px; }
+  :where(.start, #app) .sheet svg { width: 78px; }
   .card:not(.scene) h1 { font-size: 23px; }
   .card:not(.scene) p { font-size: 14px; line-height: 1.45; }
   .card:has(.pad) { gap: 6px; }
   .card .hint { min-height: 18px; }
   .pad { gap: 6px; margin-top: 0; }
   .on-opened .draw:has(.opened) { display: none; }
-  .why { gap: 6px; } .why li { font-size: 13px; grid-template-columns: 34px 1fr; gap: 10px; line-height: 1.4; } .why svg { width: 34px; }
+  :where(.start, #app) .why { gap: 6px; } :where(.start, #app) .why li { font-size: 13px; grid-template-columns: 34px 1fr; gap: 10px; line-height: 1.4; } :where(.start, #app) .why svg { width: 34px; }
 }
 @container (max-width: 560px) and (max-height: 620px) { .scene .draw:has(.sheet) { display: none; } }
 @media (prefers-reduced-motion: reduce) { .sheet .w, .opened .sign svg, .keyland * { animation: none !important; } .sites *, .login *, .keyland *, .says > *, .start, #app { transition: none !important; } }

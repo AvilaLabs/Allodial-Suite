@@ -140,6 +140,12 @@ function books(b, x, y) {
     if (p && q) people.set(id, p === q ? p : person(o, p, q));
     else { const left = p || q; if (!o || (left !== o && (left.gone ? touched(bare(o), bare(left)) : touched(o, left)))) people.set(id, left); } // even one that is put away, if it was edited before
   }
+  // One side joined somebody with a person whom the other side deleted, or joined the other way round. Each left the last one to the other, so one stays.
+  const joined = (d, p, q) => d.people.get(p)?.into === q && d.people.has(q) && !d.people.get(q).gone, left = (d, p, q) => d.people.has(p) && !d.people.get(p).gone && !!d.people.get(q)?.gone;
+  for (const id of [...people.keys()].sort(order)) {
+    const p = people.get(id), q = p.gone && p.into ? people.get(p.into) : null;
+    if (q?.gone && ((joined(x, id, q.id) && left(y, id, q.id)) || (joined(y, id, q.id) && left(x, id, q.id)))) people.set(q.id, bare(q));
+  }
   const labels = new Map(), used = new Set(), twins = new Map();
   for (const p of people.values()) for (const l of p.labels) used.add(l);
   for (const id of new Set([...x.labels.keys(), ...y.labels.keys()])) {

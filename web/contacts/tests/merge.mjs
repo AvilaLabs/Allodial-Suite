@@ -96,6 +96,14 @@ t.say(`${N} merges, ${looked} fields looked at, ${clashes} changed on both sides
   t.same('two lines of a note', m([W({ note: 'ONE\ntwo' })], [W({ note: 'one\ntwo\nthree' })]).note, 'ONE\ntwo\nthree');
   t.same('deleted and edited', [m([], [W({ note: 'x' })])].map((r) => [r.gone, r.note]), [[undefined, 'x']]);
   t.same('put away and edited', [m([W({ gone: 5 })], [W({ note: 'x' })])].map((r) => [r.gone, r.note]), [[undefined, 'x']]);
+  // Two who are the same, joined on two computers. Whoever stays on the one is the one that goes on the other, and still one has to stay.
+  const two = [F.with(p, { id: 'a' }), F.with(p, { id: 'b' })], join = (stays, goes) => [C.same.join([stays, goes]), F.with(goes, { gone: 7, into: stays.id })], here = (x, y, base = two) => { const [B, X, Y] = [base, x, y].map((l) => book(...l)), l = (z) => [...F.read(z).people.values()].filter((q) => !q.gone).map((q) => q.id); t.same('the other way round', l(C.merge(B, Y, X)), l(C.merge(B, X, Y))); return l(C.merge(B, X, Y)); }, [a, b] = two;
+  t.same('joined both ways', here(join(a, b), join(b, a)).length, 1);
+  t.same('joined the same way', here(join(a, b), join(a, b)), ['a']);
+  t.same('joined here and the one that stays deleted there', here(join(a, b), [F.with(a, { gone: 5 }), b]).length, 1);
+  t.same('joined, and then deleted', here([F.with(a, { gone: 9 }), F.with(b, { gone: 7, into: 'a' })], join(a, b)), []);
+  t.same('both deleted', here([F.with(a, { gone: 5 }), b], [a, F.with(b, { gone: 5 })]), []);
+  const c = F.with(p, { id: 'c' }); t.same('three in a ring', here([...join(a, b), c], [a, ...join(b, c)], [a, b, c]).length >= 1, true);
   t.same('both add the same number', m([W({ tel: [...p.tel, { id: 'u', label: 'work', value: '9' }] })], [W({ tel: [...p.tel, { id: 'v', label: 'work', value: '9' }] })]).tel.map((i) => i.id), ['t', 'u']);
 }
 t.end();
