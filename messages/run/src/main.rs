@@ -21,6 +21,7 @@ ask|N|ABOUT | prove|N|ID|1 | approve | refuse
 game|N|KIND|0 | play|N|ID|MOVE IN HEX | hide|N|ID|SHIPS IN HEX | game-at|N|ID|MOVE | watched|N|ID
 round|N|ID | found|N|ID|WORD | round-over
 code|LETTERS | scan|PICTURE.pgm
+call-small|KIND|@PATH      in a call: 1 is a reaction and 3 is a drawing. call-smalls fetches what came
 calls|PORT|ADDRESS:PORT      a page for the browser of this computer, and where the other one can reach it directly if that may be
 echo|voice|CODEC            answers each call and sends back what comes, with the voice or `quiet`, and only with h264, hevc or av1 if it says so
 echo|said                   how even the pictures of the last calls were
@@ -107,7 +108,7 @@ fn person(folder: &str, host: &str, n: &str, name: &str, pace: &str) -> Result<(
             ["save", n, id, path] => run(&["whole", n, id])
                 .and_then(|b| std::fs::write(path, b).map_err(|e| e.to_string()))
                 .map(|()| b"{}".to_vec()),
-            ["file" | "attach" | "voice" | "set-face", ..] => parts
+            ["file" | "attach" | "voice" | "set-face" | "call-small", ..] => parts
                 .iter()
                 .map(|p| match p.strip_prefix('@') {
                     Some(path) => std::fs::read(path).map_err(|e| e.to_string()),

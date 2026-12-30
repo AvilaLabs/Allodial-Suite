@@ -18,7 +18,7 @@ use suite_calls::call::{Call, State, Way, Why};
 use suite_calls::ear::RATE;
 use suite_calls::keys::{Once, Ring};
 use suite_calls::note::{Blank, Can, Codec};
-use suite_calls::MS;
+use suite_calls::{small, MS};
 use suite_core::crypto::{sha256, BLOCK};
 use suite_core::tunnel;
 use suite_host::calls as desk;
@@ -869,6 +869,28 @@ impl Calls {
         match word(0) {
             "call-start" => self.call(num(1)? as u32, yes(2)).and_then(|()| ok()),
             "call-state" => self.wait(num(1)?, num(2)?),
+            // Something small to do together: its kind and its content. For a reaction that is only which one.
+            "call-small" => {
+                let what = num(1)?.min(255) as u8;
+                let sent = self.live(|l, now| {
+                    Ok(match *bytes(2) {
+                        [which] if what == small::REACTION => l.call.react(which, now),
+                        _ => l.call.small(what, bytes(2), now),
+                    })
+                })?;
+                self.work.notify_all();
+                Ok(object(|j| j.flag("sent", sent)).into_bytes())
+            }
+            // All that came since the last time: the kind, the length in two bytes, and the content of each.
+            "call-smalls" => self.live(|l, _| {
+                let mut out = vec![];
+                for (what, b) in l.call.smalls() {
+                    out.push(what);
+                    out.extend((b.len() as u16).to_be_bytes());
+                    out.extend(b);
+                }
+                Ok(out)
+            }),
             "call-numbers" => self.live(|l, now| Ok(numbers(l, now).into_bytes())),
             // What this device can do in hardware: three numbers for each codec.
             "call-can" => {
@@ -1246,6 +1268,10 @@ impl Live {
         j.flag("held", self.call.is_held());
         j.flag("their_held", o.held);
         j.flag("sound", self.call.ear.heard > 0);
+        // What their app can do together with this one, how many small things have come, and how far the pictures have given way here.
+        j.list("knows", |j| o.knows.iter().for_each(|k| j.number(*k)));
+        j.num("small", self.call.came_small());
+        j.num("strain", self.call.strain());
         if let Some(s) = side.filter(|s| s.state() != "comes") {
             j.key("side").object(|j| {
                 j.put("state", s.state());

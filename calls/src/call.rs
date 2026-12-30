@@ -8,6 +8,7 @@ use crate::mend;
 use crate::note::{is_fit, plain, Blank, Can, Codec, Note, ALL};
 use crate::rate::{Came, Control, Rate};
 use crate::relay::{seen, show, Mood, Ticket, SEEN};
+use crate::small::{self, Allowance};
 use crate::strain::Strain;
 use crate::wire::{Part, Piece, Report, BODY, OUTSIDE, PIECE, PIECES, STEP, TOLD, TOLD_SHORT};
 use crate::{Random, Time, MS, SECOND};
@@ -104,6 +105,8 @@ pub struct Other {
     /// Our voice arrives badly there.
     pub weak: bool,
     pub can: Vec<Can>,
+    /// The small things that their app knows. None until it has said.
+    pub knows: Vec<u8>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -247,6 +250,11 @@ pub struct Call {
     /// The phone that is called rings.
     rings: bool,
     can: Vec<Can>,
+    // Small things: what may go and what is taken, for drawings and for the rest, and what waits to be fetched.
+    gives: [Allowance; 2],
+    takes: [Allowance; 2],
+    smalls: VecDeque<(u8, Vec<u8>)>,
+    came: u32,
     // What was sent.
     sent: VecDeque<Sent>,
     sent_first: u32,
@@ -367,6 +375,10 @@ impl Call {
             other: Other::default(),
             rings: false,
             can,
+            gives: [Allowance::new(4.0, 1000.0), Allowance::new(10.0, 10.0 * small::MOST_DRAWN as f64)],
+            takes: [Allowance::new(8.0, 2000.0), Allowance::new(20.0, 20.0 * small::MOST_DRAWN as f64)],
+            smalls: VecDeque::new(),
+            came: 0,
             sent: VecDeque::new(),
             sent_first: 0,
             round: 100 * MS,
@@ -444,6 +456,7 @@ impl Call {
         };
         let can = c.can.clone();
         c.tell(Note::Can(can));
+        c.tell(Note::Knows(small::KNOWN.to_vec()));
         c
     }
 
@@ -521,6 +534,7 @@ impl Call {
         self.fresh.clear();
         self.again.clear();
         self.voices.clear();
+        self.smalls.clear();
     }
 
     /// How long they have talked, up to the end.
@@ -578,6 +592,7 @@ impl Call {
         self.fresh.clear();
         self.again.clear();
         self.quality.clear();
+        self.smalls.clear();
         (self.whole, self.base) = (true, None);
     }
 
@@ -744,6 +759,90 @@ impl Call {
             MOST_RELAY
         };
         self.control.limit(most);
+    }
+
+    // ---- small things ---------------------------------------------------------------------------------------
+
+    /// Sends one to the other side. False if they aren't talking, the other app doesn't know this kind, it isn't as this kind has to be, or
+    /// too many went just now.
+    pub fn small(&mut self, what: u8, bytes: &[u8], now: Time) -> bool {
+        let knows = self.other.knows.contains(&what);
+        if self.state != State::Talking || self.rests() || !knows || self.notes.len() >= 100 {
+            return false;
+        }
+        if 1 + bytes.len() > small::most(what) || !small::fits(what, bytes) {
+            return false;
+        }
+        let drawn = what == small::DRAWING;
+        let waits = self.notes.iter().filter(|n| matches!(n.1[..], [15, k, ..] if (k == small::DRAWING) == drawn));
+        if waits.count() >= if drawn { small::UNCONFIRMED_DRAWN } else { small::UNCONFIRMED } {
+            return false;
+        }
+        // The voice goes first, then the picture, then a drawing: with fewer lines and fewer points while the line is bad.
+        let bad = drawn && (self.control.queue() > 100 * MS || self.other.weak);
+        let bytes = if bad { small::thin(bytes, 8) } else { bytes.to_vec() };
+        let size = 1 + bytes.len();
+        let gives = &mut self.gives[usize::from(drawn)];
+        let may = gives.take_at(
+            size,
+            if bad {
+                3.0
+            } else if drawn {
+                10.0
+            } else {
+                4.0
+            },
+            now,
+        );
+        if may {
+            self.tell(Note::Small(what, bytes));
+        }
+        may
+    }
+
+    /// A reaction, with the second of the call in which it was made.
+    pub fn react(&mut self, which: u8, now: Time) -> bool {
+        let second = self.second(now) as u32;
+        let mut b = vec![which];
+        b.extend(second.to_be_bytes());
+        self.small(small::REACTION, &b, now)
+    }
+
+    /// The second of the call.
+    fn second(&self, now: Time) -> u64 {
+        now.saturating_sub(self.began.unwrap_or(now)) / SECOND
+    }
+
+    /// How many have come.
+    pub fn came_small(&self) -> u32 {
+        self.came
+    }
+
+    /// The kind and content of each that came since the last time.
+    pub fn smalls(&mut self) -> Vec<(u8, Vec<u8>)> {
+        self.smalls.drain(..).collect()
+    }
+
+    fn small_came(&mut self, what: u8, bytes: Vec<u8>, now: Time) {
+        let size = 1 + bytes.len();
+        let fits = small::KNOWN.contains(&what) && size <= small::most(what) && small::fits(what, &bytes);
+        if self.state != State::Talking || self.rests() || !fits {
+            return;
+        }
+        if !self.takes[usize::from(what == small::DRAWING)].take(size, now) {
+            return;
+        }
+        if what == small::REACTION {
+            // After a gap in the network nobody wants to see it anymore.
+            let second = u32::from_be_bytes([bytes[1], bytes[2], bytes[3], bytes[4]]);
+            if self.second(now) > u64::from(second) + 3 {
+                return;
+            }
+        }
+        if self.smalls.len() < small::WAITING {
+            self.smalls.push_back((what, bytes));
+            self.came = self.came.wrapping_add(1);
+        }
     }
 
     fn tell(&mut self, n: Note) {
@@ -1069,6 +1168,8 @@ impl Call {
                 (self.other.sees, self.other.each) = (Some(lines), Some(each));
             }
             Note::Weak(on) => self.other.weak = on,
+            Note::Knows(all) => self.other.knows = all,
+            Note::Small(what, bytes) => self.small_came(what, bytes, now),
             Note::Thrifty(on) => {
                 self.other.thrifty = on;
                 self.limits();
@@ -1241,11 +1342,31 @@ impl Call {
             self.all_ways(&parts, now, &mut out);
         }
         let again = (self.round * 3 / 2).max(80 * MS);
-        let mut parts = vec![];
-        for n in self.notes.iter_mut().filter(|n| n.2 == 0 || now >= n.2 + again).take(8) {
+        // Notes are read in order, and one that came early isn't kept. While small things come ten a second, one that is lost would hold up all
+        // after it again and again. So all go once more with the oldest, and at once when there is something else to say, as that one hung up. Then
+        // they go in one packet if they fit, so that all arrive or none, and losing one of them isn't ten times as likely.
+        let small = |n: &(u32, Vec<u8>, Time)| n.1.first() == Some(&15);
+        let all = self.notes.iter().any(small)
+            && (self.notes.iter().any(|n| n.2 == 0 && !small(n))
+                || self.notes.front().is_some_and(|n| n.2 > 0 && now >= n.2 + again));
+        let most = if all { 20 } else { 8 };
+        let (mut bunches, mut together, mut size) = (vec![], vec![], 0);
+        for n in self.notes.iter_mut().filter(|n| all || n.2 == 0 || now >= n.2 + again).take(most) {
             n.2 = now;
-            parts.push(Part::Note { no: n.0, bytes: n.1.clone() });
+            // Each in a packet of its own. What this app knows goes in the same one as what it can.
+            let joins = all && size + n.1.len() + 7 <= BODY || n.1.first() == Some(&14);
+            if !together.is_empty() && !joins {
+                bunches.push(std::mem::take(&mut together));
+                size = 0;
+            }
+            size += n.1.len() + 7;
+            together.push(Part::Note { no: n.0, bytes: n.1.clone() });
         }
+        bunches.extend(Some(together).filter(|t| !t.is_empty()));
+        for b in bunches {
+            self.all_ways(&b, now, &mut out);
+        }
+        let mut parts = vec![];
         if std::mem::take(&mut self.owe_noted) {
             parts.push(Part::Noted(self.their_note));
         }

@@ -682,3 +682,72 @@ fn a_line_that_becomes_much_slower() {
         }
     }
 }
+
+#[test]
+fn small_things_arrive() {
+    for plan in [Plan::new(3e6, 40 * MS), Plan::new(3e6, 160 * MS).lossy(0.1, 1.0)] {
+        let mut w = World::new(plan);
+        w.talk(3 * SECOND);
+        let now = w.now;
+        assert!(w.phones[0].call.react(5, now) && w.phones[1].call.small(3, &drawing(24), now));
+        w.run(SECOND);
+        assert_eq!(w.phones[0].call.smalls(), [(3, drawing(24))]);
+        // The second of the call is the one by the clock of who made it, and the two began a moment apart.
+        assert!(matches!(w.phones[1].call.smalls()[..], [(1, ref b)] if matches!(b[..], [5, 0, 0, 0, 2 | 3])));
+        assert_eq!((w.phones[0].call.came_small(), w.phones[1].call.came_small()), (1, 1));
+    }
+}
+
+fn drawing(points: usize) -> Vec<u8> {
+    let mut b = vec![0, 0, 1];
+    b.extend((0..points).flat_map(|i| [0, i as u8, 0, i as u8]));
+    b
+}
+
+/// How long the other one needs to learn that somebody hung up, with a drawing going ten times a second from both on a line that loses 5 %,
+/// and without. docs/CALLS.md has the numbers. The 95th of 100 isn't compared: 5 of 100 packets with the hanging up are lost, so it falls on
+/// one side or the other of that by chance.
+#[test]
+fn how_long_a_hang_up_takes_beside_drawings() {
+    let measure = |draws: bool, delay: Time| {
+        let mut all: Vec<Time> = (1..=300)
+            .map(|seed| {
+                let mut w = World::new(Plan { seed, ..Plan::new(3e6, delay).lossy(0.05, 1.0) });
+                w.talk(2 * SECOND);
+                // At any moment, also in relation to the drawings.
+                let end = w.now + (seed * 7919 % 3000) * MS;
+                while w.now < end {
+                    if draws && w.now.is_multiple_of(100 * MS) {
+                        let now = w.now;
+                        for p in &mut w.phones {
+                            p.call.small(3, &drawing(24), now);
+                        }
+                    }
+                    w.step();
+                }
+                let from = w.now;
+                w.phones[0].call.end(from);
+                while !matches!(w.phones[1].call.state(), State::Over(_)) {
+                    w.step();
+                    assert!(w.now < from + 25 * SECOND, "seed {seed}");
+                }
+                (w.now - from) / MS
+            })
+            .collect();
+        all.sort_unstable();
+        let of = |part: usize| all[(all.len() - 1) * part / 100];
+        [of(50), of(95), of(99), of(100)]
+    };
+    let mut bad = vec![];
+    for delay in [40 * MS, 200 * MS] {
+        let (without, with) = (measure(false, delay), measure(true, delay));
+        println!(
+            "{} ms: in the middle, 95 of 100, 99 of 100, longest: {without:?} without, {with:?} with drawings, in ms",
+            delay / MS
+        );
+        if with[0] > 2 * without[0] || with[2] > 2 * without[2] {
+            bad.push((delay / MS, without, with));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}

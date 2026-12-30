@@ -212,3 +212,211 @@ fn a_voice_has_one_length() {
     let few = sizes.values().filter(|n| **n < 10).sum::<usize>();
     assert!(voice >= 990 && sizes.len() <= 4 && few < 10, "{sizes:?}");
 }
+
+/// Says a note with the next number.
+fn note(p: &mut Pair, no: &mut u32, n: Note) {
+    p.tell(&[Part::Note { no: *no, bytes: n.write() }]);
+    *no += 1;
+}
+
+/// An answered call, and what the other app says that it knows.
+fn talking(seed: u64, knows: Option<&[u8]>) -> (Pair, u32) {
+    let mut p = pair(seed, false);
+    let mut no = 0;
+    note(&mut p, &mut no, Note::Can(vec![]));
+    if let Some(k) = knows {
+        let bytes = [&[14][..], k].concat();
+        p.tell(&[Part::Note { no, bytes }]);
+        no += 1;
+    }
+    let now = p.now;
+    p.call.answer(now);
+    p.pass(100 * MS);
+    (p, no)
+}
+
+fn drawing(points: usize) -> Vec<u8> {
+    let mut b = vec![0, 0, 1];
+    b.extend((0..points).flat_map(|i| [0, i as u8, 0, i as u8]));
+    b
+}
+
+#[test]
+fn a_list_of_any_kind_changes_nothing_else() {
+    let many = |n: usize, k: u8| vec![k; n];
+    let mixed: Vec<u8> = (0..=255).rev().collect();
+    let lists: [(Vec<u8>, &[u8]); 8] = [
+        (vec![], &[]),
+        (vec![0, 2, 4, 200, 255], &[]),
+        (many(100, 1), &[1]),
+        (many(32, 3), &[3]),
+        ([many(31, 9), vec![1]].concat(), &[1]),
+        ([many(32, 9), vec![1]].concat(), &[]),
+        ([vec![3, 1], many(998, 1)].concat(), &[3, 1]),
+        (mixed, &[]),
+    ];
+    for (i, (list, knows)) in lists.iter().enumerate() {
+        let (mut p, mut no) = talking(20 + i as u64, Some(list));
+        assert_eq!((p.call.state(), &p.call.other.knows[..]), (State::Talking, *knows), "list {i}");
+        let now = p.now;
+        assert_eq!(p.call.react(5, now), knows.contains(&1), "list {i}");
+        assert_eq!(p.call.small(3, &drawing(2), now), knows.contains(&3), "list {i}");
+        // Nothing that only the other one knows is sent or taken.
+        assert!(!p.call.small(2, &[0; 8], now), "list {i}");
+        note(&mut p, &mut no, Note::Small(2, vec![0; 8]));
+        note(&mut p, &mut no, Note::Muted(true));
+        assert!(p.call.other.muted && p.call.smalls().is_empty() && p.call.came_small() == 0, "list {i}");
+    }
+}
+
+#[test]
+fn an_older_app_gets_nothing_small() {
+    let (mut p, _) = talking(30, None);
+    let now = p.now;
+    assert!(p.call.other.knows.is_empty());
+    assert!(!p.call.react(9, now) && !p.call.small(3, &drawing(2), now));
+    // What had to be said is confirmed, and nothing more goes out as a note.
+    p.tell(&[Part::Noted(100)]);
+    p.pass(SECOND);
+    assert!(p.call.settled());
+}
+
+#[test]
+fn small_things_have_an_allowance() {
+    let (mut p, _) = talking(31, Some(&[1, 3]));
+    p.tell(&[Part::Noted(100)]);
+    let asked = |p: &mut Pair, n: u32| {
+        let now = p.now;
+        (0..n).filter(|_| p.call.react(6, now)).count()
+    };
+    // Four may wait for a confirmation, and there is room for two seconds at once.
+    assert_eq!(asked(&mut p, 20), 4);
+    p.tell(&[Part::Noted(200)]);
+    assert_eq!(asked(&mut p, 20), 4);
+    p.tell(&[Part::Noted(300)]);
+    assert_eq!(asked(&mut p, 20), 0);
+    p.pass(SECOND);
+    assert_eq!(asked(&mut p, 20), 4);
+    // Drawing has its own: ten unconfirmed, and nothing longer than 100 bytes.
+    let now = p.now;
+    assert!(!p.call.small(3, &drawing(25), now) && !p.call.small(3, &[0, 0, 0, 1, 2], now));
+    assert_eq!((0..40).filter(|_| p.call.small(3, &drawing(24), now)).count(), 10);
+}
+
+/// A weak connection gets three drawings a second, with fewer points in each.
+#[test]
+fn a_bad_line_thins_drawings() {
+    let (mut p, mut no) = talking(32, Some(&[3]));
+    note(&mut p, &mut no, Note::Weak(true));
+    let mut sent = 0;
+    for i in 0..100u32 {
+        p.tell(&[Part::Noted(1000 + i)]);
+        let now = p.now;
+        sent += usize::from(p.call.small(3, &drawing(24), now));
+        p.pass(100 * MS);
+    }
+    assert!((30..=37).contains(&sent), "{sent}");
+}
+
+#[test]
+fn an_old_reaction_is_thrown_away() {
+    let (mut p, mut no) = talking(33, Some(&[1]));
+    for _ in 0..100 {
+        p.tell(&[Part::Voice { no: 0, frames: vec![vec![1, 1]] }]);
+        p.pass(100 * MS);
+    }
+    let made = |second: u32| {
+        let mut b = vec![7];
+        b.extend(second.to_be_bytes());
+        Note::Small(1, b)
+    };
+    // Ten seconds have passed.
+    for second in [0, 6, 7, 10, 12] {
+        note(&mut p, &mut no, made(second));
+    }
+    // Not one of the four, and too short.
+    note(&mut p, &mut no, Note::Small(1, vec![8, 0, 0, 0, 10]));
+    note(&mut p, &mut no, Note::Small(1, vec![5]));
+    let came: Vec<u8> = p.call.smalls().iter().map(|s| s.1[4]).collect();
+    assert_eq!(came, [7, 10, 12]);
+}
+
+/// Ten thousand in a second take no room to speak of, the notes after them arrive, and the voice is as without them.
+#[test]
+fn a_flood_of_small_things() {
+    let run = |flood: bool| {
+        let (mut p, mut no) = talking(34, Some(&[1, 3]));
+        p.tell(&[Part::Noted(100)]);
+        let (mut voices, mut most) = (0, 0);
+        for ms in 0..1000u32 {
+            if flood {
+                let parts: Vec<Part> = (0..10)
+                    .map(|i| {
+                        let small =
+                            if i % 2 == 0 { Note::Small(1, vec![5, 0, 0, 0, 0]) } else { Note::Small(3, drawing(2)) };
+                        let part = Part::Note { no, bytes: small.write() };
+                        no += 1;
+                        part
+                    })
+                    .collect();
+                p.tell(&parts);
+            }
+            if ms % 20 == 0 {
+                p.call.say(&[1; 80], p.now, p.now);
+                p.tell(&[Part::Voice { no: ms / 20, frames: vec![vec![1, 1]] }]);
+            }
+            voices += p.pass(MS).iter().filter(|s| s.1 > 150).count();
+            most = most.max(p.call.smalls().len());
+        }
+        note(&mut p, &mut no, Note::Muted(true));
+        assert!(p.call.other.muted);
+        (voices, p.call.ear.heard, p.call.ear.made, p.call.came_small(), most)
+    };
+    let (quiet, flood) = (run(false), run(true));
+    assert_eq!((quiet.0, quiet.1, quiet.2), (flood.0, flood.1, flood.2));
+    // Twice what may be sent in a second, and the room for that at once.
+    assert!(flood.3 <= 24 + 60 && flood.4 <= 32, "{flood:?}");
+    let (mut p, mut no) = talking(35, Some(&[1, 3]));
+    let parts: Vec<Part> = (0..40)
+        .map(|_| {
+            let part = Part::Note { no, bytes: Note::Small(3, drawing(2)).write() };
+            no += 1;
+            part
+        })
+        .collect();
+    p.tell(&parts);
+    assert_eq!((p.call.came_small(), p.call.smalls().len()), (32, 32));
+}
+
+/// Nothing is taken or sent while the call waits.
+#[test]
+fn nothing_small_on_hold() {
+    let (mut p, mut no) = talking(36, Some(&[1, 3]));
+    let now = p.now;
+    p.call.hold(true);
+    assert!(!p.call.react(5, now));
+    note(&mut p, &mut no, Note::Small(3, drawing(2)));
+    assert!(p.call.smalls().is_empty());
+    note(&mut p, &mut no, Note::Muted(true));
+    assert!(p.call.other.muted);
+}
+
+/// A reaction is as long on the way as any short note, so in a voice call nobody can tell it from one.
+#[test]
+fn a_reaction_looks_like_any_note() {
+    let (mut p, _) = talking(37, Some(&[1]));
+    p.tell(&[Part::Noted(100)]);
+    p.pass(SECOND);
+    let lengths = |p: &mut Pair| {
+        let mut all: Vec<usize> = p.pass(MS).iter().map(|s| s.1).collect();
+        all.dedup();
+        all
+    };
+    p.call.save_data(true);
+    let other = lengths(&mut p);
+    p.tell(&[Part::Noted(200)]);
+    p.pass(SECOND);
+    let now = p.now;
+    assert!(p.call.react(5, now));
+    assert_eq!(lengths(&mut p), other);
+}
