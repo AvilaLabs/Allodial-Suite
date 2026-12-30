@@ -454,6 +454,32 @@ one until every part of Drive has read it to the end.
 If you move back to this computer, the others aren't told to follow, since they can't reach it. They go on with the server, and what you change here doesn't get to
 them any more. If you connect to the server again later, the two are joined.
 
+**A plan.** Whoever runs a server can sell places on it. Then nobody hands out codes. Drive opens a page in your browser where you pay, notices the payment by itself, and
+the place is there. You have no account, and there is nothing to keep. The program that sells is separate from the server.
+
+You pay for a place, and the server must not learn who paid for which one. Drive makes a secret for each purchase from your key, and the page gets only that. The page hides a code in a point of the curve
+that Bitcoin uses, and once you've paid, the shop signs the point without seeing the code. The shop puts the signatures for all customers into one list. Your server gets the list once a minute and gives all of it to
+everybody who asks, so it doesn't learn which line you looked for. Drive finds your line, takes the hiding off again, and has a code that the shop can recognize as paid but not as yours. It also checks
+that the signature was made with the same key as everybody else's, or the shop could tell customers apart by giving each a key of their own.
+
+    secret = TH("allodial-suite/v0/plan", key || number of the server || number of the purchase), its first 16 bytes
+
+What this doesn't hide is time. If you pay and your place opens a minute later, whoever has both the shop and the server can guess that the two belong together. The fewer people buy, the better that guess is.
+
+A payment in bitcoin opens the place as soon as it's seen, for three days, and the whole time counts once it's in a block. You can buy up to 15 months ahead, and what you buy is added at the end. Storage shows the last day and how
+full your place is. Drive reminds you 30 days, 7 days and 1 day before the end, with a line above your files that you can take away.
+
+After the last day everything works as before for 14 more days. For another 90 days you can open, download and remove files and move them away, and new ones wait on your computer. After that the place is removed. The server counts those days itself, on seven
+days in a row, so a clock that is wrong for a moment removes nothing. If you renew before that, all of it goes on.
+
+To sell places on your own server, put a file `plans` into its folder. The shop has to be on the same computer.
+
+    till http://127.0.0.1:7600      where the shop is
+    word ...                        the word that both know, `redeem` in the shop's settings
+    page https://pay.example.org    where customers find it
+    gb 200                          how much each may store
+    places 27                       how many places there can be
+
 **If the server can't be reached,** you go on working. What you change waits on your computer and is sent later, and the line at the bottom says how much is
 waiting. The same goes for a server that is full or that doesn't take anything new from you. Drive never calls something safe that is only on
 your computer, unless there is no server at all. Then it says "Saved on this computer", or "Saved on this phone".
