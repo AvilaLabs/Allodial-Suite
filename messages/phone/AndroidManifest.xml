@@ -103,5 +103,6 @@
     <queries>
         <package android:name="org.avilalabs.allodialsuite" />
         <package android:name="org.avilalabs.allodialpay" />
+        <package android:name="org.avilalabs.allodialkeyboard" />
     </queries>
 </manifest>

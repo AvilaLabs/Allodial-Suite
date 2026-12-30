@@ -231,7 +231,7 @@ final class Start extends Page {
     /** One of several ways to go on. */
     private void way(LinearLayout c, String words, String more, Runnable tap) { way(c, words, more, high() <= 700, tap); }
 
-    private static void way(LinearLayout c, String words, String more, boolean small, Runnable tap) {
+    static void way(LinearLayout c, String words, String more, boolean small, Runnable tap) {
         Context look = c.getContext();
         LinearLayout w = Look.column(look);
         int side = Look.dp(look, 18), up = Look.dp(look, small ? 10 : 14);
@@ -985,9 +985,13 @@ final class Start extends Page {
             Part.opened(on);
             // Drive may still keep something for this app, or this one for Drive, and nobody needs that any more.
             if (!from) Ask.have(on, Kin.DRIVE);
-            if (made || from) on.push(new Opened(on, of, r.wrong, from));
-            else if (r.wrong != null) on.tell(r.wrong);
-            else if (!left.isEmpty()) on.tell(left);
+            boolean offer = Offer.wanted(on);
+            if (made || from) on.push(new Opened(on, of, r.wrong, from, offer ? () -> on.swap(new Offer(on)) : on::pop));
+            else {
+                if (offer) on.push(new Offer(on));
+                if (r.wrong != null) on.tell(r.wrong);
+                else if (!left.isEmpty()) on.tell(left);
+            }
         });
     }
 
@@ -1002,8 +1006,12 @@ final class Start extends Page {
         /** The colors of Allodial Key, as long as somebody is with their key. */
         private Context look = on;
 
-        Opened(MainActivity on, String drawing, String wrong, boolean given) {
+        /** What the last button does. */
+        private final Runnable done;
+
+        Opened(MainActivity on, String drawing, String wrong, boolean given, Runnable done) {
             super(on);
+            this.done = done;
             this.given = given;
             this.drawing = drawing;
             this.wrong = wrong;
@@ -1074,7 +1082,7 @@ final class Start extends Page {
                 body(c, p, small, less, java.util.Map.of("shop", () -> shop(false)));
             }
             if (wrong != null) text(c, "The invitation couldn't be answered, and your key is not affected. " + wrong, less);
-            ends(c, null, null, p.next(), on::pop);
+            ends(c, null, null, p.next(), done);
             return c;
         }
 
@@ -1087,7 +1095,7 @@ final class Start extends Page {
             picture(c, KeyArt.shop(on, inside ? null : () -> shop(true)), LinearLayout.LayoutParams.WRAP_CONTENT, 28);
             title(c, p.title(), 22, high() <= 760);
             body(c, p, high() <= 760, less, java.util.Map.of());
-            ends(c, inside ? null : "Back", this::back, inside ? p.next() : null, on::pop);
+            ends(c, inside ? null : "Back", this::back, inside ? p.next() : null, done);
             show(c);
         }
 
