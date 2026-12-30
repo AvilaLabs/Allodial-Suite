@@ -261,9 +261,9 @@ of them.
 Built. Only somebody who has just made a key here sees it, once the key is in use.
 
 > **Your key is ready**
-> It was created on a phone that goes online, so it's called a hot seed. That's fine to start with.
+> You wrote it down and checked it, so you can start. A key created on a phone is called a hot seed, because the phone goes online.
 >
-> For long-term security, use a key from a signing device, which is a small device that stays offline.
+> For long-term security, you'll want a key from a signing device, a small device that stays offline.
 >
 > You'll be able to move everything to a new key on a signing device. We're still building that.
 >

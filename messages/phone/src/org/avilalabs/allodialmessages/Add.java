@@ -62,10 +62,10 @@ final class Add extends Page {
     /** Asks what somebody is called. */
     static void name(MainActivity on, String title, String go, Consumer<String> then) {
         Sheet s = new Sheet(on, title);
-        EditText e = Look.add(s.in, Look.field(on, "Name", false), 14);
+        EditText e = Look.add(s.in, Look.field(on, "Their name", false), 14);
         e.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         e.setSingleLine();
-        Look.add(s.in, Look.text(on, "They’ll see this name.", 14, R.color.dim), 8);
+        Look.add(s.in, Look.text(on, "They can see what you call them.", 14, R.color.dim), 8);
         Runnable done = () -> {
             String n = e.getText().toString().trim();
             if (n.isEmpty()) {
@@ -114,7 +114,7 @@ final class Add extends Page {
 
     private void letters() {
         Sheet s = new Sheet(on, "I got an invitation");
-        EditText name = Look.add(s.in, Look.field(on, "Name", false), 14), l = Look.field(on, "Invitation code", true);
+        EditText name = Look.add(s.in, Look.field(on, "Their name", false), 14), l = Look.field(on, "Invitation code", true);
         FrameLayout f = new FrameLayout(on);
         f.addView(l, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
         TextView paste = Look.weight(Look.text(on, "Paste", 15, R.color.accent), 560);
@@ -130,7 +130,7 @@ final class Add extends Page {
         });
         Look.add(s.in, f, 10);
         name.setSingleLine();
-        Look.add(s.in, Look.text(on, "They’ll see this name.", 14, R.color.dim), 8);
+        Look.add(s.in, Look.text(on, "They can see what you call them.", 14, R.color.dim), 8);
         var wrong = Look.wrong(s.in, l, name);
         Look.add(s.in, Look.pill(on, Look.FULL, "Add", () -> {
             if (name.getText().toString().isBlank()) {
