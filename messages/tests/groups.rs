@@ -52,6 +52,9 @@ struct Sent {
     /// It was taken back, or an admin deleted it.
     /// Who deleted it, and when.
     gone: Option<(usize, u64)>,
+    /// Which message it is, and how many records of the one who deleted it there were before that. None as soon as nobody can hear of it any
+    /// more, because their phone went back to notes from before it, and nobody had a later record of theirs.
+    before: Option<(Id, u32)>,
 }
 
 struct World {
@@ -243,7 +246,7 @@ impl World {
         let (to, me) = (self.members(i), self.me(i));
         let how = How { reply, ..Default::default() };
         let id = self.with(i, |p, now, r| p.write(n, &text, how, now, r)).ok()?;
-        self.sent.insert(text, Sent { by: i, me, at: self.now(), to, gone: None });
+        self.sent.insert(text, Sent { by: i, me, at: self.now(), to, gone: None, before: None });
         Some(id)
     }
 
@@ -684,15 +687,16 @@ impl World {
 
     fn set_back(&mut self, i: usize) {
         let now = self.now();
-        let p = &mut self.people[i];
-        if p.copies.is_empty() {
+        if self.people[i].copies.is_empty() {
             return;
         }
+        let p = &mut self.people[i];
         let k = p.dice.below(p.copies.len());
         *p.notes.all.lock().unwrap() = p.copies[k].clone();
         p.copies.truncate(k + 1);
         *p.phone.lock().unwrap() = open(&p.notes);
         (p.broken, p.old) = (now, true);
+        self.lose(i);
         tell(|| format!("{now} {i} has old notes"));
     }
 
@@ -722,12 +726,12 @@ impl World {
             }
             (6, Some((id, true, Some(text), 1))) => {
                 if self.with(i, |p, now, r| p.take_back(n, &id, now, r)).is_ok() {
-                    self.gone(i, &text);
+                    self.gone(i, &id, &text);
                 }
             }
             (7, Some((id, false, Some(text), 1))) => {
                 if self.with(i, |p, now, r| p.remove_message(n, &id, now, r)).is_ok() {
-                    self.gone(i, &text);
+                    self.gone(i, &id, &text);
                 }
             }
             (8, _) => {
@@ -804,10 +808,33 @@ impl World {
         }
     }
 
-    fn gone(&mut self, i: usize, text: &str) {
+    fn gone(&mut self, i: usize, id: &Id, text: &str) {
         let now = self.now();
         let first = text.split(" changed ").next().expect("one");
-        self.sent.get_mut(first).expect("sent").gone = Some((i, now));
+        let before = self.known_of(i, i).unwrap_or(0);
+        let s = self.sent.get_mut(first).expect("sent");
+        (s.gone, s.before) = (Some((i, now)), Some((*id, before)));
+    }
+
+    /// How many records of `k` are known to `i`.
+    fn known_of(&self, i: usize, k: usize) -> Option<u32> {
+        let of = |i: usize| self.people[i].phone.lock().unwrap();
+        let me = of(k).contacts.iter().find_map(|c| c.crowd.as_ref()?.group().map(|g| g.me))?;
+        let p = of(i);
+        let known = p.contacts.iter().find_map(|c| c.crowd.as_ref()?.group().map(|g| g.known_of(&me)));
+        known
+    }
+
+    /// After the phone of `k` went back to old notes: what they deleted since then and nobody else has heard of is lost with that.
+    fn lose(&mut self, k: usize) {
+        let most = (0..self.people.len()).filter(|i| *i != k).filter_map(|i| self.known_of(i, k)).max().unwrap_or(0);
+        let p = self.people[k].phone.lock().unwrap();
+        let taken = |id: &Id| {
+            p.contacts.iter().filter_map(|c| c.entry(id)).any(|e| matches!(e.what(), Some(What::Taken) | None))
+        };
+        for s in self.sent.values_mut().filter(|s| s.gone.is_some_and(|g| g.0 == k)) {
+            s.before = s.before.filter(|(id, n)| most > *n || taken(id));
+        }
     }
 
     /// What somebody sees of each message: the text, the reactions, the votes, and so on.
@@ -916,7 +943,7 @@ impl World {
                 // Somebody left and got notes from before that. What they delete then doesn't count for whoever knows that they left.
                 let outside =
                     |(k, at): (usize, u64)| !inside.contains(&k) && self.people[k].left.is_some_and(|l| l <= at);
-                if s.gone.is_some_and(|g| !outside(g)) && have && !back(writer) {
+                if s.gone.is_some_and(|g| !outside(g)) && s.before.is_some() && have && !back(writer) {
                     out.push(format!(
                         "{seed}: {i} still has {text:.20}, which {:?} deleted",
                         s.gone.expect("just seen")

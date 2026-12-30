@@ -2683,6 +2683,11 @@ impl Group {
         )
     }
 
+    /// For tests: how many records are known here that somebody wrote, with any of their phones.
+    pub fn known_of(&self, m: &Mid) -> u32 {
+        self.logs.iter().filter(|((who, _), _)| who == m).map(|(_, l)| l.count()).sum()
+    }
+
     /// Whether there is something that somebody waits for.
     pub fn wants(&self) -> bool {
         let job = |j: &Job| {
