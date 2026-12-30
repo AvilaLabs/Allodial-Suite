@@ -279,7 +279,7 @@ mod tests {
     fn the_same_parts_as_another_program_makes() {
         let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
         let short = parts().map(|p| (p.len(), hex(&crypto::sha256(&p)[..8])));
-        let want = [(414, "08726cf893a2e331"), (447, "adf92360487b774e"), (418, "bc268eb5c51bdf75")];
+        let want = [(414, "0ff9bdbe53935a86"), (447, "84cd22728e9e050f"), (418, "7803f6d9c4a159db")];
         assert_eq!(short, want.map(|(n, h)| (n, h.to_string())));
     }
 

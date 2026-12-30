@@ -11,7 +11,7 @@
 //! of `Numbered`.
 
 use crate::crypto::{self, th, Key};
-use crate::hashsig;
+use crate::slhdsa;
 use hmac::{Hmac, Mac};
 use secp256k1::ecdh::SharedSecret;
 use secp256k1::{PublicKey, Scalar, Secp256k1, SecretKey};
@@ -179,7 +179,7 @@ pub(crate) fn watched(seed: &[u8; 64], wallet: u32) -> Watched {
         wallet,
         key: owner.public_key(&Secp256k1::signing_only()).serialize(),
         chain,
-        hash_owner: hashsig::public(&hashed.secret_bytes()),
+        hash_owner: slhdsa::Secret::from(&hashed.secret_bytes()).public(),
     }
 }
 
@@ -340,12 +340,12 @@ mod tests {
     #[test]
     fn the_same_hash_based_keys() {
         for (identity, want) in [
-            (0, "8d07e8b15fa1e9eb51a2b5c6afaa8fbdeab7d79d5989b667405f15cf9ebc8abd"),
-            (1, "c6d88ebcc9c847c6ec3a15967f55114f9e0737b16693060d98b5c9762c24aa94"),
+            (0, "63b9541e78083324d5a4c34ef275347ae0f322ed278dfb94b2310966309d533d"),
+            (1, "05c8bdff8c19ad4b5665057175c843df785a491b08668022414655f80afe8794"),
         ] {
             let path = [PURPOSE, identity, 2].into_iter().chain(context_steps("shop.example"));
             let secret = derive(&seed(ABOUT).unwrap(), path.map(|s| s | HARD)).0.secret_bytes();
-            assert_eq!(hex(&hashsig::public(&secret)), want);
+            assert_eq!(hex(&slhdsa::Secret::from(&secret).public()), want);
         }
     }
 
@@ -355,17 +355,17 @@ mod tests {
         let want = [
             (
                 "d304c4977a436be942030d35e1e131ba8fad1ab09b5ba872cfa0fb41102028d2",
-                "089097c662abdad656298abad7e1e289f5d0dd3480c084772f1529b3550fe20a",
+                "df28002f59f8113ed7352a6f5248e127fb84e36956a28fae0a90a69fbacc3e7e",
                 "ddffe48f4fc3249d7441d5cf598d5e29c13c4f810aabdc989b2d33ddb91be622",
             ),
             (
                 "0c4e5fae1917c93ecf279b371873a1510aae6199fbd8dd055669fd5c58f7a4e7",
-                "979fc3b81de67ea72e09ec132cb8180f314ae7a53ec44c89fde8d7c8e86d45e6",
+                "35ee4ef92ce8f2e56b86bfc5761108e9eb62b5b07f388a6bdae80a83253b463e",
                 "5f8488c4160e0ee37172d5f9bae660ffda2e01e1aec66e61efb50bdd75efe0b2",
             ),
             (
                 "ef00aeb9a801e6a11ebb8468be5a68e10fc42940d7460a4ded71c30b4798069b",
-                "768b55af5041329417fb36e8454dda44f41576c7ca1fbd8f20063717c0df47c6",
+                "1be2732eb890c364ed62526f5990c3dc8e2c95adccd7765eb16cf895ea9e0b3e",
                 "12297270caa467e8110f1fe2e7a230c954c722d3c7ba7efc76d6fc1ede966dee",
             ),
         ];
@@ -472,8 +472,8 @@ mod tests {
                     n.key(derive(seed, path).0, "an owner key");
                 }
                 let hashed = derive(seed, [PURPOSE, wallet, 7].map(|s| s | HARD)).0.secret_bytes();
-                for what in ["sk", "prf"] {
-                    let half = th(&format!("authority/v0/hashsig/{what}"), &[&hashed])[..16].to_vec();
+                for what in ["sk-seed", "sk-prf"] {
+                    let half = th(&format!("authority/v0/slh-dsa/{what}"), &[&hashed])[..16].to_vec();
                     n.others.push((half, "the hash-based owner key"));
                 }
                 let w = watched(seed, wallet);

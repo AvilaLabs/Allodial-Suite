@@ -98,7 +98,7 @@ These things it does not do.
 - **If Ben's phone was already hacked when you added him,** it may have given you a key that isn't his device's. The device can't show its
   key in a form that two people can compare. Section 11 has the change that this needs.
 - **A person can be talked into approving.** That is why the device shows who asks and what about.
-- It only uses the BIP340 signature. Allodial Key makes a hash-based one with it for the time when the curve is broken, which is 9.5 KB
+- It only uses the BIP340 signature. Allodial Key makes a hash-based one with it for the time when the curve is broken, which is 17 KB
   and would take minutes at the pace of section 6. A question is answered now, so a computer that breaks the curve later is no use against it.
 
 The device shows only plain ASCII. The question is limited to that, and a name in other letters is spelled as closely as possible.

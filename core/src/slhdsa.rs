@@ -1,9 +1,10 @@
 //! SLH-DSA-SHA2-128f from FIPS 205, a signature that only needs SHA-256. The names of the functions and of the parts are those of the standard, so that
 //! the two can be read side by side.
 //!
-//! It is the pure form with an empty context, so what gets signed is 0, 0 and the message.
+//! It is the pure form with an empty context, so what gets signed is 0, 0 and the message. Allodial Key has this for its second owner key
+//! (docs/PROTOCOL.md section 11 there), and only the way from 32 secret bytes to the three values of a key is its own.
 
-use crate::crypto::Key;
+use crate::crypto::{th, Key};
 use sha2::{Digest, Sha256};
 
 const N: usize = 16;
@@ -173,6 +174,13 @@ impl Drop for Secret {
     fn drop(&mut self) {
         crate::device::wipe(&mut self.seed);
         crate::device::wipe(&mut self.prf);
+    }
+}
+
+impl From<&Key> for Secret {
+    fn from(secret: &Key) -> Secret {
+        let one = |what| first(&th(&format!("authority/v0/slh-dsa/{what}"), &[secret]));
+        Secret { seed: one("sk-seed"), prf: one("sk-prf"), public_seed: one("pk-seed") }
     }
 }
 
