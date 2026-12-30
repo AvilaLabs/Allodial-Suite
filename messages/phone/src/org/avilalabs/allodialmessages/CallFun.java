@@ -107,7 +107,7 @@ final class CallFun {
             opens(SHEET);
             return;
         }
-        String is = open + " " + knows(REACTION) + knows(DRAWING) + on.pictured() + (open == DRAW ? ink.color : 0);
+        String is = open + " " + knows(REACTION) + knows(DRAWING) + knows(CallPhoto.PHOTO) + on.pictured() + (open == DRAW ? ink.color : 0);
         if (is.equals(built)) return;
         built = is;
         tray.removeAllViews();
@@ -129,6 +129,8 @@ final class CallFun {
         else why(row, who + " needs to update Messages to get reactions.");
         // Over a locked screen the app can't be shown.
         if (!on.getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()) thing(row, R.drawable.i_game, "Play", on::plays);
+        if (knows(CallPhoto.PHOTO) && on.pictured()) thing(row, R.drawable.i_camera, "Photo", on::asksPhoto);
+        else if (!knows(CallPhoto.PHOTO) && knows(REACTION)) why(row, who + " needs to update Messages to take photos together.");
         if (!knows(DRAWING)) why(row, who + " needs to update Messages to draw.");
         else if (!on.pictured()) why(row, "Turn on your camera to draw.");
         else thing(row, R.drawable.i_edit, "Draw", () -> opens(DRAW));
@@ -220,6 +222,15 @@ final class CallFun {
         if (calm() || free() != null) Calls.small(REACTION, new byte[] {(byte) which}, sent -> { if (sent) shows(which, "You sent " + name); });
     }
 
+    /** A few words over the pictures, for a moment. */
+    void tells(String sentence) {
+        words.setText(sentence);
+        words.setVisibility(View.VISIBLE);
+        words.removeCallbacks(gone);
+        words.postDelayed(gone, 2000);
+        words.announceForAccessibility(sentence);
+    }
+
     /** Where nothing shall move, or the phone has too much to do already. */
     private boolean calm() { return !Look.moves() || s.optInt("strain") >= 3; }
 
@@ -242,10 +253,7 @@ final class CallFun {
     private void shows(int which, String sentence) {
         if (on.isSmall() || !Calls.is("talking")) return;
         if (calm()) {
-            words.setText(sentence);
-            words.setVisibility(View.VISIBLE);
-            words.removeCallbacks(gone);
-            words.postDelayed(gone, 2000);
+            tells(sentence);
             return;
         }
         Sky k = free();

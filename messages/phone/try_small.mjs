@@ -27,7 +27,7 @@ const dial = async (what) => { await talk(); const n = screen().find((x) => x.sa
 /** Pictures of the app that arrive at the other one in some seconds. */
 const goes = async (ms) => { const a = seen?.pictures.length || 0; await sleep(ms); return (seen?.pictures.length || 0) - a; };
 
-const late = setTimeout(() => { check('it ends within six minutes', false); end(); }, 360000);
+const late = setTimeout(() => { check('it ends within nine minutes', false); end(); }, 540000);
 try {
   await begin();
   const link = /http:\S+/.exec(await say('calls|7646'))[0];

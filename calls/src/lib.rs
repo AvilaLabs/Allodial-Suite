@@ -11,6 +11,7 @@ pub mod lag;
 pub mod log;
 pub mod mend;
 pub mod note;
+pub mod photo;
 pub mod rate;
 pub mod relay;
 pub mod small;

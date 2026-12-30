@@ -2,6 +2,7 @@ package org.avilalabs.allodialmessages;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.SurfaceTexture;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCaptureSession;
@@ -108,6 +109,49 @@ final class CallCamera {
                 fails();
             }
         });
+    }
+
+    /** Who waits for the next frame as a still picture. */
+    private volatile java.util.function.Consumer<Bitmap> still;
+
+    /** The next frame as others see it, upright. The camera goes on as it was. */
+    void still(java.util.function.Consumer<Bitmap> then) { still = then; }
+
+    private void stills() {
+        java.util.function.Consumer<Bitmap> then = still;
+        still = null;
+        int w = tall ? 720 : 1280, h = tall ? 1280 : 720;
+        EGLSurface s = EGL14.eglCreatePbufferSurface(display, config, new int[] {EGL14.EGL_WIDTH, w, EGL14.EGL_HEIGHT, h, EGL14.EGL_NONE}, 0);
+        picture.getTransformMatrix(matrix);
+        try {
+            if (!draw(s, seen(), 0)) return;
+            ByteBuffer all = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder());
+            GLES20.glReadPixels(0, 0, w, h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, all);
+            Bitmap read = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            read.copyPixelsFromBuffer(all);
+            // It was read from the bottom up.
+            android.graphics.Matrix up = new android.graphics.Matrix();
+            up.postScale(1, -1);
+            up.postRotate(90 * turned());
+            Bitmap done = Bitmap.createBitmap(read, 0, 0, w, h, up, false);
+            Calls.MAIN.post(() -> then.accept(done));
+        } catch (RuntimeException | OutOfMemoryError e) {
+            // Then there is none, and whoever waits gives up.
+        } finally {
+            EGL14.eglMakeCurrent(display, none, none, context);
+            if (s != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, s);
+        }
+    }
+
+    /** The picture as others see it, with words the right way round. */
+    private float[] seen() {
+        if (!frontNow) return matrix;
+        float[] flips = new float[16];
+        Matrix.setIdentityM(flips, 0);
+        Matrix.translateM(flips, 0, 1, 0, 0);
+        Matrix.scaleM(flips, 0, -1, 1, 1);
+        Matrix.multiplyMM(turned, 0, matrix, 0, flips, 0);
+        return turned;
     }
 
     boolean isFront() { return front; }
@@ -382,6 +426,7 @@ final class CallCamera {
         Gauge.filmed.beat();
         CallLog log = CallLog.now;
         if (log != null) log.add('c', picture.getTimestamp() / 1000, CallLog.us());
+        if (still != null) stills();
         long now = System.nanoTime();
         // The voice comes first. A phone that is too slow for all pictures leaves some out, so that at least a third of the time is left for the rest.
         if (now - rest < (CallSound.isLate() ? 90_000_000 : cost / 2)) {
@@ -462,16 +507,7 @@ final class CallCamera {
             asked = now;
         }
         encoder.set(bits);
-        float[] m = matrix;
-        if (frontNow) {
-            // The others see it as it is, with words the right way round.
-            float[] flips = new float[16];
-            Matrix.setIdentityM(flips, 0);
-            Matrix.translateM(flips, 0, 1, 0, 0);
-            Matrix.scaleM(flips, 0, -1, 1, 1);
-            Matrix.multiplyMM(turned, 0, matrix, 0, flips, 0);
-            m = turned;
-        }
+        float[] m = seen();
         encoder.begins(taken);
         boolean in = !CallFaults.now("draw") && draw(to, m, taken);
         encoder.went();

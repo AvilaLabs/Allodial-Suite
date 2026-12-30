@@ -2,6 +2,7 @@
 
 mod world;
 
+use sha2::Digest;
 use std::net::SocketAddr;
 use suite_calls::call::{Call, State, Way};
 use suite_calls::keys::{Ends, Once, Ring};
@@ -247,7 +248,7 @@ fn a_list_of_any_kind_changes_nothing_else() {
     let mixed: Vec<u8> = (0..=255).rev().collect();
     let lists: [(Vec<u8>, &[u8]); 8] = [
         (vec![], &[]),
-        (vec![0, 4, 100, 200, 255], &[]),
+        (vec![0, 99, 100, 200, 255], &[]),
         (many(100, 1), &[1]),
         (many(32, 3), &[3]),
         ([many(31, 9), vec![1]].concat(), &[1]),
@@ -455,4 +456,91 @@ fn a_reaction_looks_like_any_note() {
     let now = p.now;
     assert!(p.call.react(5, now));
     assert_eq!(lengths(&mut p), other);
+}
+
+/// Nothing of a photo is kept unless somebody here said yes, and what doesn't fit the one that was told of changes nothing.
+#[test]
+fn a_photo_nobody_wanted() {
+    let (mut p, mut no) = talking(40, Some(&[4]));
+    p.tell(&[Part::Noted(100)]);
+    let photo: Vec<u8> = (0..1500u32).map(|i| i as u8).collect();
+    let hash: [u8; 32] = sha2::Sha256::digest(&photo).into();
+    let comes = |round: u8, size: u32| [&[5, round][..], &size.to_be_bytes(), &hash].concat();
+    let chunk = |photo_: u8, index: u16, bytes: &[u8]| Part::Chunk { photo: photo_, index, bytes: bytes.to_vec() };
+    let chunks = |p: &mut Pair, round: u8| {
+        p.tell(&[chunk(round, 0, &photo[..1024])]);
+        p.tell(&[chunk(round, 1, &photo[1024..])]);
+    };
+    // Without a yes, and whatever the other side says first.
+    for b in [vec![4, 1], comes(1, 1500), vec![7, 1, 1, 0, 0, 0, 1], vec![6, 1]] {
+        note(&mut p, &mut no, Note::Small(4, b));
+    }
+    chunks(&mut p, 1);
+    assert!(p.call.smalls().is_empty() && p.call.photo_take().is_none());
+    // The app says only 1 to 4, and nothing goes before both have shown the count.
+    assert!(!p.call.small(4, &comes(1, 1500), p.now));
+    assert!(p.call.small(4, &[2, 1, 0, 9], p.now));
+    assert!(!p.call.photo_send(1, vec![1; 10], p.now));
+    // Before their count, too large, for another round.
+    for b in [comes(1, 1500), vec![4, 1], comes(1, (2 << 20) + 1), comes(1, 0), comes(2, 1500)] {
+        note(&mut p, &mut no, Note::Small(4, b));
+    }
+    chunks(&mut p, 1);
+    assert_eq!(p.call.smalls(), [(4, vec![4, 1])]);
+    assert!(p.call.photo_take().is_none());
+    // The one that counts, with what doesn't fit it in between. A second one in the same round isn't taken.
+    note(&mut p, &mut no, Note::Small(4, comes(1, 1500)));
+    note(&mut p, &mut no, Note::Small(4, comes(1, 100)));
+    p.tell(&[chunk(2, 0, &photo[..1024]), chunk(1, 2, &photo[..1024]), chunk(1, 0, &photo[..1000])]);
+    chunks(&mut p, 1);
+    assert_eq!(p.call.smalls(), [(4, vec![5, 1])]);
+    assert_eq!(p.call.photo_take(), Some(photo.clone()));
+    note(&mut p, &mut no, Note::Small(4, comes(1, 1500)));
+    chunks(&mut p, 1);
+    assert!(p.call.smalls().is_empty() && p.call.photo_take().is_none());
+}
+
+/// One that stops coming is dropped after twenty seconds, and one that is stopped at once.
+#[test]
+fn a_photo_that_stays_away() {
+    let (mut p, mut no) = talking(41, Some(&[4]));
+    p.tell(&[Part::Noted(100)]);
+    let about = [&1500u32.to_be_bytes()[..], &[7; 32]].concat();
+    for round in [1, 2] {
+        assert!(p.call.small(4, &[2, round, 0, 9], p.now));
+        note(&mut p, &mut no, Note::Small(4, vec![4, round]));
+        note(&mut p, &mut no, Note::Small(4, [&[5, round][..], &about].concat()));
+        p.tell(&[Part::Chunk { photo: round, index: 0, bytes: vec![1; 1024] }, Part::Noted(100)]);
+        p.call.smalls();
+        if round == 2 {
+            note(&mut p, &mut no, Note::Small(4, vec![3, round]));
+        }
+        for _ in 0..25 {
+            p.tell(&[Part::Noted(100)]);
+            p.pass(SECOND);
+        }
+        assert_eq!(p.call.smalls(), [(4, vec![3, round])]);
+        p.tell(&[Part::Chunk { photo: round, index: 1, bytes: vec![1; 476] }]);
+        assert!(p.call.smalls().is_empty() && p.call.photo_take().is_none());
+    }
+}
+
+/// The one of this side goes out in chunks, only after the count, and not after a stop.
+#[test]
+fn a_photo_goes_out() {
+    let (mut p, mut no) = talking(42, Some(&[4]));
+    p.tell(&[Part::Noted(100)]);
+    assert!(p.call.small(4, &[1, 3], p.now));
+    note(&mut p, &mut no, Note::Small(4, vec![4, 3]));
+    assert!(!p.call.photo_send(3, vec![1; 5000], p.now));
+    assert!(p.call.small(4, &[4, 3], p.now));
+    assert!(p.call.photo_send(3, vec![1; 5000], p.now));
+    p.tell(&[Part::Noted(100)]);
+    let large = |out: Vec<(Way, usize)>| out.iter().filter(|o| o.1 > 400).count();
+    let first = large(p.pass(4 * SECOND));
+    assert!(first >= 5, "{first}");
+    assert!(p.call.small(4, &[3, 3], p.now));
+    note(&mut p, &mut no, Note::Small(4, vec![7, 3, 1, 0, 0, 0, 5]));
+    p.tell(&[Part::Noted(100)]);
+    assert_eq!(large(p.pass(2 * SECOND)), 0);
 }

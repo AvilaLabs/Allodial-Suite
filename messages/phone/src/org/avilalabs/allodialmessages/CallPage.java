@@ -64,6 +64,7 @@ public final class CallPage extends Activity implements Calls.Seer {
     private ScaleGestureDetector pinch;
     private Knob speaker, picture, flip, mute, together;
     private CallFun fun;
+    private CallPhoto photo;
     /** The app has the camera and their picture now, for a game. */
     private boolean handed;
     /** The other one draws on one's own picture, so that one fills the screen and theirs is the small one. */
@@ -255,7 +256,7 @@ public final class CallPage extends Activity implements Calls.Seer {
 
         knobs = Look.row(this);
         knobs.setGravity(Gravity.CENTER);
-        together = knob(knobs, R.drawable.i_spark, "React, play or draw", fun::tap);
+        together = knob(knobs, R.drawable.i_spark, "React, play, take a photo or draw", fun::tap);
         speaker = knob(knobs, R.drawable.i_speaker, "Speaker", this::speakers);
         picture = knob(knobs, R.drawable.i_video, "Camera", this::pictures);
         flip = knob(knobs, R.drawable.i_flip, "Switch camera", this::flips);
@@ -278,6 +279,8 @@ public final class CallPage extends Activity implements Calls.Seer {
         asks = Look.row(this);
         asks.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.TOP);
         root.addView(asks, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        photo = new CallPhoto(this);
+        root.addView(photo.box, new FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER));
     }
 
     /** The numbers in large letters, for a test in which every picture is written down. */
@@ -412,6 +415,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         }
         mine();
         fun.call(now);
+        photo.call(now);
         arranges();
         paint();
         show(true);
@@ -442,6 +446,7 @@ public final class CallPage extends Activity implements Calls.Seer {
         int n = s.optInt("n");
         if (n == 0 || !Calls.is("talking")) return;
         fun.end();
+        photo.away();
         CallFaces.hand(of, camera != null, agreed);
         handed = true;
         // Both are free before the app takes them.
@@ -466,7 +471,33 @@ public final class CallPage extends Activity implements Calls.Seer {
         show(true);
     }
 
+    void asksPhoto() {
+        fun.close();
+        photo.ask();
+    }
+
+    /** Whether somebody looks at this page, so that they can be asked and see a count. */
+    boolean answers() { return !stopped && !small && !handed && Calls.is("talking") && !s.optBoolean("held") && !s.optBoolean("their_held"); }
+
+    boolean filming() { return camera != null && !rests(); }
+
+    /** Also while theirs rests for a moment: the camera is meant to be on. */
+    boolean theirCamera() { return s.optBoolean("their_picture") || s.optBoolean("their_waits"); }
+
+    boolean caller() { return s.optBoolean("caller"); }
+
+    void still(java.util.function.Consumer<android.graphics.Bitmap> then) {
+        if (camera != null) camera.still(then);
+    }
+
+    void tells(String words) { fun.tells(words); }
+
     void small(int what, byte[] b) {
+        // Also while nobody looks: a question is answered with no then.
+        if (what == CallPhoto.PHOTO) {
+            photo.came(b);
+            return;
+        }
         if (stopped || small || !Calls.is("talking") || s.optBoolean("held") || s.optBoolean("their_held")) return;
         if (what == CallFun.REACTION) fun.came(b);
         // Only on a picture that is there.
@@ -1309,7 +1340,11 @@ public final class CallPage extends Activity implements Calls.Seer {
         CallLog.tell(is ? "small" : "large");
         Calls.moves();
         mine();
-        if (is) fun.end();
+        if (is) {
+            fun.end();
+            photo.away();
+        }
+        photo.box.setTranslationX(is ? 100_000 : 0);
         arranges();
         paint();
         show(!is);
@@ -1341,6 +1376,8 @@ public final class CallPage extends Activity implements Calls.Seer {
         stopped = true;
         if (!handed) Calls.page = false;
         sees();
+        // Before the camera goes: a count that is on ends with it.
+        photo.away();
         films(false);
         fun.end();
         arranges();

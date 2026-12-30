@@ -108,7 +108,7 @@ fn person(folder: &str, host: &str, n: &str, name: &str, pace: &str) -> Result<(
             ["save", n, id, path] => run(&["whole", n, id])
                 .and_then(|b| std::fs::write(path, b).map_err(|e| e.to_string()))
                 .map(|()| b"{}".to_vec()),
-            ["file" | "attach" | "voice" | "set-face" | "call-small", ..] => parts
+            ["file" | "attach" | "voice" | "set-face" | "call-small" | "call-photo-send", ..] => parts
                 .iter()
                 .map(|p| match p.strip_prefix('@') {
                     Some(path) => std::fs::read(path).map_err(|e| e.to_string()),
