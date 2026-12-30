@@ -184,7 +184,9 @@ fn same(a: &Known, b: &Known) -> bool {
 fn write_way(k: &Way, w: &mut Writer) {
     w.bytes(k.title.as_bytes());
     w.bytes(k.context.as_bytes());
-    [&k.way.0, &k.way.1, &k.way.2].iter().for_each(|x| w.raw(&x[..]));
+    w.raw(&k.way.0);
+    w.raw(&k.way.1);
+    w.raw(&k.way.2);
 }
 
 fn read_page(b: &Branch, slot: u64, body: &[u8]) -> Option<Vec<Way>> {
@@ -387,7 +389,7 @@ mod tests {
 
     #[test]
     fn a_full_page_fits() {
-        let k = Way { title: "x".repeat(NAME_MOST), context: "x".repeat(NAME_MOST), way: ([1; 32], [2; 32], [3; 32]) };
+        let k = Way { title: "x".repeat(NAME_MOST), context: "x".repeat(NAME_MOST), way: ([1; 32], [2; 32], [3; 8]) };
         let mut w = Writer::default();
         write_way(&k, &mut w);
         assert!(w.0.len() * GROUPS_MOST + 10 <= ROOM);

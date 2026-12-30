@@ -2,9 +2,9 @@
 //! signed, sealed and sent again is in `group`. Here is what the messages mean.
 
 use crate::change::{in_time, EDITS_MOST};
-use crate::group::chain::{may, mid, Card, Cid, Kind, Mid};
 use crate::group::door::{link_door, Caller, Who};
 use crate::group::engine::{Do, Group, ADMIN};
+use crate::group::list::{may, Act, Card, Cid, Kind, Mid};
 use crate::group::record::{id_of, Front, Spot};
 use crate::phone::{Body, Contact, Entry, How, Note, Phone, Problem, Standing, State};
 use crate::pool::{Place, DAY};
@@ -37,8 +37,10 @@ const PINS_MOST: usize = 64;
 /// How many messages can stand on top for everybody.
 pub const PINNED: usize = 3;
 pub const LINK_TIME: u64 = 14 * DAY;
-/// How long the changes of somebody who left are still told.
+/// How long it is tried to tell the others that we left.
 const LEFT_TIME: u64 = 3 * DAY;
+/// If it can't be said at all, for example because nobody answers at the door, the keys are forgotten after this time.
+const UNSAID_TIME: u64 = 60 * DAY;
 const CLOCK_SECOND: u32 = 10;
 
 /// Stands for all members in a mention.
@@ -236,6 +238,11 @@ struct Later {
     what: What,
 }
 
+/// A block that says that we left, or something from before that, and whether it is on its way.
+type Last = (Tag, Vec<u8>, bool);
+/// So much of a welcome goes into one record.
+const WELCOME_PART: usize = 32 * 1024;
+
 /// We said yes to an invitation, and wait for the one who invited us.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Joining {
@@ -244,6 +251,8 @@ struct Joining {
     card: Card,
     secret: Key,
     asked: u64,
+    /// The parts of the welcome that came, and how many.
+    got: (u8, Vec<u8>),
 }
 
 #[derive(Default)]
@@ -255,7 +264,7 @@ pub struct Crowd {
     away: bool,
     joining: Option<Joining>,
     /// How a new phone finds back, and what the device signed for it.
-    back: Option<(Cid, Key, Cid)>,
+    back: Option<(Cid, Key, Mid)>,
     proof: Option<[u8; 64]>,
     /// We aren't in it any more, and there is nothing else to know.
     out: bool,
@@ -281,8 +290,11 @@ pub struct Crowd {
     pub notify: u8,
     /// Mentions that weren't seen yet.
     pub called: u32,
-    /// When we left. The others may not have heard it yet.
+    /// When we left. The keys are gone as soon as this is sealed for the others, and then only these blocks are left.
     pub left: Option<u64>,
+    last: Vec<Last>,
+    /// Who becomes an admin before that.
+    next: Option<Mid>,
     /// When we switched the link on.
     linked: Option<u64>,
     /// The notes that there are of the group.
@@ -352,13 +364,12 @@ fn below(n: u64, random: Random) -> u64 {
 pub struct Link {
     pub group: Cid,
     secret: Key,
-    known: Cid,
     pub title: String,
 }
 
 impl Link {
     pub fn letters(&self) -> String {
-        letters("allogroup", &[&[0][..], &self.group, &self.secret, &self.known, self.title.as_bytes()].concat())
+        letters("allogroup", &[&[0][..], &self.group, &self.secret, self.title.as_bytes()].concat())
     }
 
     pub fn read(s: &str) -> Option<Link> {
@@ -367,9 +378,9 @@ impl Link {
         if r.byte()? != 0 {
             return None;
         }
-        let (group, secret, known) = (r.array()?, r.array()?, r.array()?);
+        let (group, secret) = (r.array()?, r.array()?);
         let title = clean(std::str::from_utf8(r.0).ok().filter(|t| t.len() <= NAME_MOST)?, false);
-        Some(Link { group, secret, known, title })
+        Some(Link { group, secret, title })
     }
 }
 
@@ -390,9 +401,13 @@ impl Crowd {
             j.card.write(&mut w);
             w.raw(&j.secret);
             w.num(j.asked);
+            w.byte(j.got.0);
+            w.bytes(&j.got.1);
         }
-        if let Some((group, door, known)) = &self.back {
-            [group, door, known].iter().for_each(|x| w.raw(&x[..]));
+        if let Some((group, door, me)) = &self.back {
+            w.raw(group);
+            w.raw(door);
+            w.raw(me);
         }
         w.bytes(self.proof.as_ref().map_or(&[], |p| &p[..]));
         w.num(self.asked.len() as u64);
@@ -453,6 +468,12 @@ impl Crowd {
             w.num(names.len() as u64);
             names.iter().for_each(|n| w.raw(n));
         }
+        w.bytes(self.next.as_ref().map_or(&[], |m| &m[..]));
+        w.num(self.last.len() as u64);
+        for (tag, block, _) in &self.last {
+            w.raw(tag);
+            w.bytes(block);
+        }
         w.0
     }
 
@@ -467,7 +488,8 @@ impl Crowd {
         }
         if flag(3) {
             let (from, group, card) = (num(&mut r)?, r.array()?, Card::read(&mut r)?);
-            w.joining = Some(Joining { from, group, card, secret: r.array()?, asked: r.num()? });
+            let (secret, asked) = (r.array()?, r.num()?);
+            w.joining = Some(Joining { from, group, card, secret, asked, got: (r.byte()?, r.bytes()?.to_vec()) });
         }
         if flag(4) {
             w.back = Some((r.array()?, r.array()?, r.array()?));
@@ -505,6 +527,9 @@ impl Crowd {
             let id = r.array()?;
             w.announce.push((id, (0..r.num()?).map(|_| r.array()).collect::<Option<_>>()?));
         }
+        w.next = r.bytes()?.try_into().ok();
+        // Whether one of them got to the host is seen there.
+        w.last = (0..r.num()?).map(|_| Some((r.array()?, r.bytes()?.to_vec(), true))).collect::<Option<_>>()?;
         Some(w)
     }
 
@@ -554,6 +579,20 @@ impl Crowd {
         self.known.retain(|_, k| *k != n);
     }
 
+    /// If we left: seals what has to be said about it, and forgets the group with all its keys.
+    fn say_goodbye(&mut self, read: Place, me: &Pair, now: u64, random: Random) {
+        if self.left.is_none() || self.away {
+            return;
+        }
+        let Some(g) = &mut self.group else { return };
+        if let Some(all) = g.farewell(self.next, read, me, now, random) {
+            // From now on the sealed blocks are good for as long as the others keep their keys.
+            self.left = Some(now);
+            self.last = all.into_iter().map(|(tag, block)| (tag, block, false)).collect();
+            self.put(None);
+        }
+    }
+
     fn put(&mut self, g: Option<Group>) {
         (self.group, self.away, self.renew) = (g, false, true);
     }
@@ -589,7 +628,7 @@ impl Crowd {
     /// The members who should have a message, without us.
     pub fn meant(&self, e: &Entry) -> Vec<Mid> {
         let Some(g) = &self.group else { return vec![] };
-        let there = |m: &&crate::group::chain::Member| m.id != g.me && m.since <= e.clock;
+        let there = |m: &&crate::group::list::Member| m.id != g.me && m.since <= e.clock;
         g.state().members.iter().filter(there).map(|m| m.id).collect()
     }
 
@@ -627,7 +666,9 @@ impl Crowd {
     }
 
     pub(crate) fn wants(&self, now: u64) -> bool {
-        self.caller.as_ref().is_some_and(|c| c.0.is_due(now)) || self.group().is_some_and(Group::wants)
+        self.caller.as_ref().is_some_and(|c| c.0.is_due(now))
+            || self.last.iter().any(|l| !l.2)
+            || self.group().is_some_and(Group::wants)
     }
 
     pub(crate) fn could(&self, now: u64) -> bool {
@@ -667,9 +708,9 @@ impl Crowd {
         self.joining.as_ref().map(|j| j.from)
     }
 
-    /// The change that whoever answers at the door has to know, while we stand there.
-    pub fn asks_with(&self) -> Option<Cid> {
-        self.caller.as_ref().map(|c| c.0.known)
+    /// The door at which we stand.
+    pub fn asks_at(&self) -> Option<Key> {
+        self.caller.as_ref().map(|c| c.0.door)
     }
 
     /// What stands on top for everybody, the last one first.
@@ -808,11 +849,27 @@ impl Phone {
 
     pub(crate) fn look_crowds(&mut self, putting: Option<&Tag>) {
         for i in 0..self.contacts.len() {
-            let w = self.contacts[i].crowd.as_mut().filter(|w| !w.away);
-            if let Some(g) = w.and_then(|w| w.group.as_mut()) {
+            let Some(w) = self.contacts[i].crowd.as_mut() else { continue };
+            // What the host doesn't show by now goes out again.
+            w.last.iter_mut().filter(|l| putting != Some(&l.0)).for_each(|l| l.2 = false);
+            if let Some(g) = w.group.as_mut().filter(|_| !w.away) {
                 g.look(putting);
                 self.dirty(i);
             }
+        }
+    }
+
+    /// Right after everything was read. What was sealed without a connection could come when nobody has the keys any more.
+    pub(crate) fn goodbyes(&mut self, now: u64, random: Random) {
+        let read = self.pool.read_to();
+        for i in 0..self.contacts.len() {
+            let leaves = |w: &Crowd| w.left.is_some() && w.group.is_some() && !w.away;
+            if self.contacts[i].needs_device || !self.contacts[i].crowd.as_ref().is_some_and(|w| leaves(w)) {
+                continue;
+            }
+            let me = self.pair(i);
+            self.contacts[i].crowd.as_mut().expect("just seen").say_goodbye(read, &me, now, random);
+            self.dirty(i);
         }
     }
 
@@ -860,6 +917,10 @@ impl Phone {
     ) -> bool {
         let Some(mut w) = self.contacts[i].crowd.take() else { return false };
         let mut hit = false;
+        if let Some(k) = w.last.iter().position(|l| l.0 == *tag) {
+            w.last.remove(k);
+            hit = true;
+        }
         if w.caller.as_ref().is_some_and(|c| c.0.knows(tag)) {
             hit = true;
             if let Some(b) = w.caller.as_mut().and_then(|c| c.0.block(block)) {
@@ -907,8 +968,13 @@ impl Phone {
     pub(crate) fn crowd_next(&mut self, i: usize, now: u64, random: Random) -> Option<(Tag, Vec<u8>)> {
         let (me, read) = (self.pair(i), self.pool.read_to());
         let w = self.contacts[i].crowd.as_mut()?;
+        let last = w.last.iter_mut().find(|l| !l.2);
         let out = match w.caller.as_mut().filter(|c| c.0.is_due(now)) {
             Some(c) => Some(c.0.knock(&me, now, random)),
+            None if last.is_some() => last.map(|l| {
+                l.2 = true;
+                (l.0, l.1.clone())
+            }),
             None => w.group.as_mut().filter(|_| !w.away)?.next(read, &me, now, random),
         };
         self.dirty(i);
@@ -928,9 +994,8 @@ impl Phone {
                 continue;
             }
             let me = self.pair(i);
-            let owner = self.me.watch.owner(&self.contacts[i].context);
             let mut w = self.contacts[i].crowd.take().expect("just seen");
-            self.stand_at_door(&mut w, &me, owner, now, random);
+            self.stand_at_door(&mut w, &me, now, random);
             let mut ask = None;
             if let Some(j) = w.joining.as_mut().filter(|j| j.asked + DAY < now) {
                 j.asked = now;
@@ -939,12 +1004,18 @@ impl Phone {
             if let Some(g) = w.group.as_mut().filter(|_| !w.away) {
                 if w.linked.is_some_and(|l| l + LINK_TIME < now) {
                     w.linked = None;
-                    g.wish(Kind::Link(None), now);
+                    g.wish(Act::Link(None), now);
                 }
-                g.time(&me, now, random);
-                if w.left.is_some_and(|l| !g.is_member() && (g.is_over() || l + LEFT_TIME < now)) {
-                    over.push(self.contacts[i].n);
+                if w.left.is_none() {
+                    g.time(&me, now, random);
                 }
+            }
+            let sealed = w.group.is_none();
+            if w.left.is_some_and(|l| {
+                (sealed && w.last.is_empty()) || l + if sealed { LEFT_TIME } else { UNSAID_TIME } < now
+            }) {
+                w.put(None);
+                over.push(self.contacts[i].n);
             }
             self.contacts[i].crowd = Some(w);
             if let Some(k) = ask.as_ref().and_then(|a| self.contacts.iter().position(|c| c.n == a.0)) {
@@ -958,7 +1029,7 @@ impl Phone {
         over.into_iter().for_each(|n| self.remove(n).unwrap_or_default());
     }
 
-    fn stand_at_door(&self, w: &mut Crowd, me: &Pair, owner: Option<Point>, now: u64, random: Random) {
+    fn stand_at_door(&self, w: &mut Crowd, me: &Pair, now: u64, random: Random) {
         if w.group().is_some_and(|g| g.is_settled(now)) {
             w.caller = None;
         }
@@ -968,21 +1039,21 @@ impl Phone {
         if w.caller.is_some() {
             return;
         }
-        let (by, key, pair) = (owner.map(|o| mid(&o)), me.point, Pair::new(random));
+        let (key, pair) = (me.point, Pair::new(random));
         let back = |by, generation, box_key, proof| Who::Back { by, generation, key, box_key, proof };
-        let (way, who) = match (&w.group, w.back, w.proof, by) {
+        let (way, who) = match (&w.group, w.back, w.proof) {
             (Some(g), ..) if w.away => {
                 let Some(way) = g.way_back() else { return };
                 (way, back(g.me, g.generation, pair.point, None))
             }
             (Some(g), ..) => {
-                let Some((group, door, known, box_key)) = g.is_lost(now) else { return };
-                ((group, door, known), back(g.me, g.generation, box_key, None))
+                let Some((group, door, box_key)) = g.is_lost(now) else { return };
+                ((group, door, g.me), back(g.me, g.generation, box_key, None))
             }
-            (None, Some(way), proof @ Some(_), Some(by)) => (way, back(by, self.me.generation, pair.point, proof)),
+            (None, Some(way), proof @ Some(_)) => (way, back(way.2, self.me.generation, pair.point, proof)),
             _ => return,
         };
-        w.caller = Some((Caller::new(way.0, way.1, way.2, who, random), pair.secret()));
+        w.caller = Some((Caller::new(way.0, way.1, who, random), pair.secret()));
     }
 
     /// Whoever was invited and is in the list now gets what they need, in the conversation between the two.
@@ -991,9 +1062,12 @@ impl Phone {
         let Some(g) = w.group.as_ref().filter(|_| !w.away) else { return };
         let mut out = vec![];
         w.welcomes.retain(|n, m| {
-            let there = g.state().member(m).and_then(|_| g.welcome(m, None, me, random));
-            let Some(bytes) = there else { return true };
-            out.push((*n, What::Welcome { group: *g.id(), bytes }));
+            let there = g.state().member(m).and_then(|_| g.welcome(m, me, random));
+            let Some(all) = there else { return true };
+            let parts = all.len().div_ceil(WELCOME_PART) as u8;
+            for (part, b) in (0..).zip(all.chunks(WELCOME_PART)) {
+                out.push((*n, What::Welcome { group: *g.id(), part, parts, bytes: b.to_vec() }));
+            }
             false
         });
         for (n, what) in out {
@@ -1041,6 +1115,7 @@ impl Phone {
                 Do::Got { who, upto } => self.got(i, &who, upto, now),
                 Do::Noted(c) => self.noted(i, &c, now, random),
                 Do::Unnoted(c) => self.erase_change(i, &c),
+                Do::Again { who, by } => self.again(i, who, by, now),
                 Do::Missing { by, generation, from, .. } => {
                     let n = [generation.to_be_bytes(), from.to_be_bytes()].concat();
                     let id = hash("group-gap", &[&by, &n])[..16].try_into().expect("16");
@@ -1123,7 +1198,7 @@ impl Phone {
         let stamp = Stamp { clock: f.clock, generation, no };
         match &what {
             What::Marks(marks) => {
-                let key = w.group.as_ref().and_then(|g| g.chain.key_of(&by, generation));
+                let key = w.group.as_ref().and_then(|g| g.words.key_of(&by, generation));
                 if let Some(key) = key.filter(|_| !mine) {
                     self.recognize(i, by, marks, &group, &key);
                 }
@@ -1402,21 +1477,26 @@ impl Phone {
         for e in &g.state().ended {
             w.names.entry(e.id).or_insert_with(|| e.name.clone());
         }
-        let Some(change) = g.chain.change(id).cloned() else { return };
-        let (me, by) = (g.me, change.by);
-        let (kind, who, text) = match &change.kind {
+        let Some((word, about)) = g.words.word(id).cloned().zip(g.words.about(id)) else { return };
+        let (me, by) = (g.me, word.by);
+        let (kind, who, text) = match &word.kind {
             Kind::Start { name, .. } => (0, by, name.clone()),
-            Kind::Add(card) => (1, mid(&card.owner), card.name.clone()),
-            Kind::Remove { who, .. } => (2, *who, String::new()),
-            Kind::Admin { who, on } => (if *on { 3 } else { 4 }, *who, String::new()),
+            Kind::Add { card, .. } => (1, about, card.as_ref().map(|c| c.name.clone()).unwrap_or_default()),
+            Kind::Out { .. } => (2, about, String::new()),
+            Kind::Admin { .. } => (3, about, String::new()),
+            Kind::Take { .. } => (4, about, String::new()),
             Kind::Leave { .. } => (5, by, String::new()),
             Kind::Phone { .. } => (6, by, String::new()),
             Kind::Name(n) => (7, by, n.clone()),
             Kind::About(n) => (8, by, n.clone()),
-            Kind::Picture(_) => (9, by, String::new()),
+            Kind::Picture { .. } => (9, by, String::new()),
             Kind::Gone(n) => (10, by, n.to_string()),
             Kind::May(n) => (11, by, n.to_string()),
             Kind::Link(l) => (if l.is_some() { 12 } else { 13 }, by, String::new()),
+            // Members may add people, or not any more.
+            Kind::Open => (14, by, String::new()),
+            Kind::Shut { .. } => (15, by, String::new()),
+            Kind::Keep { .. } => return,
         };
         if kind == 1 {
             w.names.insert(who, text.clone());
@@ -1435,13 +1515,28 @@ impl Phone {
         if w.left.is_some() {
             return;
         }
-        let (id, clock) = (change_id(id), change.clock);
+        let (id, clock) = (change_id(id), word.clock);
         if !c.find.contains_key(&id) {
             let what = What::Changed { by, kind, who, text };
             let r = Record { id, no: 0, before: 0, clock, at: (clock >> CLOCK_SECOND).min(now), what };
             let among = Some(Box::new(Among { by, ..Default::default() }));
             self.insert(i, Entry { among, ..Entry::new(&r, false, now) });
         }
+    }
+
+    /// Somebody was removed, and is a member after all, because of something said above that. An admin hears it and can remove them again.
+    fn again(&mut self, i: usize, who: Mid, by: Mid, now: u64) {
+        let c = &mut self.contacts[i];
+        if c.crowd.as_ref().is_none_or(|w| w.left.is_some()) {
+            return;
+        }
+        let clock = c.tick(now);
+        let id = hash("group-again", &[&who, &clock.to_be_bytes()])[..16].try_into().expect("16");
+        let what = What::Changed { by, kind: 16, who, text: String::new() };
+        let r = Record { id, no: 0, before: 0, clock, at: now, what };
+        c.unread += 1;
+        let among = Some(Box::new(Among { by, ..Default::default() }));
+        self.insert(i, Entry { among, ..Entry::new(&r, false, now) });
     }
 
     fn erase_change(&mut self, i: usize, id: &Cid) {
@@ -1500,7 +1595,7 @@ impl Phone {
         if !g.state().may(&g.me, may::ADD) {
             return Err("Only admins can add people to this group.");
         }
-        if g.state().members.len() >= crate::group::chain::MEMBERS_MOST {
+        if g.state().members.len() >= crate::group::list::MEMBERS_MOST {
             return Err("A group can have 50 people.");
         }
         let (group, title) = (*g.id(), g.state().name.clone());
@@ -1548,7 +1643,7 @@ impl Phone {
             j.is_some_and(|j| j.group == group && j.from != from)
         };
         if let Some(n) = self.contacts.iter().find(|c| other(c)).map(|c| c.n) {
-            self.leave(n, now)?;
+            self.leave(n, None, now, random)?;
         }
         let k = self.at(from)?;
         if self.contacts.iter().any(here) {
@@ -1558,7 +1653,7 @@ impl Phone {
         let owner = self.me.watch.owner(&context).ok_or("The key for this group can't be made.")?;
         let (me, pair) = (self.me.branch.at(&context), Pair::new(random));
         let card = Card::new(&group, owner, &me, &context, &name, pair.point, random);
-        let joining = Joining { from, group, card: card.clone(), secret: pair.secret(), asked: now };
+        let joining = Joining { from, group, card: card.clone(), secret: pair.secret(), asked: now, got: (0, vec![]) };
         let i = self.new_group(&title, Crowd { joining: Some(joining), ..Default::default() }, context, now, random);
         self.push(k, What::Card { group, card: Box::new(card) }, now, random);
         Ok(self.contacts[i].n)
@@ -1570,7 +1665,7 @@ impl Phone {
         let here = |c: &Contact| c.crowd.as_ref().is_some_and(|w| w.group().is_some_and(|g| g.id() == group));
         let Some(i) = self.contacts.iter().position(here).filter(|_| card.holds(group)) else { return };
         let w = self.contacts[i].crowd.as_mut().expect("just seen");
-        let who = mid(&card.owner);
+        let who = card.id();
         // Somebody who is in the list with this key and hasn't got the welcome. This phone may be a new one that doesn't know that it asked.
         let there = |g: &Group| g.state().member(&who).is_some_and(|m| m.key == card.key);
         if !w.group.as_ref().is_some_and(there) {
@@ -1586,28 +1681,50 @@ impl Phone {
             }
             *asked = Some(who);
             let g = w.group.as_mut().expect("just seen");
-            old.into_iter().for_each(|who| g.wish(Kind::Remove { who, upto: 0 }, now));
+            old.into_iter().for_each(|who| g.wish(Act::Remove(who), now));
         }
         w.welcomes.insert(n, who);
         w.known.insert(who, n);
         let g = w.group.as_mut().expect("just seen");
-        let on_its_way = g.wishes.iter().any(|w| matches!(&w.kind, Kind::Add(c) if c == card));
+        let on_its_way = g.wishes.iter().any(|w| matches!(&w.act, Act::Add(c) if c == card));
         if g.state().member(&who).is_none() && !on_its_way {
-            g.wish(Kind::Add(card.clone()), now);
+            g.wish(Act::Add(card.clone()), now);
         }
         self.touch(i);
     }
 
-    pub(crate) fn took_welcome(&mut self, from: usize, group: &Cid, bytes: &[u8], now: u64, random: Random) {
+    pub(crate) fn took_welcome(
+        &mut self,
+        from: usize,
+        group: &Cid,
+        (part, parts): (u8, u8),
+        bytes: &[u8],
+        now: u64,
+        random: Random,
+    ) {
         let n = self.contacts[from].n;
         let here = |c: &Contact| {
             c.crowd.as_ref().and_then(|w| w.joining.as_ref()).is_some_and(|j| j.from == n && j.group == *group)
         };
         let Some(i) = self.contacts.iter().position(here) else { return };
-        let w = self.contacts[i].crowd.as_ref().expect("just seen");
-        let j = w.joining.as_ref().expect("just seen");
-        let (Some(pair), me) = (Pair::from(&j.secret), mid(&j.card.owner)) else { return };
-        let g = Group::join(&self.contacts[i].context, me, pair, bytes, now, random);
+        self.touch(i);
+        let w = self.contacts[i].crowd.as_mut().expect("just seen");
+        let j = w.joining.as_mut().expect("just seen");
+        if part == 0 {
+            j.got = (0, vec![]);
+        }
+        // They come in order. One that doesn't fit is from another welcome that began before we asked again.
+        if part != j.got.0 {
+            return;
+        }
+        j.got.0 += 1;
+        j.got.1.extend(bytes);
+        if j.got.0 < parts {
+            return;
+        }
+        let (_, all) = std::mem::take(&mut j.got);
+        let (Some(pair), me) = (Pair::from(&j.secret), j.card.id()) else { return };
+        let g = Group::join(&self.contacts[i].context, me, pair, &all, now, random);
         let Some(g) = g.filter(|g| g.id() == group) else { return };
         let by = g.state().member(&me).map(|m| m.by);
         let w = self.contacts[i].crowd.as_mut().expect("just seen");
@@ -1619,17 +1736,17 @@ impl Phone {
         self.touch(i);
     }
 
-    /// Changes something about the group. It goes out as soon as it can, and again if somebody else changed something at the same moment.
-    pub fn change_group(&mut self, n: u32, kind: Kind, now: u64) -> Result<(), Problem> {
+    /// Changes something about the group. It goes out as soon as it can.
+    pub fn change_group(&mut self, n: u32, act: Act, now: u64) -> Result<(), Problem> {
         let (i, g) = self.group_at(n)?;
-        if g.chain.would(&g.me, None, &kind, g.tick(now)).is_none() {
+        if act == Act::Leave || !g.could_do(&act) {
             return Err("You can't do this in this group.");
         }
         let w = self.contacts[i].crowd.as_mut().expect("just seen");
-        if let Kind::Link(l) = &kind {
+        if let Act::Link(l) = &act {
             w.linked = l.map(|_| now);
         }
-        w.group.as_mut().expect("just seen").wish(kind, now);
+        w.group.as_mut().expect("just seen").wish(act, now);
         self.touch(i);
         Ok(())
     }
@@ -1637,13 +1754,13 @@ impl Phone {
     pub fn open_link(&mut self, n: u32, now: u64, random: Random) -> Result<(), Problem> {
         let mut secret = [0; 32];
         random(&mut secret);
-        self.change_group(n, Kind::Link(Some(secret)), now)
+        self.change_group(n, Act::Link(Some(secret)), now)
     }
 
     pub fn link(&self, n: u32) -> Option<Link> {
         let g = self.crowd(n)?.group()?;
-        let (group, secret, known) = g.link()?;
-        Some(Link { group, secret, known, title: g.state().name.clone() })
+        let (group, secret) = g.link()?;
+        Some(Link { group, secret, title: g.state().name.clone() })
     }
 
     /// Asks to be let into a group whose link we have.
@@ -1662,7 +1779,7 @@ impl Phone {
         let owner = self.me.watch.owner(&context).ok_or("The key for this group can't be made.")?;
         let (me, pair) = (self.me.branch.at(&context), Pair::new(random));
         let card = Card::new(&l.group, owner, &me, &context, &name, pair.point, random);
-        let caller = Caller::new(l.group, link_door(&l.group, &l.secret), l.known, Who::Ask(card), random);
+        let caller = Caller::new(l.group, link_door(&l.group, &l.secret), Who::Ask(card), random);
         let title = if l.title.is_empty() { "A group" } else { &l.title };
         let w = Crowd { caller: Some((caller, pair.secret())), ..Default::default() };
         let i = self.new_group(title, w, context, now, random);
@@ -1677,8 +1794,15 @@ impl Phone {
         Ok(())
     }
 
-    /// Leaves, and erases the conversation. The group is kept out of sight until the others know.
-    pub fn leave(&mut self, n: u32, now: u64) -> Result<(), Problem> {
+    /// Whether we should be asked who follows us before we leave. Nobody is above us then, and if there is no other admin, nobody can be
+    /// added to the group any more.
+    pub fn asks_who_follows(&self, n: u32) -> bool {
+        self.crowd(n).and_then(Crowd::group).is_some_and(|g| g.is_top() && g.state().members.len() > 1)
+    }
+
+    /// Leaves, and erases the conversation and the keys. What is left are a few sealed blocks that say so, until the host has them. `next`
+    /// becomes an admin before that. Without a connection the keys are kept out of sight until there is one.
+    pub fn leave(&mut self, n: u32, next: Option<&Mid>, now: u64, random: Random) -> Result<(), Problem> {
         let i = self.here(n)?;
         let w = self.contacts[i].crowd.as_ref().ok_or("This isn't a group.")?;
         if w.alone() || !w.group.as_ref().is_some_and(Group::is_member) {
@@ -1694,9 +1818,11 @@ impl Phone {
             }
         }
         let w = self.contacts[i].crowd.as_mut().expect("just seen");
-        w.left = Some(now);
-        w.group.as_mut().expect("just seen").wish(Kind::Leave { upto: 0 }, now);
+        (w.left, w.next, w.caller) = (Some(now), next.copied(), w.caller.take().filter(|_| w.away));
         self.touch(i);
+        if self.just_read(now) {
+            self.goodbyes(now, random);
+        }
         Ok(())
     }
 
@@ -1799,12 +1925,12 @@ impl Phone {
         Some(())
     }
 
-    /// A new group with a link that goes to everybody but one. Each of them has to ask, and we let them in.
-    pub fn start_again(&mut self, n: u32, without: &Mid, now: u64, random: Random) -> Result<u32, Problem> {
+    /// A new group with a link that goes to everybody, or to everybody but one. Each of them has to ask, and we let them in.
+    pub fn start_again(&mut self, n: u32, without: Option<&Mid>, now: u64, random: Random) -> Result<u32, Problem> {
         let (_, g) = self.group_at(n)?;
         let (title, me) = (g.state().name.clone(), g.me);
         let name = g.state().member(&me).map(|m| m.name.clone()).unwrap_or_default();
-        let to: Vec<Mid> = g.state().members.iter().map(|m| m.id).filter(|m| *m != me && m != without).collect();
+        let to: Vec<Mid> = g.state().members.iter().map(|m| m.id).filter(|m| *m != me && Some(m) != without).collect();
         let new = self.start_group(&title, &name, now, random)?;
         self.open_link(new, now, random)?;
         let k = self.here(new)?;
@@ -1859,7 +1985,7 @@ impl Phone {
 pub(crate) struct Way {
     pub title: String,
     pub context: String,
-    pub way: (Cid, Key, Cid),
+    pub way: (Cid, Key, Mid),
 }
 
 fn change_id(c: &Cid) -> Id {

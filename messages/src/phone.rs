@@ -6,7 +6,7 @@ use crate::change::{aside_key, Aside, Attached};
 use crate::crowd::{is_group, Among, Crowd, GROUP_PARTS};
 use crate::device::{Answer, Request};
 use crate::games::{self, Begins, Play, Sent, Start, Taken};
-use crate::group::chain::may;
+use crate::group::list::may;
 use crate::hello::{self, hear, say, To};
 use crate::invite::{self, commit, Invitation, Mine};
 use crate::pool::{day_of, Place, Pool, BACK, DAY};
@@ -1081,6 +1081,11 @@ impl Phone {
         self.caught
     }
 
+    /// Whether the host was read a moment ago, so that there is a connection and we know the keys of now.
+    pub(crate) fn just_read(&self, now: u64) -> bool {
+        self.caught && now < self.clock + 120
+    }
+
     pub fn set_seal_days(&mut self, days: u32) {
         self.me.seal_days = days;
         self.me_dirty = true;
@@ -2047,6 +2052,7 @@ impl Phone {
                 }
             }
             self.look_crowds(putting.as_ref());
+            self.goodbyes(now, random);
             self.announce_now(random);
         }
         all
@@ -2300,7 +2306,9 @@ impl Phone {
                 self.called(i, r, fresh, now);
             }
             What::Card { group, card } => self.took_card(i, group, card, now),
-            What::Welcome { group, bytes } => self.took_welcome(i, group, bytes, now, random),
+            What::Welcome { group, part, parts, bytes } => {
+                self.took_welcome(i, group, (*part, *parts), bytes, now, random)
+            }
             // These make no sense between two.
             What::Changed { .. }
             | What::Marks(_)

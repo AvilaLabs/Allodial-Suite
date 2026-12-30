@@ -2,7 +2,7 @@
 
 use crate::bell::{Ended, Ring};
 use crate::games::{read_lanes, write_lanes, Begins, Lanes, Sent, Start, Turn, MOVE_MOST};
-use crate::group::chain::{Card, Cid, Mid};
+use crate::group::list::{Card, Cid, Mid};
 use crate::seal::Point;
 use suite_core::crypto::Seal;
 use suite_core::wire::{Reader, Writer};
@@ -119,7 +119,7 @@ pub enum What {
         ended: Ended,
         seconds: u32,
     },
-    /// What somebody changed about a group. Every phone writes it down from the chain, and it is never sent.
+    /// What somebody changed about a group. Every phone writes it down from the signed words, and it is never sent.
     Changed {
         by: Mid,
         kind: u8,
@@ -138,6 +138,9 @@ pub enum What {
     },
     Welcome {
         group: Cid,
+        /// Which part of it this is, and how many there are. One record can't hold the words of a large group.
+        part: u8,
+        parts: u8,
         bytes: Vec<u8>,
     },
     /// Which of their contacts somebody is. Each mark can only be found by the contact that it is about.
@@ -372,9 +375,11 @@ impl What {
                 w.raw(group);
                 card.write(w);
             }
-            What::Welcome { group, bytes } => {
+            What::Welcome { group, part, parts, bytes } => {
                 w.byte(54);
                 w.raw(group);
+                w.byte(*part);
+                w.byte(*parts);
                 w.bytes(bytes);
             }
             What::Marks(all) => {
@@ -486,7 +491,7 @@ impl What {
                 people: (0..r.byte()?).map(|_| text(r, NAME_MOST, false)).collect::<Option<_>>()?,
             },
             53 => What::Card { group: r.array()?, card: Box::new(Card::read(r)?) },
-            54 => What::Welcome { group: r.array()?, bytes: r.bytes()?.to_vec() },
+            54 => What::Welcome { group: r.array()?, part: r.byte()?, parts: r.byte()?, bytes: r.bytes()?.to_vec() },
             55 => What::Marks((0..r.byte()?).map(|_| r.array()).collect::<Option<_>>()?),
             57 => What::Remove { to: r.array()? },
             58 => {

@@ -2,15 +2,16 @@
 //! invitation link is the same with a door of its own.
 //!
 //! A door is a secret. Whoever knows it can put one block there that says who they are. Any member can answer with how the group is now,
-//! and only the one who asked can open that. The one who asks knows one change of the group already, and takes no answer that doesn't
-//! lead through it. So somebody else who knows the door can't show them another group.
+//! and only the one who asked can open that. The one who asks knows the group, which is the hash of its first word, and every word after
+//! that one is signed. So somebody else who knows the door can't show them another group. They could keep quiet about the last words, so
+//! whoever came back goes on asking until they have heard more than half of the others.
 
-use super::chain::{Card, Cid, Mid};
+use super::list::{Card, Cid, Mid};
 use super::row::ROOM;
 use crate::pool::DAY;
 use crate::ratchet::Tag;
 use crate::seal::{hash, open, pad, seal, signed, unpad, Key, Pair, Point, Random};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use suite_core::crypto::BLOCK;
 use suite_core::wire::{Reader, Writer};
 
@@ -18,8 +19,8 @@ use suite_core::wire::{Reader, Writer};
 const SLOTS: u8 = 4;
 const SALT: usize = 24;
 /// An answer has at most this many slices.
-pub const SLICES_MOST: usize = 64;
-const SLICE: usize = ROOM - 32 - 2;
+pub const SLICES_MOST: usize = 1000;
+const SLICE: usize = ROOM - 32 - 4;
 /// How long until somebody knocks again, at first and at most.
 const AGAIN: u64 = 1200;
 const AGAIN_MOST: u64 = DAY / 2;
@@ -37,10 +38,8 @@ pub struct Knock {
     /// The answer is sealed for this.
     pub once: Point,
     pub who: Who,
-    /// A change that they know.
-    pub known: Cid,
-    /// Whose answer they have a part of, and which slices of it.
-    pub have: Option<(Point, u64)>,
+    /// Whose answer they have a part of, and which slices of it, a bit for each.
+    pub have: Option<(Point, Vec<u8>)>,
 }
 
 pub fn link_door(group: &Cid, secret: &Key) -> Key {
@@ -75,10 +74,9 @@ impl Knock {
     fn write(&self) -> Vec<u8> {
         let mut w = Writer::default();
         w.raw(&self.once);
-        w.raw(&self.known);
-        let (h, bits) = self.have.unwrap_or_default();
+        let (h, bits) = self.have.clone().unwrap_or_default();
         w.raw(&h);
-        w.num(bits);
+        w.bytes(&bits);
         match &self.who {
             Who::Back { by, generation, key, box_key, proof } => {
                 w.byte(0);
@@ -97,7 +95,7 @@ impl Knock {
     }
 
     fn read(r: &mut Reader) -> Option<Knock> {
-        let (once, known, h, bits) = (r.array()?, r.array()?, r.array()?, r.num()?);
+        let (once, h, bits) = (r.array()?, r.array()?, r.bytes()?.to_vec());
         let who = match r.byte()? {
             0 => Who::Back {
                 by: r.array()?,
@@ -109,7 +107,7 @@ impl Knock {
             1 => Who::Ask(Card::read(r)?),
             _ => return None,
         };
-        Some(Knock { once, who, known, have: (h != [0; 32]).then_some((h, bits)) })
+        Some(Knock { once, who, have: (h != [0; 32]).then_some((h, bits)) })
     }
 
     fn key(&self) -> &Point {
@@ -140,12 +138,26 @@ impl Knock {
 }
 
 /// The names of the slices of an answer. Those who know the door can work them out too, and see that somebody has answered.
-pub fn answer_tag(door: &Key, once: &Point, i: usize) -> Tag {
-    hash("answer-tag", &[door, once, &[i as u8]])[..16].try_into().expect("16")
+fn answer_tag(door: &Key, once: &Point, i: usize) -> Tag {
+    hash("answer-tag", &[door, once, &(i as u16).to_be_bytes()])[..16].try_into().expect("16")
+}
+
+pub fn answer_tags(door: &Key, once: &Point) -> HashSet<Tag> {
+    (0..SLICES_MOST).map(|i| answer_tag(door, once, i)).collect()
 }
 
 fn answer_key(door: &Key, once: &Point, salt: &[u8]) -> Key {
     hash("answer-block", &[door, once, salt])
+}
+
+fn two(n: usize) -> [u8; 2] {
+    (n as u16).to_be_bytes()
+}
+
+/// Which slice it is, how many there are, and what it says.
+fn parts(b: &[u8]) -> Option<(usize, usize, &[u8])> {
+    let ([a, b, c, d], rest) = b.split_first_chunk()?;
+    Some((u16::from_be_bytes([*a, *b]).into(), u16::from_be_bytes([*c, *d]).into(), rest))
 }
 
 /// An answer that a member gives, slice by slice.
@@ -176,7 +188,7 @@ impl Answer {
 
     pub fn block(&self, i: usize, random: Random) -> (Tag, Vec<u8>) {
         let tag = answer_tag(&self.door, &self.once, i);
-        let plain = [&self.from[..], &[i as u8, self.slices.len() as u8], &self.slices[i]].concat();
+        let plain = [&self.from[..], &two(i), &two(self.slices.len()), &self.slices[i]].concat();
         (tag, block(tag, |salt| answer_key(&self.door, &self.once, salt), &plain, random))
     }
 }
@@ -185,7 +197,8 @@ impl Answer {
 pub fn answer_from(door: &Key, once: &Point, b: &[u8]) -> Option<(Point, usize, usize)> {
     let plain = unblock(b, |salt| answer_key(door, once, salt))?;
     let (from, rest) = plain.split_first_chunk()?;
-    Some((*from, (*rest.first()?).into(), (*rest.get(1)?).into()))
+    let (i, n, _) = parts(rest)?;
+    Some((*from, i, n))
 }
 
 /// Which slices there are, and how many it takes.
@@ -197,9 +210,10 @@ const ANSWERS_MOST: usize = 32;
 pub struct Caller {
     pub group: Cid,
     pub door: Key,
-    pub known: Cid,
     pub who: Who,
     once: Pair,
+    /// Under which names an answer comes.
+    tags: HashSet<Tag>,
     next: u64,
     wait: u64,
     /// The last one that got something is at the end.
@@ -207,8 +221,10 @@ pub struct Caller {
 }
 
 impl Caller {
-    pub fn new(group: Cid, door: Key, known: Cid, who: Who, random: Random) -> Caller {
-        Caller { group, door, known, who, once: Pair::new(random), next: 0, wait: AGAIN, got: vec![] }
+    pub fn new(group: Cid, door: Key, who: Who, random: Random) -> Caller {
+        let once = Pair::new(random);
+        let tags = answer_tags(&door, &once.point);
+        Caller { group, door, who, once, tags, next: 0, wait: AGAIN, got: vec![] }
     }
 
     pub fn is_due(&self, now: u64) -> bool {
@@ -222,14 +238,18 @@ impl Caller {
 
     pub fn knock(&mut self, me: &Pair, now: u64, random: Random) -> (Tag, Vec<u8>) {
         let most = self.got.iter().max_by_key(|(h, g)| (g.1.len(), *h));
-        let have = most.map(|(h, g)| (*h, g.1.keys().fold(0, |b, i| b | 1 << i)));
-        let k = Knock { once: self.once.point, who: self.who.clone(), known: self.known, have };
+        let have = most.map(|(h, (n, got))| {
+            let mut bits = vec![0; n.div_ceil(8)];
+            got.keys().for_each(|i| bits[i / 8] |= 1 << (i % 8));
+            (*h, bits)
+        });
+        let k = Knock { once: self.once.point, who: self.who.clone(), have };
         (self.next, self.wait) = (now + self.wait, (self.wait * 2).min(AGAIN_MOST));
         k.seal(&self.door, me, now, random)
     }
 
     pub fn knows(&self, tag: &Tag) -> bool {
-        (0..SLICES_MOST).any(|i| answer_tag(&self.door, &self.once.point, i) == *tag)
+        self.tags.contains(tag)
     }
 
     /// Takes a slice. When an answer is whole, it is what a member gave. Whether it is true has to be looked at.
@@ -237,8 +257,7 @@ impl Caller {
         let once = self.once.point;
         let plain = unblock(b, |salt| answer_key(&self.door, &once, salt))?;
         let (from, rest) = plain.split_first_chunk::<32>()?;
-        let (&[i, n], slice) = rest.split_first_chunk()?;
-        let (i, n) = (usize::from(i), usize::from(n));
+        let (i, n, slice) = parts(rest)?;
         if i >= n || n > SLICES_MOST {
             return None;
         }
@@ -263,7 +282,7 @@ impl Caller {
     }
 
     pub fn write(&self, w: &mut Writer) {
-        let k = Knock { once: self.once.point, who: self.who.clone(), known: self.known, have: None };
+        let k = Knock { once: self.once.point, who: self.who.clone(), have: None };
         w.raw(&self.group);
         w.raw(&self.door);
         w.raw(&self.once.secret());
@@ -273,10 +292,10 @@ impl Caller {
         w.num(self.got.len() as u64);
         for (from, (n, got)) in &self.got {
             w.raw(from);
-            w.byte(*n as u8);
-            w.byte(got.len() as u8);
+            w.num(*n as u64);
+            w.num(got.len() as u64);
             for (i, b) in got {
-                w.byte(*i as u8);
+                w.num(*i as u64);
                 w.bytes(b);
             }
         }
@@ -287,17 +306,18 @@ impl Caller {
         let k = Knock::read(&mut Reader(r.bytes()?))?;
         let (next, wait, mut got) = (r.num()?, r.num()?, vec![]);
         for _ in 0..r.num()? {
-            let (from, n) = (r.array()?, usize::from(r.byte()?));
-            let slices = (0..r.byte()?).map(|_| Some((usize::from(r.byte()?), r.bytes()?.to_vec())));
+            let (from, n) = (r.array()?, r.num()? as usize);
+            let slices = (0..r.num()?).map(|_| Some((r.num()? as usize, r.bytes()?.to_vec())));
             got.push((from, (n, slices.collect::<Option<_>>()?)));
         }
-        Some(Caller { group, door, known: k.known, who: k.who, once, next, wait, got })
+        let tags = answer_tags(&door, &once.point);
+        Some(Caller { group, door, who: k.who, once, tags, next, wait, got })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::chain::tests::Dice;
+    use super::super::list::tests::Dice;
     use super::*;
 
     #[test]
@@ -305,11 +325,11 @@ mod tests {
         let mut d = Dice(1);
         let me = Pair::new(&mut |b| d.fill(b));
         let who = Who::Back { by: [1; 8], generation: 2, key: me.point, box_key: [3; 32], proof: Some([4; 64]) };
-        let mut c = Caller::new([7; 32], [8; 32], [9; 32], who, &mut |b| d.fill(b));
+        let mut c = Caller::new([7; 32], [8; 32], who, &mut |b| d.fill(b));
         let (tag, b) = c.knock(&me, 5 * DAY, &mut |b| d.fill(b));
         assert!(knock_tags(&[8; 32], 5).contains(&tag) && knock_tags(&[8; 32], 6).contains(&tag));
         let k = Knock::open(&[8; 32], &b).unwrap();
-        assert_eq!((k.known, &k.who, k.have), ([9; 32], &c.who, None));
+        assert_eq!((&k.who, &k.have), (&c.who, &None));
         assert_eq!(Knock::open(&[6; 32], &b), None);
         for i in 0..b.len() {
             let mut x = b.clone();
@@ -331,6 +351,9 @@ mod tests {
             assert!(c.knows(&tag));
             assert_eq!(answer_from(&k_door(), &k.once, &b), Some((answers[a].from, i, answers[a].len())));
             out.extend(c.block(&b));
+            // The next knock says what is still missing.
+            let k = Knock::open(&k_door(), &c.knock(&me, 5 * DAY, &mut |b| d.fill(b)).1).unwrap();
+            assert!(k.have.is_none_or(|(_, b)| b.iter().map(|x| x.count_ones()).sum::<u32>() > 0));
             let mut w = Writer::default();
             c.write(&mut w);
             c = Caller::read(&mut Reader(&w.0)).unwrap();
@@ -345,7 +368,7 @@ mod tests {
         let [owner, me, boxes] = std::array::from_fn(|_| Pair::new(&mut |b| d.fill(b)));
         let name = "x".repeat(64);
         let card = Card::new(&[7; 32], owner.point, &me, "chat/group/1", &name, boxes.point, &mut |b| d.fill(b));
-        let mut c = Caller::new([7; 32], k_door(), [9; 32], Who::Ask(card.clone()), &mut |b| d.fill(b));
+        let mut c = Caller::new([7; 32], k_door(), Who::Ask(card.clone()), &mut |b| d.fill(b));
         let (_, b) = c.knock(&me, 5 * DAY, &mut |b| d.fill(b));
         assert_eq!(Knock::open(&k_door(), &b).map(|k| k.who), Some(Who::Ask(card)));
     }

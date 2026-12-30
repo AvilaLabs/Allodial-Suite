@@ -1,6 +1,11 @@
-use super::super::chain::{may, mid, tests::Dice};
+use super::super::list::{tests::Dice, Why as Out};
 use super::super::row::Row;
 use super::*;
+
+/// As the host names them: the day and then the number, which goes on over the days here.
+fn place(time: u64, number: u64) -> Place {
+    (time / DAY) << 30 | number
+}
 
 /// What goes wrong, in percent.
 #[derive(Clone, Copy, Default)]
@@ -30,6 +35,8 @@ struct Trouble {
 type View = BTreeMap<(u64, Id), (Spot, String)>;
 
 struct Somebody {
+    /// Who they are in the group, and who they were before they were out.
+    ids: Vec<Mid>,
     owner: Pair,
     key: Pair,
     context: String,
@@ -49,8 +56,12 @@ struct Somebody {
     /// When old notes were put back the last time.
     back: u64,
     /// What the address book at the host knows.
-    book: Option<(Cid, Key, Cid)>,
+    book: Option<(Cid, Key, Mid)>,
     booked: u64,
+    /// They tapped to leave while there was no connection.
+    leaves: bool,
+    /// What still has to get to the host after they left.
+    last: Vec<(Tag, Vec<u8>)>,
     /// At the door, with the secret of the box key.
     caller: Option<(Caller, [u8; 32])>,
     /// What there was before they knocked.
@@ -61,6 +72,8 @@ struct Somebody {
     returned: u64,
     /// When somebody last told them at a door how the group is.
     told: u64,
+    /// Whose removal doesn't count any more, and by whom it was.
+    again: Vec<(Mid, Mid)>,
 }
 
 struct World {
@@ -130,7 +143,11 @@ impl Spy {
 
 impl Somebody {
     fn id(&self) -> Mid {
-        mid(&self.owner.point)
+        self.ids.last().copied().unwrap_or_default()
+    }
+
+    fn was(&self, m: &Mid) -> bool {
+        self.ids.contains(m)
     }
 
     fn save(&mut self) {
@@ -170,6 +187,7 @@ impl Somebody {
                 Do::Undo { by, generation, from } => {
                     self.view.retain(|_, (s, _)| (s.by, s.generation) != (by, generation) || s.no < from);
                 }
+                Do::Again { who, by } => self.again.push((who, by)),
                 _ => {}
             }
         }
@@ -183,6 +201,9 @@ impl World {
         let now = 1_800_000_000;
         let mut all: Vec<Somebody> = (0..n + more)
             .map(|i| Somebody {
+                ids: vec![],
+                leaves: false,
+                last: vec![],
                 owner: Pair::new(&mut |b| d.fill(b)),
                 key: Pair::new(&mut |b| d.fill(b)),
                 context: format!("chat/group/{i:08}"),
@@ -206,10 +227,12 @@ impl World {
                 phone: 0,
                 returned: 0,
                 told: 0,
+                again: vec![],
             })
             .collect();
         let a = &mut all[0];
         let g = Group::start(&a.context, a.owner.point, "Zero", "A group", &a.key, now, &mut |b| d.fill(b));
+        a.ids.push(g.me);
         a.group = Some(g);
         a.save();
         let mut w = World {
@@ -241,8 +264,10 @@ impl World {
         let name = format!("Number {who}");
         let card = Card::new(&group, p.owner.point, &p.key, &p.context, &name, pair.point, &mut |b| d.fill(b));
         p.waiting = Some((card.clone(), pair.secret()));
+        p.ids.push(card.id());
+        p.generation = 0;
         let now = self.now;
-        self.all[by].group.as_mut().unwrap().wish(Kind::Add(card), now);
+        self.all[by].group.as_mut().unwrap().wish(Act::Add(card), now);
         self.all[by].save();
     }
 
@@ -250,17 +275,18 @@ impl World {
     fn welcome(&mut self) {
         for who in 0..self.all.len() {
             let Some((card, secret)) = self.all[who].waiting.clone() else { continue };
-            let id = mid(&card.owner);
+            let id = card.id();
             let (d, now, end) = (&mut self.d, self.now, self.lane.len());
             let made = |p: &Somebody| {
-                p.group.as_ref().is_some_and(|g| g.wishes.iter().any(|w| matches!(&w.kind, Kind::Add(c) if *c == card)))
+                let by = |g: &Group| g.state().member(&id).is_some_and(|m| m.by == g.me);
+                p.group.as_ref().is_some_and(by)
             };
             // If the one who invited them has a new phone, somebody else does it.
             let any = !self.all.iter().any(made);
             let by = self.all.iter().find_map(|p| {
                 let g = p.group.as_ref()?;
                 let made = any || made(p);
-                g.state().member(&id).filter(|_| made).and_then(|_| g.welcome(&id, None, &p.key, &mut |b| d.fill(b)))
+                g.state().member(&id).filter(|_| made).and_then(|_| g.welcome(&id, &p.key, &mut |b| d.fill(b)))
             });
             let Some(b) = by else { continue };
             let p = &mut self.all[who];
@@ -275,20 +301,20 @@ impl World {
 
     fn write(&mut self, i: usize) {
         let (d, now) = (&mut self.d, self.now);
+        let ids: Vec<Vec<Mid>> = self.all.iter().map(|p| p.ids.clone()).collect();
         let p = &mut self.all[i];
         let Some(g) = p.group.as_mut().filter(|g| g.is_member() && !g.copied) else { return };
         let (text, mut nonce) = (format!("{i} at {now} {}", "x".repeat(d.below(40) * d.below(40))), [0; 8]);
         d.fill(&mut nonce);
-        let gone = g.state().ended.iter().filter(|e| g.state().member(&e.id).is_none()).map(|e| e.id).collect();
+        // Whoever is back is somebody else in the list, and isn't gone.
+        let back = |m: &Mid| ids.iter().any(|l| l.contains(m) && l.iter().any(|x| g.state().member(x).is_some()));
+        let gone = g.state().ended.iter().filter(|e| !back(&e.id)).map(|e| e.id).collect();
         let there = g.state().members.iter().map(|m| m.id).collect();
         self.phones.insert(text.clone(), g.state().members.iter().map(|m| (m.id, m.generation)).collect());
         let clock = g.tick(now);
         let id = g.write(text.clone().into_bytes(), nonce, clock, now, &p.key, now, &mut |b| d.fill(b));
         // The own phone shows it at once.
-        p.view.insert(
-            (clock, id),
-            (Spot { by: p.owner.point[..8].try_into().unwrap(), generation: 0, no: 0 }, text.clone()),
-        );
+        p.view.insert((clock, id), (Spot { by: g.me, generation: 0, no: 0 }, text.clone()));
         self.texts.insert(text, (now, i, gone, there));
         p.apply();
         p.save();
@@ -299,26 +325,56 @@ impl World {
         let Some(g) = self.all[i].group.as_ref().filter(|g| g.is_member() && !g.copied) else { return };
         let (s, id) = (g.state().clone(), self.all[i].id());
         let other = s.members[self.d.below(s.members.len())].id;
-        let kind = match self.d.below(10) {
+        let act = match self.d.below(10) {
             0..=2 => {
                 let new = (0..self.all.len()).find(|k| {
                     let p = &self.all[*k];
-                    p.group.is_none() && p.waiting.is_none() && p.caller.is_none()
+                    p.group.is_none() && p.waiting.is_none() && p.caller.is_none() && p.last.is_empty()
                 });
                 if let Some(k) = new.filter(|_| s.may(&id, may::ADD)) {
                     self.invite(i, k);
                 }
                 return;
             }
-            3 | 4 if s.is_admin(&id) && s.outranks(&id, &other) => Kind::Remove { who: other, upto: 0 },
-            5 | 6 if s.is_admin(&id) => Kind::Admin { who: other, on: true },
-            7 if s.is_admin(&id) && s.outranks(&id, &other) => Kind::Admin { who: other, on: false },
-            8 if s.members.len() > 3 && self.d.chance(30) => Kind::Leave { upto: 0 },
-            _ => Kind::Name(format!("Named at {now}")),
+            3 | 4 if s.is_admin(&id) && s.outranks(&id, &other) => Act::Remove(other),
+            5 | 6 if s.is_admin(&id) => Act::Admin { who: other, on: true },
+            7 if s.is_admin(&id) && s.outranks(&id, &other) => Act::Admin { who: other, on: false },
+            8 if s.members.len() > 3 && self.d.chance(30) => {
+                self.all[i].leaves = true;
+                return self.leave_if_awake(i);
+            }
+            _ => Act::Name(format!("Named at {now}")),
         };
         let p = &mut self.all[i];
-        p.group.as_mut().unwrap().wish(kind, now);
+        p.group.as_mut().unwrap().wish(act, now);
         p.save();
+    }
+
+    /// Nothing is sealed without a connection. The keys could be gone everywhere until there is one.
+    fn leave_if_awake(&mut self, i: usize) {
+        if self.all[i].leaves && self.all[i].until <= self.now && self.all[i].group.is_some() {
+            self.leave(i, None);
+            self.all[i].leaves = self.all[i].group.is_some();
+        }
+    }
+
+    /// Leaves with one tap. Only sealed blocks are left of the group.
+    fn leave(&mut self, i: usize, next: Option<Mid>) {
+        let (d, now, end) = (&mut self.d, self.now, self.lane.len());
+        let p = &mut self.all[i];
+        let g = p.group.as_mut().unwrap();
+        if std::env::var("TELL").is_ok() {
+            let (tips, back): (Vec<_>, Vec<_>) = g.heard.values().map(|h| (&h.news.tips, &h.news.back)).unzip();
+            println!("{now} {i} is about to leave: {}\n{}tips {tips:?} back {back:?}", g.inside(), g.told_so());
+        }
+        let Some(last) = g.farewell(next, place(now, end as u64 + 1), &p.key, now, &mut |b| d.fill(b)) else { return };
+        if std::env::var("TELL").is_ok() {
+            println!("{now} {i} leaves with {} blocks", last.len());
+        }
+        // One that is on its way goes out like the others.
+        p.last = p.pending.take().into_iter().chain(last).collect();
+        (p.group, p.old, p.older, p.caller, p.book) = (None, None, None, None, None);
+        p.notes = BTreeMap::new();
     }
 
     /// A new phone, with what the device and the book at the host know.
@@ -338,16 +394,16 @@ impl World {
         self.knock(i, book, Some(proof));
     }
 
-    fn knock(&mut self, i: usize, (group, door, known): (Cid, Key, Cid), proof: Option<[u8; 64]>) {
+    fn knock(&mut self, i: usize, (group, door, by): (Cid, Key, Mid), proof: Option<[u8; 64]>) {
         let d = &mut self.d;
         let p = &mut self.all[i];
         let pair = Pair::new(&mut |b| d.fill(b));
-        let (by, generation, key) = (mid(&p.owner.point), p.generation, p.key.point);
+        let (generation, key) = (p.generation, p.key.point);
         let who = Who::Back { by, generation, key, box_key: pair.point, proof };
         if std::env::var("TELL").is_ok() {
             println!("{} {i} knocks at {:?}", self.now, &door[..2]);
         }
-        p.caller = Some((Caller::new(group, door, known, who, &mut |b| d.fill(b)), pair.secret()));
+        p.caller = Some((Caller::new(group, door, who, &mut |b| d.fill(b)), pair.secret()));
         p.save();
     }
 
@@ -414,17 +470,24 @@ impl World {
             g.ask_further(&mut p.caller, now, &mut |b| d.fill(b));
         }
         let lost = self.all[i].group.as_ref().filter(|_| self.all[i].caller.is_none()).and_then(|g| g.is_lost(now));
-        if let Some((group, door, known, _)) = lost {
+        if let Some((group, door, _)) = lost {
             if std::env::var("TELL").is_ok() {
                 println!("{now} {i} hears nobody");
             }
-            self.knock(i, (group, door, known), None);
+            self.knock(i, (group, door, self.all[i].id()), None);
         }
         self.at_the_door(i);
+        let end = self.lane.len();
         let d = &mut self.d;
         let p = &mut self.all[i];
         if p.pending.is_none() && p.caller.as_ref().is_some_and(|c| c.0.is_due(now)) {
             p.pending = p.caller.as_mut().map(|c| c.0.knock(&p.key, now, &mut |b| d.fill(b)));
+        }
+        if !p.last.is_empty() {
+            // Whatever isn't seen at the host goes out again.
+            let seen = |b: &Vec<u8>| (0..end).any(|k| !p.hidden.contains(&k) && self.lane[k] == *b);
+            p.last.retain(|l| !seen(&l.1));
+            p.pending = p.last.first().cloned();
         }
         if p.group.is_none() {
             if let Some((_, b)) = p.pending.take_if(|_| !d.chance(t.lose)) {
@@ -444,7 +507,7 @@ impl World {
                     p.pending = None;
                 }
                 if g.knows(&tag, now) {
-                    g.block(k as u64 + 2, &self.lane[k], &p.key, now, random);
+                    g.block(place(self.times[k], k as u64 + 2), &self.lane[k], &p.key, now, random);
                 }
             }
         }
@@ -455,7 +518,7 @@ impl World {
         g.look(p.pending.as_ref().map(|b| &b.0));
         g.time(&p.key, now, random);
         if p.pending.is_none() && (g.wants() || g.could(now)) {
-            p.pending = g.next(end as u64 + 1, &p.key, now, random);
+            p.pending = g.next(place(now, end as u64 + 1), &p.key, now, random);
         }
         let before: HashSet<(u64, Id)> = p.view.keys().copied().collect();
         self.twins += p.apply();
@@ -533,6 +596,7 @@ impl World {
                 self.replace(i);
             }
             self.turn(i, t);
+            self.leave_if_awake(i);
         }
     }
 
@@ -551,6 +615,7 @@ impl World {
                     g.copied = false;
                 }
                 self.turn(i, &Trouble::default());
+                self.leave_if_awake(i);
             }
         }
     }
@@ -560,7 +625,7 @@ impl World {
         let honest = |i: &usize| self.liar != Some(*i);
         let all =
             || (0..self.all.len()).filter(honest).filter_map(|i| self.all[i].group.as_ref()).filter(|g| g.is_member());
-        let first = all().max_by_key(|g| all().filter(|o| o.chain.head() == g.chain.head()).count());
+        let first = all().max_by_key(|g| all().filter(|o| o.words.head() == g.words.head()).count());
         let Some(s) = first.map(Group::state) else { return vec![] };
         (0..self.all.len()).filter(|i| s.member(&self.all[*i].id()).is_some() && self.liar != Some(*i)).collect()
     }
@@ -603,14 +668,14 @@ impl World {
     /// Whether everybody ended with the same. What isn't so is said.
     fn check(&self) -> Vec<String> {
         let (mut out, mut members) = (vec![], self.members());
-        // The change that they name was only on phones that are gone too. They have to be invited again.
-        let known = |c: &Cid| self.all.iter().filter_map(|p| p.group.as_ref()).any(|g| g.chain.knows(c));
-        let alone = |i: &usize| {
-            self.all[*i].group.is_none() && self.all[*i].caller.as_ref().is_some_and(|c| !known(&c.0.known))
-        };
+        // The door that they know was only on phones that are gone too. They have to be invited again.
+        let known =
+            |c: &Key| self.all.iter().filter_map(|p| p.group.as_ref()).any(|g| g.doors.iter().any(|d| d.1 == *c));
+        let alone =
+            |i: &usize| self.all[*i].group.is_none() && self.all[*i].caller.as_ref().is_some_and(|c| !known(&c.0.door));
         members.retain(|i| {
             if alone(i) {
-                println!("{i} names a change that nobody has any more");
+                println!("{i} knows a door that nobody has any more");
             }
             !alone(i)
         });
@@ -623,10 +688,9 @@ impl World {
                         let Some(g) = &p.group else { continue };
                         let door = g.doors.iter().any(|d| d.1 == c.door);
                         println!(
-                            "  {i} knocks, {} member {} knows {} door {door} visits {:?} their {:?}",
+                            "  {i} knocks, {} member {} door {door} visits {:?} their {:?}",
                             p.id()[0],
                             g.is_member(),
-                            g.chain.knows(&c.known),
                             g.visits.iter().map(|v| (v.due, v.todo.len(), v.answer.is_some())).collect::<Vec<_>>(),
                             g.state().member(&self.all[i].id()).map(|m| (m.generation, m.key == self.all[i].key.point)),
                         );
@@ -640,7 +704,7 @@ impl World {
         }
         let Some(&a) = members.first() else { return out };
         for &i in &members {
-            if g(i).chain.head() != g(a).chain.head() {
+            if g(i).words.head() != g(a).words.head() {
                 out.push(format!("{i} has another list than {a}"));
             }
             if g(i).current().map(|e| e.id) != g(a).current().map(|e| e.id) {
@@ -667,7 +731,7 @@ impl World {
         }
         for &i in &members {
             for (s, text) in self.all[i].view.values().filter(|(s, _)| s.no > 0) {
-                let by = self.all.iter().position(|p| p.id() == s.by).expect("somebody of these");
+                let by = self.all.iter().position(|p| p.was(&s.by)).expect("somebody of these");
                 if self.liar != Some(by) && self.texts.get(text).is_none_or(|t| t.1 != by) {
                     out.push(format!("{i} has {text:.20}, which {by} never wrote"));
                 }
@@ -675,10 +739,8 @@ impl World {
         }
         for (at, spot) in self.spy.iter().flat_map(|s| &s.saw) {
             let spy = self.spy.as_ref().expect("just seen");
-            let mut of = self
-                .texts
-                .iter()
-                .filter(|(_, t)| t.0 == *at && self.all[t.1].id() == spot.by && self.liar != Some(t.1));
+            let mut of =
+                self.texts.iter().filter(|(_, t)| t.0 == *at && self.all[t.1].was(&spot.by) && self.liar != Some(t.1));
             if of.any(|(t, _)| {
                 let to = &self.phones[t];
                 to.contains(&(spot.by, spot.generation)) && !to.contains(&(spy.who, spy.generation))
@@ -691,11 +753,11 @@ impl World {
             let lost = self.all[*by].back >= *at;
             let have = |i: usize| self.all[i].view.values().any(|(_, t)| t == text);
             for (i, p) in self.all.iter().enumerate() {
-                if have(i) && gone.contains(&p.id()) {
+                if have(i) && gone.iter().any(|m| p.was(m)) {
                     out.push(format!("{i} was gone and has {text:.20}"));
                 }
                 // Not even what was still on its way when they came in.
-                if have(i) && !there.contains(&p.id()) {
+                if have(i) && !there.iter().any(|m| p.was(m)) {
                     let when = (self.came.get(text), self.added.get(&p.id()));
                     out.push(format!("{i} came later and has {text:.20}, {when:?}"));
                 }
@@ -758,10 +820,13 @@ fn run(name: &str, seeds: std::ops::Range<u64>, n: usize, steps: usize, t: Troub
             c.truncate(6);
             println!("{name} {seed}: {c:#?}");
             if std::env::var("TELL").is_ok() {
-                w.all
-                    .iter()
-                    .enumerate()
-                    .for_each(|(i, p)| println!("{i}: {}", p.group.as_ref().map_or(String::new(), Group::inside)));
+                w.all.iter().enumerate().for_each(|(i, p)| {
+                    println!(
+                        "{i}: {}\n{}",
+                        p.group.as_ref().map_or(String::new(), Group::inside),
+                        p.group.as_ref().map_or(String::new(), Group::told_so)
+                    )
+                });
             }
             bad.push(seed);
         }
@@ -831,9 +896,25 @@ fn away(days: u64) {
             w.step(&t);
         }
         w.write(2);
-        w.calm(1000);
+        for _ in 0..10 {
+            w.calm(100);
+            if std::env::var("TELL").is_ok() {
+                let tell = |i: usize| w.all[i].group.as_ref().map(Group::inside).unwrap_or_default();
+                (0..w.all.len()).for_each(|i| println!("{} then {i}: {}", w.now, tell(i)));
+            }
+        }
         w.quiet(400, 600);
-        assert_eq!(w.at_rest(), Vec::<String>::new(), "seed {seed}, {days} days");
+        let c = w.at_rest();
+        if !c.is_empty() && std::env::var("TELL").is_ok() {
+            for (i, p) in w.all.iter().enumerate() {
+                println!(
+                    "{i}: {}\n{}",
+                    p.group.as_ref().map_or(String::new(), Group::inside),
+                    p.group.as_ref().map_or(String::new(), Group::told_so)
+                );
+            }
+        }
+        assert_eq!(c, Vec::<String>::new(), "seed {seed}, {days} days");
         // Somebody who was removed meanwhile hears that at the door, and has no group any more.
         let there = w.all[2].group.as_ref().is_some_and(|g| g.is_member());
         assert_eq!(there, w.members().contains(&2), "seed {seed}, {days} days");
@@ -866,15 +947,16 @@ fn away_for_longer_than_the_host_keeps_anything() {
 fn with_a_link() {
     let mut w = World::new(1, 3, 1);
     w.calm(60);
-    w.all[0].group.as_mut().unwrap().wish(Kind::Link(Some([7; 32])), w.now);
+    w.all[0].group.as_mut().unwrap().wish(Act::Link(Some([7; 32])), w.now);
     w.calm(30);
-    let (group, secret, known) = w.all[1].group.as_ref().unwrap().link().unwrap();
+    let (group, secret) = w.all[1].group.as_ref().unwrap().link().unwrap();
     let ask = |w: &mut World, secret: &Key| {
         let d = &mut w.d;
         let p = &mut w.all[3];
         let pair = Pair::new(&mut |b| d.fill(b));
         let card = Card::new(&group, p.owner.point, &p.key, &p.context, "Three", pair.point, &mut |b| d.fill(b));
-        let c = Caller::new(group, link_door(&group, secret), known, Who::Ask(card), &mut |b| d.fill(b));
+        p.ids.push(card.id());
+        let c = Caller::new(group, link_door(&group, secret), Who::Ask(card), &mut |b| d.fill(b));
         (p.caller, p.read) = (Some((c, pair.secret())), w.lane.len());
     };
     let asking = |w: &World| w.all[..3].iter().map(|p| p.group.as_ref().unwrap().asking().len()).collect::<Vec<_>>();
@@ -896,7 +978,7 @@ fn with_a_link() {
     w.calm(500);
     assert_eq!((w.members().len(), w.check()), (4, vec![]));
     // The link is taken back.
-    w.all[0].group.as_mut().unwrap().wish(Kind::Link(None), w.now);
+    w.all[0].group.as_mut().unwrap().wish(Act::Link(None), w.now);
     w.calm(60);
     assert_eq!(w.all[2].group.as_ref().unwrap().link(), None);
 }
@@ -914,8 +996,8 @@ impl World {
     }
 
     /// Somebody with an altered app puts something in the lane that no app would. `g` is what they know.
-    fn lie(&mut self, g: &Group, me: &Pair, old: &Chain) {
-        let (now, group) = (self.now, g.chain.group);
+    fn lie(&mut self, g: &Group, me: &Pair, old: &Words) {
+        let (now, group) = (self.now, g.words.group);
         let mut d = Dice(self.d.next());
         let all: Vec<&Epoch> = g.epochs.iter().filter(|e| !e.rows.is_empty()).collect();
         if all.is_empty() {
@@ -930,7 +1012,7 @@ impl World {
             let mut nonce = [0; 8];
             d.fill(&mut nonce);
             let clock = (now << CLOCK_SECOND) + d.next() % 4096;
-            Front { spot: Spot { by, generation, no }, clock, at: now, change: g.head(), nonce }
+            Front { spot: Spot { by, generation, no }, clock, at: now, list: short(&g.state().roster), nonce }
         };
         let text = |s: &str| format!("lie {s} at {now}").into_bytes();
         let near = (last + 1).saturating_sub((now / 10 % 4) as u32).max(1);
@@ -960,11 +1042,11 @@ impl World {
                 let (_, box_no, box_key) = g.boxes[&g.me];
                 let mut n = News { by: g.me, generation: g.generation, box_no, box_key, ..h.news.clone() };
                 n.clock = (now << CLOCK_SECOND) + 1;
-                n.read = self.lane.len() as u64 + 2;
+                n.read = place(self.now, self.lane.len() as u64 + 2);
                 match what {
                     4 => n.counts.iter_mut().for_each(|c| c.0 = 0),
                     5 => n.counts.iter_mut().for_each(|c| *c = (c.0 + 1000, [9; size_of::<Sum>()])),
-                    _ => (n.epochs, n.head, n.back) = (vec![[3; 8]; 12], [5; 8], vec![]),
+                    _ => (n.epochs, n.head, n.tips, n.back) = (vec![[3; 8]; 12], [5; 8], vec![[5; 8]], vec![]),
                 }
                 vec![write_news(&group, &n.write(), me, r)]
             }
@@ -977,29 +1059,46 @@ impl World {
             // A key that only some can open, or nobody.
             8 | 9 => {
                 let s = g.state();
-                let some = |(i, m): (usize, &super::super::chain::Member)| {
+                let some = |(i, m): (usize, &Member)| {
                     if what == 8 && i % 2 == 0 {
-                        g.box_of(&m.id, m.generation, None)
+                        g.box_of(&m.id, m.generation)
                     } else {
                         Pair::new(r).point
                     }
                 };
-                let to: Vec<Point> = s.members.iter().enumerate().map(some).collect();
+                let mut all: Vec<&Member> = s.members.iter().collect();
+                all.sort_by_key(|m| m.id);
+                let to: Vec<Point> = all.into_iter().enumerate().map(some).collect();
                 let (boxes, _) = Boxes::new(&group, &s.roster, &to, r);
-                let (clock, roster) = ((now + 800) << CLOCK_SECOND, s.roster);
-                let mut k = KeyNote { roster, clock, by: g.me, generation: g.generation, boxes, signature: [0; 64] };
+                let (clock, by, generation) = ((now + 800) << CLOCK_SECOND, g.me, g.generation);
+                let (cast, door) = (s.cast(), now % 20 == 0);
+                let mut k = KeyNote { cast, door, clock, by, generation, boxes, signature: [0; 64] };
                 k.signature = me.sign(&k.hash(&group), r);
                 whole(signed(zero, Carry::Key(k).write(), r))
             }
-            // A change on top of one from long ago.
+            // A word on top of one from long ago, one that they have no right to, and one that says twice who is out.
             10 => {
-                let mut b = Writer::default();
-                old.write(&mut b);
-                let mut c = Chain::read(&mut Reader(&b.0)).unwrap();
-                let kind =
-                    if now % 20 == 0 { Kind::Name("lie".into()) } else { Kind::Remove { who: other.id, upto: 0 } };
-                let Some(c) = c.make_as(&g.me, g.generation, me, kind, [0; 32], now << CLOCK_SECOND, r) else { return };
-                whole(signed(zero, Carry::Change(Box::new(c), None).write(), r))
+                let mut c = old.clone();
+                let Some(card) = c.brings(&other.id, 0) else { return };
+                let out = Kind::Out { card, keeps: vec![], leave: None, upto: vec![] };
+                let kind = if now % 20 == 0 { Kind::Name("lie".into()) } else { out.clone() };
+                let mut w = match c.say(&g.me, me, kind, now << CLOCK_SECOND, r) {
+                    Some(id) => c.word(&id).unwrap().clone(),
+                    None => {
+                        let Some(id) = c.say(&g.me, me, Kind::Name("lie".into()), now << CLOCK_SECOND, r) else {
+                            return;
+                        };
+                        let mut w = c.word(&id).unwrap().clone();
+                        (w.kind, w.right) = (out, Some(c.group));
+                        w.signature = me.sign(&w.id(), r);
+                        w
+                    }
+                };
+                if now % 30 == 0 {
+                    w.prev = vec![];
+                    w.signature = me.sign(&w.id(), r);
+                }
+                whole(signed(zero, Carry::Word(Box::new(w)).write(), r))
             }
             // What somebody else wrote, as if it had been deleted.
             11 => {
@@ -1039,12 +1138,6 @@ fn seeds(n: u64) -> impl Iterator<Item = u64> {
     (0..n * times).filter(move |s| some.as_ref().is_none_or(|o| o.contains(s)))
 }
 
-fn copy(c: &Chain) -> Chain {
-    let mut b = Writer::default();
-    c.write(&mut b);
-    Chain::read(&mut Reader(&b.0)).unwrap()
-}
-
 /// A member lies in every way there is, and the others still have the same from each other, and all the same lies.
 fn a_liar(name: &str, t: Trouble) {
     let (mut bad, mut texts, mut lies, mut blocks) = (vec![], 0, 0, 0);
@@ -1052,7 +1145,7 @@ fn a_liar(name: &str, t: Trouble) {
         let mut w = World::new(seed, 5, 3);
         w.calm(60);
         w.liar = Some(2);
-        let old = copy(&w.all[2].group.as_ref().unwrap().chain);
+        let old = w.all[2].group.as_ref().unwrap().words.clone();
         for _ in 0..300 {
             w.step(&t);
             if w.d.chance(50) {
@@ -1071,10 +1164,13 @@ fn a_liar(name: &str, t: Trouble) {
         if !c.is_empty() {
             println!("{name} {seed}: {c:#?}");
             if std::env::var("TELL").is_ok() {
-                w.all
-                    .iter()
-                    .enumerate()
-                    .for_each(|(i, p)| println!("{i}: {}", p.group.as_ref().map_or(String::new(), Group::inside)));
+                w.all.iter().enumerate().for_each(|(i, p)| {
+                    println!(
+                        "{i}: {}\n{}",
+                        p.group.as_ref().map_or(String::new(), Group::inside),
+                        p.group.as_ref().map_or(String::new(), Group::told_so)
+                    )
+                });
             }
             bad.push(seed);
         }
@@ -1117,7 +1213,7 @@ fn a_ghost(name: &str, thief: bool) {
             w.replace(2);
         } else {
             let now = w.now;
-            w.all[0].group.as_mut().unwrap().wish(Kind::Remove { who: id, upto: 0 }, now);
+            w.all[0].group.as_mut().unwrap().wish(Act::Remove(id), now);
         }
         let (mut from, mut wrote, mut known) = (w.lane.len(), vec![], None);
         for k in 0..400 {
@@ -1139,10 +1235,10 @@ fn a_ghost(name: &str, thief: bool) {
                 let b = w.lane[at].clone();
                 let tag: Tag = b[..16].try_into().unwrap();
                 if deaf.knows(&tag, now) && deaf.knocks.contains_key(&tag) {
-                    deaf.block(at as u64 + 2, &b, &key, now, r);
+                    deaf.block(place(w.times[at], at as u64 + 2), &b, &key, now, r);
                 }
                 if ghost.knows(&tag, now) {
-                    ghost.block(at as u64 + 2, &b, &key, now, r);
+                    ghost.block(place(w.times[at], at as u64 + 2), &b, &key, now, r);
                 }
                 spy.look(&ghost, &w.lane[..=at]);
             }
@@ -1160,7 +1256,7 @@ fn a_ghost(name: &str, thief: bool) {
                 g.look(None);
                 g.time(&key, now, r);
                 if k < 300 && (g.wants() || g.could(now)) {
-                    if let Some((_, b)) = g.next(end as u64 + 1, &key, now, r) {
+                    if let Some((_, b)) = g.next(place(now, end as u64 + 1), &key, now, r) {
                         w.lane.push(b);
                         w.times.push(now);
                     }
@@ -1181,7 +1277,7 @@ fn a_ghost(name: &str, thief: bool) {
             }
             w.all[i].view.retain(|_, v| !v.1.starts_with("ghost"));
         }
-        // The old phone may hear of the change that ends it, and of none after that.
+        // The old phone may hear of the word that ends it, and of none that somebody said who knew that one, or after the first phone did.
         let Some(g) = w.members().into_iter().find_map(|i| w.all[i].group.as_ref()) else {
             // Only if every phone that was in it is gone. Whoever is left would let the others in.
             println!("{name} {seed}: all phones were replaced, and the group is gone");
@@ -1190,26 +1286,30 @@ fn a_ghost(name: &str, thief: bool) {
             }
             continue;
         };
-        let line = g.chain.line();
-        let after = |c: &&Cid| {
-            let up = g.chain.change(c).and_then(|c| g.chain.state_at(&c.up));
-            up.is_some_and(|s| s.ended.iter().any(|e| e.id == id && e.generation >= generation))
-        };
-        let knows = |c: &&Cid| ghost.chain.knows(c) || deaf.chain.knows(c);
+        let late = |c: &Cid| known.is_some_and(|k| g.words.word(c).is_some_and(|w| w.clock >> CLOCK_SECOND > k));
+        let after =
+            |c: &&Cid| !g.words.is_for(c, &id, generation) && (late(c) || g.words.knew_the_end(c, &id, generation));
+        let knows = |c: &&Cid| ghost.words.knows(c) || deaf.words.knows(c);
         // That somebody has a new phone is told at a door that they still know.
-        let told = |x: &&Change| !matches!(x.kind, Kind::Phone { .. });
-        for x in line.iter().filter(after).filter(knows).filter_map(|c| g.chain.change(c)).filter(told) {
-            c.push(format!("somebody knows {:.9?} by {} at {}", x.kind, x.by[0], x.clock >> CLOCK_SECOND));
+        let told = |x: &&Word| !matches!(x.kind, Kind::Phone { .. });
+        for x in g.words.line().filter(after).filter(knows).filter_map(|c| g.words.word(c)).filter(told) {
+            // What they say themselves they know.
+            if x.by != id {
+                c.push(format!("somebody knows {:.9?} by {} at {}", x.kind, x.by[0], x.clock >> CLOCK_SECOND));
+            }
         }
         c.extend(w.at_rest());
         c.truncate(6);
         if !c.is_empty() {
             println!("{name} {seed}: {c:#?}");
             if std::env::var("TELL").is_ok() {
-                w.all
-                    .iter()
-                    .enumerate()
-                    .for_each(|(i, p)| println!("{i}: {}", p.group.as_ref().map_or(String::new(), Group::inside)));
+                w.all.iter().enumerate().for_each(|(i, p)| {
+                    println!(
+                        "{i}: {}\n{}",
+                        p.group.as_ref().map_or(String::new(), Group::inside),
+                        p.group.as_ref().map_or(String::new(), Group::told_so)
+                    )
+                });
             }
             bad.push(seed);
         }
@@ -1489,7 +1589,7 @@ fn a_text_never_goes_out_under_the_key_of_a_door() {
     let d = &mut w.d;
     let g = w.all[0].group.as_mut().unwrap();
     let door = g.doors.last().unwrap().1;
-    let e = Epoch::at_door(&g.chain.group, &door, id, 0, &point, now);
+    let e = Epoch::at_door(&g.words.group, &door, id, 0, &point, now);
     let under = e.id;
     g.keep_epoch(e, None, &mut |b| d.fill(b), now);
     let current = g.current().unwrap().id;
@@ -1499,61 +1599,136 @@ fn a_text_never_goes_out_under_the_key_of_a_door() {
     assert_eq!(g.own_key(no), Some((current, false)), "it goes without its text, and whoever was meant asks for it");
 }
 
-/// The one who started the group changed something at the same moment, and the phone of the one who left is gone by then.
+/// The one who started the group changed something at the same moment. Neither of the two is lost, and an admin's program confirms that
+/// they left, on its own.
 #[test]
-fn whoever_left_is_taken_out_even_if_that_was_lost() {
+fn whoever_leaves_is_out_with_one_tap() {
     let mut w = World::new(7, 4, 0);
     w.calm(100);
-    let (t, gone) = (Trouble::default(), w.all[3].id());
-    w.all[3].group.as_mut().unwrap().wish(Kind::Leave { upto: 0 }, w.now);
-    let first = w.lane.len();
-    for _ in 0..10 {
-        w.now += 10;
-        w.turn(3, &t);
-    }
-    assert!(!w.all[3].group.as_ref().unwrap().is_member() && w.lane.len() > first);
-    w.all[0].hidden.extend(first..w.lane.len());
-    w.all[0].group.as_mut().unwrap().wish(Kind::Name("At the same moment".into()), w.now);
+    w.write(3);
+    let (t, gone, text) = (Trouble::default(), w.all[3].id(), text_by(&w, 3));
+    w.leave(3, None);
+    assert!(w.all[3].notes.is_empty() && !w.all[3].last.is_empty(), "nothing is left but sealed blocks");
+    w.all[0].group.as_mut().unwrap().wish(Act::Name("At the same moment".into()), w.now);
     w.turn(0, &t);
-    let p = &mut w.all[3];
-    (p.group, p.pending, p.notes) = (None, None, BTreeMap::new());
-    let there = |w: &World| {
-        let has = |i: &usize| w.all[*i].group.as_ref().unwrap().state().member(&gone).is_some();
-        (0..3).filter(has).count()
-    };
     w.quiet(60, 60);
-    assert_eq!((there(&w), w.all[1].group.as_ref().unwrap().state().name.as_str()), (3, "At the same moment"));
-    w.quiet(2 * 288, 300);
-    assert_eq!(there(&w), 0);
+    assert!(w.all[3].last.is_empty());
+    for i in 0..3 {
+        let g = w.all[i].group.as_ref().unwrap();
+        assert!(g.state().member(&gone).is_none() && g.state().name == "At the same moment");
+        assert!(g.words.to_confirm().is_empty(), "the program of the one above them has confirmed it");
+        assert!(matches!(g.words.why(&gone), Some(Out::Left(_))));
+    }
+    all_have(&w, &text, &[0, 1, 2]);
     let key = |i: usize| w.all[i].group.as_ref().unwrap().current().map(|e| (e.id, e.rows.len()));
     assert!((1..3).all(|i| key(i) == key(0)) && key(0).is_some_and(|k| k.1 == 3), "a new key for the three");
 }
 
-/// One hears that another knows its last change, and that one gets old notes and goes on without it. Now nobody knows the change that
-/// the other side names at the door.
+/// The second new phone has nothing of the first two when it is signed. What those wrote counts all the same.
+#[test]
+fn what_every_old_phone_wrote_still_counts() {
+    let mut w = World::new(27, 4, 0);
+    w.calm(100);
+    let (id, mut texts) = (w.all[2].id(), vec![]);
+    for k in 0..3 {
+        if k > 0 {
+            w.replace(2);
+            w.quiet(60, 60);
+        }
+        for _ in 0..k + 2 {
+            w.write(2);
+            texts.push(text_by(&w, 2));
+            w.calm(20);
+        }
+    }
+    w.quiet(60, 60);
+    texts.iter().for_each(|t| all_have(&w, t, &[0, 1, 3]));
+    for i in 0..4 {
+        let g = w.all[i].group.as_ref().unwrap();
+        let ends: Vec<u32> = (0..3).map(|k| g.limit(&id, k).unwrap()).collect();
+        assert_eq!(ends, [2, 3, u32::MAX], "{i}");
+    }
+}
+
+/// The one who started it leaves and says who follows. Then that one leaves too, and the others go on without an admin.
+#[test]
+fn the_one_who_started_it_leaves() {
+    let mut w = World::new(17, 5, 1);
+    w.calm(100);
+    let next = w.all[2].id();
+    assert!(w.all[0].group.as_ref().unwrap().is_top() && !w.all[2].group.as_ref().unwrap().is_top());
+    w.leave(0, Some(next));
+    w.quiet(60, 60);
+    assert_eq!(w.at_rest(), Vec::<String>::new());
+    let g = w.all[1].group.as_ref().unwrap();
+    assert!(g.state().admins == [next] && g.state().members.len() == 4 && g.words.to_confirm().is_empty());
+    assert!(w.all[2].group.as_ref().unwrap().is_top());
+    w.invite(2, 5);
+    w.quiet(60, 60);
+    assert_eq!(w.members(), [1, 2, 3, 4, 5]);
+    w.leave(2, None);
+    w.quiet(60, 60);
+    assert_eq!((w.members(), w.at_rest()), (vec![1, 3, 4, 5], vec![]));
+    let g = w.all[1].group.as_ref().unwrap();
+    assert!(g.state().admins.is_empty() && !g.could_do(&Act::May(may::ALL)) && g.could_do(&Act::Name("Ours".into())));
+    w.write(3);
+    let text = text_by(&w, 3);
+    w.quiet(60, 60);
+    all_have(&w, &text, &[1, 3, 4, 5]);
+}
+
+/// Somebody was removed by an admin who was removed at the same moment by the one above, who didn't know that. So the first removal
+/// doesn't count, and those who can do it again hear of that.
+#[test]
+fn an_admin_who_saw_the_removal_hears_that_it_is_void() {
+    let mut w = World::new(19, 5, 0);
+    w.calm(60);
+    let [one, two, gone] = [1, 2, 3].map(|i| w.all[i].id());
+    for who in [one, two] {
+        w.all[0].group.as_mut().unwrap().wish(Act::Admin { who, on: true }, w.now);
+    }
+    w.calm(60);
+    let (first, t) = (w.lane.len(), Trouble::default());
+    w.all[1].group.as_mut().unwrap().wish(Act::Remove(gone), w.now);
+    for _ in 0..30 {
+        w.now += 10;
+        w.turn(1, &t);
+        w.turn(2, &t);
+    }
+    w.all[0].hidden.extend(first..w.lane.len());
+    w.all[0].group.as_mut().unwrap().wish(Act::Remove(one), w.now);
+    w.quiet(100, 30);
+    assert_eq!(w.all[2].again, [(gone, one)]);
+    assert!(w.all[4].again.is_empty(), "only admins hear of it");
+    w.all[2].group.as_mut().unwrap().wish(Act::Remove(gone), w.now);
+    w.quiet(100, 30);
+    assert_eq!((w.members(), w.at_rest()), (vec![0, 2, 4], vec![]));
+}
+
+/// One hears that another knows its last word, and that one gets old notes and goes on without it. Both sides count when they meet.
 #[test]
 fn two_sides_find_each_other_though_neither_knows_the_last_change_of_the_other() {
     apart(90);
 }
 
-/// After more than a day too. Whoever was removed on one side doesn't come back when the other side counts.
+/// After more than a day too. Whoever was removed on one side doesn't come back when they meet.
 #[test]
 fn somebody_removed_stays_out_though_the_sides_were_apart_for_days() {
     apart(3 * 1440);
 }
 
-/// Two sides, each with a change that the other never heard, for so many minutes. Then they hear each other again.
+/// Two sides, each with a word that the other never heard, for so many minutes. Then they hear each other again.
 fn apart(minutes: usize) {
     let mut w = World::new(11, 4, 0);
     w.calm(60);
     let (one, gone) = (w.all[1].id(), w.all[3].id());
-    w.all[0].group.as_mut().unwrap().wish(Kind::Admin { who: one, on: true }, w.now);
+    w.all[0].group.as_mut().unwrap().wish(Act::Admin { who: one, on: true }, w.now);
     w.calm(60);
     let (old, t) = (notes_of(&w, 2), Trouble::default());
     w.all[3].until = u64::MAX;
-    let two = |w: &mut World, a: usize, b: usize, kind: Kind| {
+    let two = |w: &mut World, a: usize, b: usize, act: Act| {
         let first = w.lane.len();
-        w.all[a].group.as_mut().unwrap().wish(kind, w.now);
+        w.all[a].group.as_mut().unwrap().wish(act, w.now);
         for _ in 0..minutes / 5 {
             w.now += 300;
             w.turn(a, &t);
@@ -1561,20 +1736,21 @@ fn apart(minutes: usize) {
         }
         first..w.lane.len()
     };
-    let head = |w: &World, i: usize| *w.all[i].group.as_ref().unwrap().chain.head();
-    let knows = |w: &World, i: usize, c: &Cid| w.all[i].group.as_ref().unwrap().chain.knows(c);
-    let unseen = two(&mut w, 0, 2, Kind::Name("One side".into()));
+    let head = |w: &World, i: usize| w.all[i].group.as_ref().unwrap().words.head();
+    let last = |w: &World, i: usize| *w.all[i].group.as_ref().unwrap().words.line().last().unwrap();
+    let knows = |w: &World, i: usize, c: &Cid| w.all[i].group.as_ref().unwrap().words.knows(c);
+    let unseen = two(&mut w, 0, 2, Act::Name("One side".into()));
     w.all[1].hidden.extend(unseen);
-    assert_eq!(w.all[0].group.as_ref().unwrap().way_back().unwrap().2, head(&w, 0));
+    let a = last(&w, 0);
+    assert!(knows(&w, 2, &a));
     set_back(&mut w, 2, old);
-    let unseen = two(&mut w, 1, 2, Kind::Remove { who: gone, upto: 0 });
+    let unseen = two(&mut w, 1, 2, Act::Remove(gone));
     w.all[0].hidden.extend(unseen);
-    let (a, b) = (head(&w, 0), head(&w, 1));
-    assert!(head(&w, 2) == b && !knows(&w, 0, &b) && !knows(&w, 1, &a) && !knows(&w, 2, &a));
+    let b = last(&w, 1);
+    assert!(head(&w, 2) == head(&w, 1) && !knows(&w, 0, &b) && !knows(&w, 1, &a) && !knows(&w, 2, &a));
     w.quiet(6 * 288, 300);
     assert!((1..3).all(|i| head(&w, i) == head(&w, 0)), "{:?}", [0, 1, 2].map(|i| head(&w, i)[0]));
-    // The side of the one who started the group counts, and the removal is made again on it.
-    assert!(knows(&w, 1, &a) && knows(&w, 2, &a));
+    assert!((0..3).all(|i| knows(&w, i, &a) && knows(&w, i, &b)));
     let g = w.all[0].group.as_ref().unwrap();
     assert!(g.among_them() && g.state().name == "One side", "{}", g.state().name);
     assert!(g.state().member(&gone).is_none(), "whoever was removed is back");
@@ -1585,7 +1761,7 @@ fn apart(minutes: usize) {
 #[test]
 fn two_find_each_other_though_nobody_else_knows_what_either_names() {
     let w = left_over(200);
-    let head = |i: usize| *w.all[i].group.as_ref().unwrap().chain.head();
+    let head = |i: usize| w.all[i].group.as_ref().unwrap().words.head();
     assert_eq!(head(0), head(1), "both have the same list");
     all_have(&w, &text_by(&w, 0), &[0, 1]);
 }
@@ -1598,7 +1774,7 @@ fn left_over(minutes: usize) -> World {
     let (old, t) = (notes_of(&w, 2), Trouble::default());
     let side = |w: &mut World, i: usize, name: &str| {
         let first = w.lane.len();
-        w.all[i].group.as_mut().unwrap().wish(Kind::Name(name.into()), w.now);
+        w.all[i].group.as_mut().unwrap().wish(Act::Name(name.into()), w.now);
         for n in 0..minutes {
             if n % 60 == 5 {
                 w.write(i);
@@ -1654,31 +1830,12 @@ fn fifty_in_numbers() {
                     w.now - start,
                     g.state().members.len(),
                     w.all.iter().filter(|p| p.group.is_some()).count(),
-                    g.wishes.iter().filter(|w| w.made.is_none()).count(),
+                    g.wishes.len(),
                     w.lane.len(),
                 );
-                let line = g.chain.line();
-                let at = |c: &Cid| line.iter().position(|l| l == c);
                 for (i, p) in w.all.iter().enumerate().skip(1) {
-                    let Some(h) = p.group.as_ref().filter(|h| h.chain.head() != g.chain.head()) else { continue };
-                    let lacks: Vec<String> = g
-                        .lacks(&p.id())
-                        .iter()
-                        .map(|(a, u)| match a {
-                            About::Change(c) => format!("{:?} under {}", at(c), u[0]),
-                            a => format!("{a:.9?} under {}", u[0]),
-                        })
-                        .collect();
-                    let short = |e: &Epoch| (e.id[0], at(&e.roster));
-                    println!(
-                        "   {i} knows {:?} of {}, keys {:?}, joined {}, parts {}, heard at {:?}, lacks {lacks:?}",
-                        at(h.chain.head()),
-                        line.len(),
-                        h.epochs.iter().map(short).collect::<Vec<_>>(),
-                        p.joined - start,
-                        h.parts.len(),
-                        g.heard.get(&p.id()).map(|h| (h.when.saturating_sub(start), h.news.epochs.len())),
-                    );
+                    let Some(h) = p.group.as_ref().filter(|h| h.words.head() != g.words.head()) else { continue };
+                    println!("   {i} knows {} words of {}", h.words.len(), g.words.len());
                 }
             }
         }
@@ -1686,10 +1843,7 @@ fn fifty_in_numbers() {
         w.calm(400);
         let (d, p) = (&mut w.d, &w.all[0]);
         let g = p.group.as_ref().unwrap();
-        println!(
-            "{n}: a welcome has {} bytes",
-            g.welcome(&w.all[1].id(), None, &p.key, &mut |b| d.fill(b)).unwrap().len()
-        );
+        println!("{n}: a welcome has {} bytes", g.welcome(&w.all[1].id(), &p.key, &mut |b| d.fill(b)).unwrap().len());
         let (mut last, mut half, mut blocks) = (vec![], vec![], vec![]);
         for k in 0..10 {
             let (at, from) = (w.now, w.lane.len());
@@ -1715,7 +1869,7 @@ fn fifty_in_numbers() {
         w.calm(360);
         println!("{n}: {} blocks in a quiet hour", w.lane.len() - from);
         let (now, id) = (w.now, w.all[n - 1].id());
-        w.all[0].group.as_mut().unwrap().wish(Kind::Remove { who: id, upto: 0 }, now);
+        w.all[0].group.as_mut().unwrap().wish(Act::Remove(id), now);
         let done = |w: &World| {
             w.all[..n - 1].iter().all(|p| {
                 let g = p.group.as_ref().unwrap();

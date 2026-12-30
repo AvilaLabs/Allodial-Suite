@@ -3,7 +3,7 @@
 //!
 //! All members can work out all rows, so a block doesn't show who of them wrote it. The signatures in it do.
 
-use super::chain::{Cid, Mid, State};
+use super::list::{Cid, Mid};
 use crate::ratchet::Tag;
 use crate::seal::{hash, open, pad, seal, unpad, Key, Pair, Point, Random};
 use suite_core::crypto::BLOCK;
@@ -20,7 +20,7 @@ pub const BEHIND: u32 = 32;
 /// A key of the group, by the start of its hash.
 pub type Eid = [u8; 8];
 
-/// What goes along with a change, or alone.
+/// A new key, sealed for each of those who are to have it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Boxes {
     pub once: Point,
@@ -43,7 +43,7 @@ fn xor(a: &Key, b: &Key) -> Key {
 }
 
 impl Boxes {
-    /// `at` is the change that the list comes from, or the one before it. Whoever has a box key that isn't one gets a box that nobody can
+    /// `at` is the hash of the list of those whom it is for. Whoever has a box key that isn't one gets a box that nobody can
     /// open, so that they can't keep the others from a new key.
     pub fn new(group: &Cid, at: &Cid, to: &[Point], random: Random) -> (Boxes, Key) {
         let mut key = [0; 32];
@@ -62,19 +62,8 @@ impl Boxes {
         (sum(group, &key) == self.sum).then_some(key)
     }
 
-    pub fn fits(&self, group: &Cid, key: &Key) -> bool {
-        sum(group, key) == self.sum
-    }
-
     pub fn id(&self) -> Eid {
         self.sum[..8].try_into().expect("8")
-    }
-
-    /// What the change signs.
-    pub fn hash(&self) -> [u8; 32] {
-        let mut w = Writer::default();
-        self.write(&mut w);
-        hash("group-boxes", &[&w.0])
     }
 
     pub fn write(&self, w: &mut Writer) {
@@ -181,7 +170,7 @@ impl Row {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Epoch {
     pub id: Eid,
-    /// The change that says who has it. Zero for the one that a new phone speaks with before it is let in.
+    /// The hash of the list of those who have it. Zero for the one that a new phone speaks with before it is let in.
     pub roster: Cid,
     pub clock: u64,
     /// When this phone got it.
@@ -192,8 +181,8 @@ pub struct Epoch {
 }
 
 impl Epoch {
-    pub fn new(group: &Cid, key: &Key, id: Eid, roster: Cid, s: &State, clock: u64, now: u64) -> Epoch {
-        let rows = s.members.iter().map(|m| Row::new(group, key, m.id, m.generation, &m.key)).collect();
+    pub fn new(group: &Cid, key: &Key, id: Eid, roster: Cid, to: &[(Mid, u32, Point)], clock: u64, now: u64) -> Epoch {
+        let rows = to.iter().map(|(m, g, p)| Row::new(group, key, *m, *g, p)).collect();
         Epoch { id, roster, clock, since: now, rows, used: false }
     }
 
@@ -243,7 +232,7 @@ impl Epoch {
 
 #[cfg(test)]
 mod tests {
-    use super::super::chain::tests::Dice;
+    use super::super::list::tests::Dice;
     use super::*;
 
     #[test]
@@ -263,11 +252,10 @@ mod tests {
         let mut w = Writer::default();
         b.write(&mut w);
         assert_eq!(Boxes::read(&mut Reader(&w.0)), Some(b.clone()));
-        // A wrong box is noticed by the one it is for, and only the change that signed it fits.
+        // A wrong box is noticed by the one it is for.
         let mut bad = b.clone();
         bad.boxes[2][0] ^= 1;
         assert_eq!(bad.open(&group, &at, 2, &pairs[2]), None);
-        assert_ne!(bad.hash(), b.hash());
         // Somebody with a broken key is left out, and the others aren't.
         let (b, key) = Boxes::new(&group, &at, &[[0xff; 32], to[1]], &mut |b| d.fill(b));
         assert_eq!((b.open(&group, &at, 0, &pairs[0]), b.open(&group, &at, 1, &pairs[1])), (None, Some(key)));

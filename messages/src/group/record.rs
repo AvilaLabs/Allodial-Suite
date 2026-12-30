@@ -4,7 +4,7 @@
 //! The signature covers only the hash of what the record says. If that is gone, or somebody may not read it, the rest still shows that there
 //! was a record.
 
-use super::chain::{Cid, Mid};
+use super::list::{Cid, Mid};
 use super::row::ROOM;
 use crate::seal::{hash, signed, Pair, Point, Random};
 use crate::what::{Id, RECORD_MOST};
@@ -31,8 +31,8 @@ pub struct Front {
     pub spot: Spot,
     pub clock: u64,
     pub at: u64,
-    /// The start of the change that its writer knew last.
-    pub change: [u8; 8],
+    /// Who was in the group when it was written, by the start of the hash of the list.
+    pub list: [u8; 8],
     pub nonce: [u8; 8],
 }
 
@@ -49,7 +49,7 @@ impl Front {
         w.extend(self.spot.no.to_be_bytes());
         w.extend(&self.clock.to_be_bytes()[1..]);
         w.extend(&self.at.to_be_bytes()[3..]);
-        w.extend(self.change);
+        w.extend(self.list);
         w.extend(self.nonce);
         debug_assert_eq!(w.len(), FRONT);
         w
@@ -60,7 +60,7 @@ impl Front {
         let (by, generation, no) = (r.array()?, four(r)?, four(r)?);
         let long = |b: &[u8]| b.iter().fold(0, |n, b| n << 8 | u64::from(*b));
         let (clock, at) = (long(r.raw(7)?), long(r.raw(5)?));
-        Some(Front { spot: Spot { by, generation, no }, clock, at, change: r.array()?, nonce: r.array()? })
+        Some(Front { spot: Spot { by, generation, no }, clock, at, list: r.array()?, nonce: r.array()? })
     }
 
     pub fn id(&self, group: &Cid) -> Id {
@@ -450,7 +450,7 @@ fn read_frame(r: &mut Reader, upto: usize) -> Option<Frame> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::chain::tests::Dice;
+    use super::super::list::tests::Dice;
     use super::*;
 
     fn some(size: usize, d: &mut Dice) -> (Signed, Pair) {
@@ -458,7 +458,7 @@ mod tests {
         let mut body = vec![0; size];
         d.fill(&mut body);
         let spot = Spot { by: [1; 8], generation: 3, no: 70_000 };
-        let front = Front { spot, clock: 1 << 50, at: 1 << 33, change: [2; 8], nonce: [3; 8] };
+        let front = Front { spot, clock: 1 << 50, at: 1 << 33, list: [2; 8], nonce: [3; 8] };
         (Signed::new(&[9; 32], front, body, &me, &mut |b| d.fill(b)), me)
     }
 

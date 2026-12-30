@@ -12,7 +12,7 @@ use suite_messages::away;
 use suite_messages::crowd::{is_group, mention, Link, EVERYONE};
 use suite_messages::device::{Answer, Request, SoftDevice};
 use suite_messages::games::Begins;
-use suite_messages::group::chain::{may, Kind, Mid};
+use suite_messages::group::list::{may, Act, Mid};
 use suite_messages::phone::{piece_key, Body, Entry, Given, How, Note, Phone, Standing, State};
 use suite_messages::pool::DAY;
 use suite_messages::tree::CHAT;
@@ -423,11 +423,11 @@ fn how_a_group_is_run() {
     let at: Vec<u32> = (0..5).map(|i| w.g(i)).collect();
     let me: Vec<Mid> = (0..5).map(|i| w.me(i)).collect();
     // Everybody can name it. Only admins can say who may write.
-    w.with(2, |p, now, _| p.change_group(at[2], Kind::Name("Another name".into()), now).unwrap());
-    assert!(w.with(2, |p, now, _| p.change_group(at[2], Kind::May(may::PIN), now)).is_err());
-    w.with(0, |p, now, _| p.change_group(at[0], Kind::Admin { who: me[1], on: true }, now).unwrap());
+    w.with(2, |p, now, _| p.change_group(at[2], Act::Name("Another name".into()), now).unwrap());
+    assert!(w.with(2, |p, now, _| p.change_group(at[2], Act::May(may::PIN), now)).is_err());
+    w.with(0, |p, now, _| p.change_group(at[0], Act::Admin { who: me[1], on: true }, now).unwrap());
     w.all_turn(30);
-    w.with(1, |p, now, _| p.change_group(at[1], Kind::May(may::NAME | may::PIN), now).unwrap());
+    w.with(1, |p, now, _| p.change_group(at[1], Act::May(may::NAME | may::PIN), now).unwrap());
     w.all_turn(30);
     for (i, n) in at.iter().enumerate() {
         assert_eq!(w.people[i].phone.lock().unwrap().contact(*n).unwrap().name, "Another name", "{i}");
@@ -445,9 +445,9 @@ fn how_a_group_is_run() {
     // Two at the same moment go in one order for everybody.
     assert_eq!((lines(&w, 0).len(), lines(&w, 0).last()), (8, Some(&11)));
     (1..5).for_each(|i| assert!(lines(&w, 0).ends_with(&lines(&w, i)), "{i}"));
-    w.with(1, |p, now, _| p.change_group(at[1], Kind::May(may::FIRST), now).unwrap());
+    w.with(1, |p, now, _| p.change_group(at[1], Act::May(may::FIRST), now).unwrap());
     // Messages disappear after an hour, once everybody has them.
-    w.with(0, |p, now, _| p.change_group(at[0], Kind::Gone(3600), now).unwrap());
+    w.with(0, |p, now, _| p.change_group(at[0], Act::Gone(3600), now).unwrap());
     w.all_turn(30);
     let id = w.write(3, None).unwrap();
     w.all_turn(300);
@@ -469,7 +469,7 @@ fn how_a_group_is_run() {
         let notes = w.people[i].notes.all.lock().unwrap();
         assert!(!notes.values().any(|v| v.windows(6).any(|x| x == b"3 says")), "{i}");
     }
-    w.with(0, |p, now, _| p.change_group(at[0], Kind::Gone(0), now).unwrap());
+    w.with(0, |p, now, _| p.change_group(at[0], Act::Gone(0), now).unwrap());
     w.all_turn(30);
     // Two members who didn't know each other become contacts.
     let n = w.with(3, |p, now, r| p.ask_member(at[3], &me[4], now, r).unwrap());
@@ -492,8 +492,8 @@ fn how_a_group_is_run() {
     w.all_turn(60);
     assert_eq!(w.people[4].phone.lock().unwrap().name_of(at[4], &me[3]), ("Friend 3".into(), Some(m)));
     // Somebody is removed. They keep what they have and can't write, and hear nothing more.
-    assert!(w.with(1, |p, now, _| p.change_group(at[1], Kind::Remove { who: me[0], upto: 0 }, now)).is_err());
-    w.with(1, |p, now, _| p.change_group(at[1], Kind::Remove { who: me[3], upto: 0 }, now).unwrap());
+    assert!(w.with(1, |p, now, _| p.change_group(at[1], Act::Remove(me[0]), now)).is_err());
+    w.with(1, |p, now, _| p.change_group(at[1], Act::Remove(me[3]), now).unwrap());
     w.all_turn(30);
     let after = w.write(2, None).unwrap();
     w.all_turn(30);
@@ -506,18 +506,19 @@ fn how_a_group_is_run() {
         w.with(3, |p, now, r| p.write(at[3], "still here?", How::default(), now, r)),
         Err("You aren't in this group.")
     );
-    // Somebody leaves, and their texts are gone at once. The keys stay for a day after the others know, because the change could still lose
-    // to another one, and then only this phone can make it again.
+    // Somebody leaves, and their texts and the keys of the group are gone at once. Only sealed blocks are left until the host has them.
     assert_eq!(w.with(2, |p, _, _| p.remove(at[2])), Err("Leave the group first."));
-    w.with(2, |p, now, _| p.leave(at[2], now).unwrap());
+    assert!(!w.with(2, |p, _, _| p.asks_who_follows(at[2])) && w.with(0, |p, _, _| p.asks_who_follows(at[0])));
+    w.with(2, |p, now, r| p.leave(at[2], None, now, r).unwrap());
     assert!(w.people[2].phone.lock().unwrap().contact(at[2]).unwrap().log.is_empty());
-    w.all_turn(300);
-    w.pass(700);
-    w.all_turn(300);
-    w.pass(DAY + 700);
-    w.all_turn(300);
+    let notes = |w: &World| {
+        let all = w.people[2].notes.all.lock().unwrap();
+        all.keys().filter(|k| k.starts_with("g/")).map(|k| k[11..].to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(notes(&w), ["crowd"]);
+    w.all_turn(60);
     assert!(w.people[2].phone.lock().unwrap().contact(at[2]).is_none());
-    assert!(!w.people[2].notes.all.lock().unwrap().keys().any(|k| k.starts_with("g/")));
+    assert_eq!(notes(&w), Vec::<String>::new());
     let mut left = vec![me[0], me[1], me[4]];
     left.sort();
     for i in [0, 1, 4] {
@@ -525,6 +526,26 @@ fn how_a_group_is_run() {
         now.sort();
         assert_eq!(now, left, "{i}");
     }
+}
+
+/// Somebody taps to leave without a connection, and is back a week later. Until then the others can't know. Nothing is sealed before that, since
+/// they keep no key for so long.
+#[test]
+fn leaving_without_a_connection() {
+    let mut w = World::calm(9, 4);
+    let (at, me) = (w.g(2), w.me(2));
+    w.pass(600);
+    w.with(2, |p, now, r| p.leave(at, None, now, r).unwrap());
+    assert_eq!(w.people[2].phone.lock().unwrap().contact(at).unwrap().standing(), Standing::Out);
+    for _ in 0..7 * 24 {
+        w.pass(3600);
+        [0, 1, 3].into_iter().for_each(|i| w.turn(i));
+    }
+    assert!([0, 1, 3].iter().all(|i| w.members(*i).contains(&me)));
+    w.all_turn(90);
+    assert!([0, 1, 3].iter().all(|i| w.members(*i).len() == 3 && !w.members(*i).contains(&me)));
+    assert!(w.people[2].phone.lock().unwrap().contact(at).is_none());
+    assert!(!w.people[2].notes.all.lock().unwrap().keys().any(|k| k.starts_with("g/")));
 }
 
 #[test]
@@ -569,7 +590,7 @@ fn with_a_link_and_again_without_somebody() {
     w.all_turn(100);
     assert!(w.people[1].phone.lock().unwrap().link(at[1]).is_none());
     // One of them, who isn't an admin, begins again without the one who started it.
-    let new = w.with(1, |p, now, r| p.start_again(at[1], &me[0], now, r).unwrap());
+    let new = w.with(1, |p, now, r| p.start_again(at[1], Some(&me[0]), now, r).unwrap());
     w.all_turn(30);
     let offer = |w: &World, i: usize, n: u32| {
         let p = w.people[i].phone.lock().unwrap();
@@ -599,7 +620,7 @@ fn whoever_says_yes_again_takes_their_own_place() {
     w.all_turn(30);
     w.with(0, |p, now, _| {
         let m = *p.crowd(n).unwrap().known.iter().find(|k| *k.1 == who).unwrap().0;
-        p.change_group(n, Kind::Remove { who: m, upto: 0 }, now).unwrap()
+        p.change_group(n, Act::Remove(m), now).unwrap()
     });
     w.all_turn(60);
     assert!(w.group(2).is_none() && w.members(0).len() == 2);
@@ -753,17 +774,17 @@ impl World {
             }
             (14, _) if d.chance(50) => {
                 let name = format!("Named {}", d.below(1000));
-                let _ = self.with(i, |p, now, _| p.change_group(n, Kind::Name(name), now));
+                let _ = self.with(i, |p, now, _| p.change_group(n, Act::Name(name), now));
             }
             (15, _) if d.chance(40) => {
                 let all = self.members(i);
                 let who = all[d.below(all.len())];
-                let kind = match d.below(3) {
-                    0 => Kind::Remove { who, upto: 0 },
-                    k => Kind::Admin { who, on: k == 1 },
+                let act = match d.below(3) {
+                    0 => Act::Remove(who),
+                    k => Act::Admin { who, on: k == 1 },
                 };
                 if who != me {
-                    let _ = self.with(i, |p, now, _| p.change_group(n, kind, now));
+                    let _ = self.with(i, |p, now, _| p.change_group(n, act, now));
                 }
             }
             (16 | 17, _) => {
@@ -776,7 +797,11 @@ impl World {
                 }
             }
             (18, _) if d.chance(10) => {
-                if self.with(i, |p, now, _| p.leave(n, now)).is_ok() {
+                // Whoever has nobody above them says who follows.
+                let others: Vec<Mid> = self.members(i).into_iter().filter(|m| *m != me).collect();
+                let asks = self.with(i, |p, _, _| p.asks_who_follows(n));
+                let next = (asks && !others.is_empty()).then(|| others[d.below(others.len())]);
+                if self.with(i, |p, now, r| p.leave(n, next.as_ref(), now, r)).is_ok() {
                     self.people[i].left = Some(self.now());
                 }
                 self.people[i].since = 0;
@@ -874,21 +899,20 @@ impl World {
             println!("{seed}: all phones were replaced, and the group is gone");
             return out;
         }
-        // Nobody who is left knows the last change that they know, because all the others got old notes or new phones too. So nobody may let
-        // them in.
+        // Nobody who is left knows the door that they know, because all the others got old notes or new phones too. So nobody can hear them.
         let unknown = |i: usize| {
-            let of = |p: &Phone| p.contacts.iter().filter_map(|c| c.crowd.as_ref()?.asks_with()).next();
+            let of = |p: &Phone| p.contacts.iter().filter_map(|c| c.crowd.as_ref()?.asks_at()).next();
             let Some(known) = of(&self.people[i].phone.lock().unwrap()) else { return false };
             let has = |k: &usize| {
                 let n = self.g(*k);
-                self.people[*k].phone.lock().unwrap().crowd(n).unwrap().group().unwrap().chain.knows(&known)
+                self.people[*k].phone.lock().unwrap().crowd(n).unwrap().group().unwrap().knows_door(&known)
             };
             let mut left = (0..self.people.len()).filter(|k| self.group(*k).is_some());
             let all_hit = self.people.iter().all(|p| p.broken > 0);
             all_hit && !left.any(|k| has(&k))
         };
         for i in out_of_it().filter(|i| self.waits(*i) && unknown(*i)) {
-            println!("{seed}: {i} can't be let in, because nobody who is left knows their last change");
+            println!("{seed}: {i} can't be let in, because nobody who is left knows their door");
         }
         for i in out_of_it().filter(|i| self.waits(*i) && lost(*i) != Some(true) && !unknown(*i)) {
             out.push(format!("{seed}: {i} still waits, {}", self.inside(i)));
@@ -897,7 +921,7 @@ impl World {
         let inside: Vec<usize> = (0..self.people.len()).filter(|i| self.group(*i).is_some()).collect();
         let head = |i: usize| {
             let n = self.g(i);
-            *self.people[i].phone.lock().unwrap().crowd(n).unwrap().group().unwrap().chain.head()
+            self.people[i].phone.lock().unwrap().crowd(n).unwrap().group().unwrap().words.head()
         };
         let most = inside.iter().copied().max_by_key(|i| inside.iter().filter(|k| head(**k) == head(*i)).count());
         let Some(a) = most else { return out };
