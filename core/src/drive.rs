@@ -981,9 +981,8 @@ pub fn peek(dir: &FsPath) -> Result<State> {
 }
 
 fn lock(meta: &FsPath) -> Result<fs::File> {
-    let f = fs::File::create(meta.join("lock"))?;
-    f.try_lock().map_err(|_| Fail::Disk("another program is already looking after this folder".into()))?;
-    Ok(f)
+    let alone = disk::alone(&meta.join("lock"))?;
+    alone.ok_or_else(|| Fail::Disk("another program is already looking after this folder".into()))
 }
 
 fn version_id(op: &Op) -> Id {

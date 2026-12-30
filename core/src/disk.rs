@@ -54,6 +54,22 @@ pub fn exists(p: &FsPath) -> Result<bool> {
     }
 }
 
+/// Takes a folder for this program alone, for as long as the file stays open. `None` if another one has it.
+///
+/// The lock belongs to the open file. A program that is just being started has everything that was open here until it
+/// gets going, so a lock can stay for some milliseconds after it was let go. That's why this tries for a moment.
+pub fn alone(lock: &FsPath) -> Result<Option<fs::File>> {
+    let f = fs::File::create(lock)?;
+    for _ in 0..50 {
+        match f.try_lock() {
+            Ok(()) => return Ok(Some(f)),
+            Err(fs::TryLockError::WouldBlock) => std::thread::sleep(std::time::Duration::from_millis(10)),
+            Err(fs::TryLockError::Error(e)) => return Err(e.into()),
+        }
+    }
+    Ok(None)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Seen {
     Folder,

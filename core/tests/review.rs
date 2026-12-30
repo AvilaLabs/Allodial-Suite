@@ -676,6 +676,28 @@ fn nothing_goes_out_before_everything_was_read() {
     assert_eq!(show(&old), show(&c));
 }
 
+/// A program that is being started holds the locks that were open here for a moment, also after they were let go.
+#[test]
+fn a_folder_opens_again_while_programs_are_started() {
+    let p = Place::new("again");
+    let (lock, stop) = (p.dir("a").join("lock"), Arc::new(AtomicBool::new(false)));
+    let start = |_| {
+        let stop = stop.clone();
+        std::thread::spawn(move || {
+            while !stop.load(Ordering::SeqCst) {
+                std::process::Command::new("true").status().unwrap();
+            }
+        })
+    };
+    let starting: Vec<_> = (0..4).map(start).collect();
+    let taken = (0..20_000).filter(|_| suite_core::disk::alone(&lock).unwrap().is_none()).count();
+    stop.store(true, Ordering::SeqCst);
+    starting.into_iter().for_each(|t| t.join().unwrap());
+    assert_eq!(taken, 0, "nobody else had it");
+    let _held = suite_core::disk::alone(&lock).unwrap().unwrap();
+    assert!(suite_core::disk::alone(&lock).unwrap().is_none(), "two have it at once");
+}
+
 /// One computer says that the key is over and gets no further. Another one was put back from an old copy, and is the
 /// first to move. What it said before that, and has forgotten, still counts.
 #[test]

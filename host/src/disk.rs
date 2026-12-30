@@ -102,8 +102,8 @@ impl DiskHost {
         for d in ["lanes", "lanes-leaving", "lanes-gone", "common", "pieces", "leaving", "soon", "damaged", "tmp"] {
             fs::create_dir_all(root.join(d))?;
         }
-        let alone = fs::File::create(root.join("lock"))?;
-        alone.try_lock().map_err(|_| Fail::Disk("another host is using this folder".into()))?;
+        let alone = suite_core::disk::alone(&root.join("lock"))?;
+        let alone = alone.ok_or_else(|| Fail::Disk("another host is using this folder".into()))?;
         let format = root.join("format");
         match fs::read(&format) {
             Ok(b) if b == FORMAT => {}
