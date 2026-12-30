@@ -351,7 +351,7 @@ It does learn these things today.
 - That you are writing in a document or a spreadsheet, since those pieces come every few seconds and are marked as not needed for long.
 - Which pieces you remove, and that they go together. That tells it roughly how large the removed file was.
 - When a page opens a file, and roughly how large the file is. A folder on your computer has everything already and asks for nothing.
-- When each computer is on.
+- When each computer is on. A phone only connects while Drive is open on it, so there it learns when you use Drive.
 - Not which programs you use. A browser gets the parts of all of them, each time it opens the page and always in the same order, before there is
   anything to open. What you open while they come doesn't change what is asked for or the order. It only waits until its parts are there. A program can ask for a
   thing of its own when it opens, such as its worker or a font, and the host sees that at any time. The desktop app and the phone have the programs with them.
@@ -386,8 +386,15 @@ and never from what a server says about itself. The word in the code opens a
 place for the first key that brings it. After that the word is used up, and the key gets in by itself. So the code is worth something to somebody else only until
 you have used it. For another person, or another key, this makes a new one, also while the server runs.
 
-    allodial-drive place FOLDER        a place without a limit
-    allodial-drive place FOLDER 200    one for 200 GB
+    allodial-drive place FOLDER           a place without a limit
+    allodial-drive place FOLDER 200       one for 200 GB
+    allodial-drive place FOLDER --void    makes every code useless that nobody has used yet
+
+The last one is for a code that somebody else may have seen. Whoever has a place already keeps it. The word is random, and only the server that made it
+has heard of it, so it opens nothing anywhere else.
+
+Whoever has a place can see how full it is. If it has no limit, they also see how much room is left on the whole disk of the server. That tells them a
+little about what everybody else there stores. With a limit they only see that much room if the disk has less left than the limit allows.
 
 **How the files get there.** Drive copies every piece that the server doesn't have, old versions included. In the meantime everything goes on as before, on this
 computer. You can stop it, or close Drive, and it goes on at the next start. When all pieces are there, the program writes down that the server is the one in use
@@ -409,6 +416,18 @@ it. It doesn't say that everything is safe until one of them has sent the rest, 
 connection. A piece only counts as stored when the server has it. On a computer that joins later nothing is kept, unless you turn it on under
 Storage. Then it copies everything.
 
+**Moving to another server** works the same way, and so does moving back to this computer. Drive copies every piece first, from the old server too if this
+computer doesn't have it, and only then goes over. Before that it writes into the notes at the old server where your files are now. Your other
+computers read this and show it, and each of them goes on using the old server until you press "Go along" there. A stolen computer could write the same thing, which is
+why nobody goes along without being asked. Whoever does go along has to find something under your key on the new server, or stays where they are. The address
+that is passed on has no word in it that could open a place.
+
+What is on the old server isn't removed. It stays there, encrypted, until whoever runs the server removes it. The program keeps the address and the pass of the old
+one until every part of Drive has read it to the end.
+
+If you move back to this computer, the others aren't told to follow, since they can't reach it. They go on with the server, and what you change here doesn't get to
+them any more. If you connect to the server again later, the two are joined.
+
 **If the server can't be reached,** you go on working. What you change waits on your computer and is sent later, and the line at the bottom says how much is
 waiting. The same goes for a server that is full or that doesn't take anything new from you. Drive never calls something safe that is only on
 your computer, unless there is no server at all. Then it says "Saved on this computer", or "Saved on this phone".
@@ -422,8 +441,8 @@ and nobody can change that afterwards. When the next key comes in, the one befor
 
 ## 13. What is missing
 
-- **Moving back, or from one server to another,** isn't built yet. Neither is removing the copy that stays on this computer.
-- **The app for phones** can't use a server for files yet, and neither can a browser without a program on the same computer.
+- **The copy that stays on this computer** can't be removed yet.
+- **A browser** can't use a server for files without a program on the same computer.
 - **A server at home** can be reached from outside only if you open a port in your router. Drive doesn't do that for you.
 - **The Allodial Key app has no release yet.** Until it has one, make your key in Drive. The program for the terminal only has the public test words.
 - **Drive notices a replaced key only when it asks the app.** In a browser that is at the next start. The desktop app with a keyring doesn't ask by itself.
@@ -486,7 +505,8 @@ and no real phone is used there.
 Going to a server is tested in three places. `core/tests/move.rs` has folders and browsers at two hosts that know nothing of each other, with the same numbers in use at
 both. They go over and back while files are written, renamed and deleted and the network fails. They are stopped at every step, and in one test the first host is gone for good. `host/tests` kills a
 server while it writes, fills up a real disk, and tries what one key can do in the place of another. `drive/tests/storage.rs` and `web/tests/server.mjs` run the finished program with
-two computers and a server between them, and kill the server while files are on their way.
+two computers and a server between them, and kill the server while files are on their way. `web/tests/server-on.mjs` moves the files to a second server and back, with a computer that
+goes along later. `phone/try-server.mjs` does it with the app for phones.
 
 No power cut has been tried on a real disk, nor very large folders.
 

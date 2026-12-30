@@ -103,7 +103,7 @@ try {
   await until('the first question is there', async () => { if (!page) await attach(); return js(`!!document.querySelector('dialog.start[open] h1')`); }, 40000);
   const first = await js(`document.querySelector('dialog.start').innerText`);
   check('it offers no app with keys, since there is none on a phone', !/Allodial Key app|on this computer/i.test(first), first);
-  check('and no server, as the app can’t use one yet', !/server/i.test(first), first);
+  check('but a server, since the files may be on one already', /My files are on a server/.test(first), first);
   // Somebody makes a key, with a finger. The words that come here are thrown away afterwards. Android would take no pictures of them, but it
   // does in this build, since a test has to see.
   const PICS = process.env.SHOTS, shot = (n) => { if (PICS) writeFileSync(join(PICS, `phone-${n}.png`), raw('exec-out', 'screencap', '-p')); };
@@ -128,8 +128,8 @@ try {
   for (const n of await js(`[...document.querySelectorAll('.typed i')].map((e) => +e.textContent)`)) {
     const w = made[n - 1];
     for (const c of w.slice(0, 4)) await touch(`[...document.querySelectorAll('.letters button')].find((b) => b.textContent === '${c}')`);
-    // A word of four letters is taken with its last one, and after the third the page goes on.
-    if (await js(`!!document.querySelector('.pad') && ![...document.querySelectorAll('.typed button')].some((b) => b.textContent === '${w}')`)) await touch(`[...document.querySelectorAll('.offers button')].find((b) => b.textContent === '${w}')`);
+    // A short word is taken by itself, and after the last one the page is gone already.
+    if (await js(`[...document.querySelectorAll('.offers button')].some((b) => b.textContent === '${w}')`)) await touch(`[...document.querySelectorAll('.offers button')].find((b) => b.textContent === '${w}')`);
   }
   // The page goes on by itself after the third right word, and that can be sooner than this looks.
   const typed = await js(`document.querySelector('.pad')?.value.split(' ').length ?? document.querySelector('dialog.start h1')?.textContent`); check('three words came from the finger', typed === 3 || typed === 'This is a hot seed', typed);
@@ -146,9 +146,9 @@ try {
   await until('it says that nothing is here yet', () => js(`/Your Allodial Key opens this too/.test(document.querySelector('dialog.start')?.innerText)`));
   await js(`[...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Open Drive').click()`);
   await ready('typed words open it');
-  const bottom = () => js(`document.querySelector('#foot .state').textContent`), shown = () => js(`document.body.innerText`), servers = /\bservers?\b|this computer|to the cloud/i;
+  const bottom = () => js(`document.querySelector('#foot .state').textContent`), shown = () => js(`document.body.innerText`), computer = /this computer/i;
   await until('the line at the bottom says where the files are', async () => await bottom() === 'Saved on this phone');
-  for (const v of ['files', 'storage', 'computers']) { await js(`go('${v}')`); await sleep(900); shot(`page-${v}`); const t = await shown(); check(`nothing under ${v} speaks of a server or a computer`, !servers.test(t), servers.exec(t)?.[0]); }
+  for (const v of ['files', 'storage', 'computers']) { await js(`go('${v}')`); await sleep(900); shot(`page-${v}`); const t = await shown(); check(`nothing under ${v} takes the phone for a computer`, !computer.test(t), t.slice(0, 400)); }
   await js(`go('files')`);
 
   console.log('\nA document');

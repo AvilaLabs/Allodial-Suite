@@ -149,6 +149,9 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Leaves a word that opens one new place, also while the host is running. It takes that word no second time.
+///
+/// It is random and only this host has heard of it, so it is worth nothing at another one. A program shows it in a request that says which host
+/// it is for (`within`), and only to the one that has the key in the code.
 pub fn new_word(root: &Path, limit: Option<u64>) -> Result<Word> {
     let mut word = [0; 16];
     random(&mut word);
@@ -156,6 +159,22 @@ pub fn new_word(root: &Path, limit: Option<u64>) -> Result<Word> {
     fs::create_dir_all(&folder)?;
     write_whole(&folder.join(hex(&sha256(&word))), limit.unwrap_or(0).to_string().as_bytes())?;
     Ok(word)
+}
+
+/// Crosses out every word that nobody has used, also while the host is running, and says how many there were. Places stay as they are.
+pub fn void_words(root: &Path) -> Result<usize> {
+    let (folder, mut n) = (root.join("words"), 0);
+    for word in fs::read_dir(&folder)? {
+        match fs::remove_file(word?.path()) {
+            Err(e) if e.kind() == ErrorKind::NotFound => {} // somebody has used it just now
+            r => {
+                r?;
+                n += 1;
+            }
+        }
+    }
+    sync_folder(&folder)?;
+    Ok(n)
 }
 
 fn now() -> Result<u64> {
@@ -313,7 +332,10 @@ impl Guest {
         sync_folder(&self.all.root.join("places"))?;
         // From here on the place is there. If it stops now, the word is crossed out at the next start.
         known.add(Arc::new(Place { folder, about: Mutex::new(about), disk: Mutex::new(None) }));
-        fs::remove_file(&file)?;
+        match fs::remove_file(&file) {
+            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
+            _ => {} // or somebody has crossed it out in this moment
+        }
         sync_folder(&self.all.root.join("words"))
     }
 }

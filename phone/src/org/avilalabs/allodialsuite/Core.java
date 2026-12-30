@@ -4,7 +4,7 @@ import java.nio.charset.StandardCharsets;
 
 /** The program itself, which is written in Rust and has the page and the sealed files. */
 final class Core {
-    static final int OPEN = 0, FILE = 1, ASK = 2, MAIL = 3, WRAP = 4, UNWRAP = 5, PART = 6;
+    static final int OPEN = 0, FILE = 1, ASK = 2, MAIL = 3, WRAP = 4, UNWRAP = 5, PART = 6, SERVER = 7, REST = 8, DIAL = 9;
     static final byte[] NONE = {};
 
     static { System.loadLibrary("suite"); }
@@ -13,6 +13,9 @@ final class Core {
 
     /** The first byte of the answer says how it went, and the rest is the answer or why there is none. */
     private static native byte[] call(int what, byte[] a, byte[] b);
+
+    /** Called from Rust, on any of its threads. */
+    private static byte[] dial(byte[] address) { return Line.dial(address); }
 
     static byte[] run(int what, byte[] a, byte[] b) {
         try {

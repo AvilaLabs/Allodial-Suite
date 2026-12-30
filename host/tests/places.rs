@@ -8,7 +8,7 @@ use suite_core::host::{Blocks, By, Have, Host, Name, Put, Sheet};
 use suite_core::rows::place_secret;
 use suite_core::tunnel::Way;
 use suite_core::Fail;
-use suite_host::places::{new_word, Places};
+use suite_host::places::{new_word, void_words, Places};
 use suite_host::{guard, server, within, Ask};
 
 const WHICH: Name = [77; 32];
@@ -140,6 +140,25 @@ fn a_word_opens_one_place() {
         .collect();
     assert_eq!(all.into_iter().map(|t| t.join().unwrap()).filter(|ok| *ok).count(), 1);
     assert_eq!(h.many(), 3);
+}
+
+#[test]
+fn a_word_can_be_crossed_out() {
+    let (f, g) = (Folder::new("void"), Folder::new("void-other"));
+    let (h, other) = (open(&f.0), open(&g.0));
+    of(&h, 1).let_in(&new_word(&f.0, None).unwrap()).unwrap();
+    assert_eq!(void_words(&f.0).unwrap(), 0);
+    let (a, b) = (new_word(&f.0, None).unwrap(), new_word(&f.0, Some(9)).unwrap());
+    // It is only worth something where it was made.
+    assert!(is_stranger(of(&other, 2).let_in(&a)));
+    // The host is running meanwhile, and forgets them after a new start too.
+    assert_eq!(void_words(&f.0).unwrap(), 2);
+    assert!(is_stranger(of(&h, 2).let_in(&a)) && is_stranger(of(&h, 2).let_in(&b)));
+    of(&h, 3).let_in(&new_word(&f.0, None).unwrap()).unwrap();
+    drop(h);
+    let h = open(&f.0);
+    assert!(is_stranger(of(&h, 2).let_in(&a)));
+    assert!(of(&h, 1).how().is_ok() && of(&h, 3).how().is_ok() && h.many() == 2);
 }
 
 #[test]
@@ -418,6 +437,7 @@ fn a_server_that_says_it_is_another_one() {
     let there = far.place(&honest.which(), &secret).unwrap().unwrap();
     assert!(matches!(there.how(), Err(Fail::Elsewhere(_))));
     assert!(matches!(there.put_piece([1; 32], &[1; 2000]), Err(Fail::Elsewhere(_))));
+    assert!(matches!(there.let_in(&new_word(&f.0, None).unwrap()), Err(Fail::Elsewhere(_))));
     assert_eq!(seen.lock().unwrap().len(), 2);
 
     // And with the key of the real one in its code it can't finish the greeting.

@@ -293,7 +293,8 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
     return b;
   };
   function panel() {
-    return [h('div', { class: 'conn' }, h('strong', {}, 'Only on this phone'), h('p', {}, 'Your files are in this app, encrypted, and nowhere else. Android doesn’t back them up. If you lose the phone or remove the app they are gone, so keep a copy of what matters somewhere else. This version can’t reach your Drive on a computer yet.')),
+    return [Servers.away() ? h('div', { class: 'conn' }, h('strong', {}, 'On your server'), h('p', {}, Servers.connection()), h('p', {}, 'Drive only sends and gets something while it’s open. When you leave it, it goes on for ten seconds at most, and with the rest when you’re back.'))
+        : h('div', { class: 'conn' }, h('strong', {}, 'Only on this phone'), h('p', {}, 'Your files are in this app, encrypted, and nowhere else. Android doesn’t back them up. If you lose the phone or remove the app they are gone, unless they’re on a server too.'), Servers.can() && h('button', { class: 'quiet edge', onclick: () => Servers.sheet('storage') }, 'Save to a server')),
       Device.section(),
       ...[Kind.section()].filter(Boolean),
       h('div', { class: 'conn' }, h('strong', {}, 'Opening Drive'), switch_('Ask who it is', hello.can ? 'With your fingerprint or your screen lock, each time it starts and after a minute away' : 'Set a screen lock on this phone first', !!hello.lock, async (on) => { const r = await ask('lock', { on }); if (r.on !== undefined) hello.lock = r.on; return r; })),

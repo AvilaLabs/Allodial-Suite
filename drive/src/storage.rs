@@ -6,7 +6,8 @@
 //!
 //! ```text
 //!     server         the one in use. Whether it is there is all that decides it, and it is always replaced as a whole
-//!     server.next    one that files are being copied to, so that it goes on after a new start
+//!     server.next    where files are being copied to, so that it goes on after a new start. That is another server, or `here`
+//!     server.before  the ones that were in use before. A page that wasn't open since then still has to read there what it doesn't know yet
 //! ```
 
 use crate::quoted;
@@ -22,7 +23,7 @@ use suite_core::host::{Blocks, By, Have, Host, Name, Put, Room, Sheet};
 use suite_core::tunnel::Way;
 use suite_core::{Fail, Result};
 use suite_host::disk::{self, DiskHost};
-use suite_host::guard::places_at;
+use suite_host::guard::{dial, Dial, Lines};
 use suite_host::near::Near;
 use suite_host::places::Invitation;
 use suite_host::server::Beside;
@@ -37,6 +38,8 @@ pub struct Storage {
     here: Arc<DiskHost>,
     /// Whether what is at the server is also kept on this computer.
     keeps: Arc<AtomicBool>,
+    dial: Dial,
+    rests: AtomicBool,
     known: Mutex<Known>,
 }
 
@@ -44,22 +47,63 @@ pub struct Storage {
 struct Known {
     server: Option<Server>,
     /// Somebody has given its code. Files only go there after they said yes to it.
-    next: Option<Server>,
+    next: Option<Goal>,
     /// They did.
     begun: bool,
     /// The server was chosen at a first start and has let nobody in from here yet. So nothing is lost if it is another one after all.
     new: bool,
+    /// Those from before, each of them once.
+    before: Vec<Server>,
 }
+
+/// Where the files are to go.
+#[derive(Clone)]
+enum Goal {
+    Here,
+    Server(Server),
+}
+
+impl Goal {
+    fn at(&self) -> Name {
+        self.server().map_or(HERE, Server::at)
+    }
+
+    fn server(&self) -> Option<&Server> {
+        match self {
+            Goal::Here => None,
+            Goal::Server(s) => Some(s),
+        }
+    }
+
+    fn line(&self) -> String {
+        self.server().map_or(HOME.into(), |s| s.code.letters())
+    }
+
+    fn json(&self, more: &str) -> String {
+        let zeros = |n: usize| "0".repeat(n);
+        match self {
+            Goal::Here => {
+                format!("{{\"at\":\"{}\",\"address\":null,\"word\":\"{}\"{more}}}", hex(&HERE), zeros(32))
+            }
+            Goal::Server(s) => s.json(more),
+        }
+    }
+}
+
+/// What `server.next` says for this computer.
+const HOME: &str = "here";
 
 #[derive(Clone)]
 struct Server {
     code: Invitation,
+    lines: Lines,
     far: Arc<dyn Host>,
 }
 
 impl Server {
-    fn new(code: Invitation) -> Server {
-        Server { far: Arc::new(places_at(code.way.clone())), code }
+    fn new(code: Invitation, dial: &Dial) -> Server {
+        let lines = Lines::new(code.way.clone(), dial.clone());
+        Server { far: Arc::new(lines.far()), lines, code }
     }
 
     fn at(&self) -> Name {
@@ -68,7 +112,13 @@ impl Server {
 
     fn json(&self, more: &str) -> String {
         let (at, address, word) = (hex(&self.at()), quoted(&self.code.way.address), hex(&self.code.word));
-        format!("{{\"at\":\"{at}\",\"address\":{address},\"word\":\"{word}\"{more}}}")
+        let way = self.way();
+        format!("{{\"at\":\"{at}\",\"address\":{address},\"word\":\"{word}\",\"way\":\"{way}\"{more}}}")
+    }
+
+    /// The code for other computers with the same key. They need no word, since the server knows the key.
+    fn way(&self) -> String {
+        Invitation { word: [0; 16], ..self.code.clone() }.letters()
     }
 }
 
@@ -76,51 +126,92 @@ fn wrong<T>(m: &str) -> Result<T> {
     Err(Fail::Disk(m.into()))
 }
 
+impl Known {
+    fn all(&self) -> impl Iterator<Item = &Server> {
+        self.server.iter().chain(self.next.as_ref().and_then(Goal::server)).chain(&self.before)
+    }
+}
+
 impl Storage {
     /// `home` is the folder of the app, and `here` the host in it.
     pub fn open(home: PathBuf, here: Arc<DiskHost>) -> Result<Storage> {
-        let read = |name: &str| -> Result<Option<(Invitation, bool, bool)>> {
-            let text = match fs::read_to_string(home.join(name)) {
-                Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-                t => t?,
-            };
-            let mut lines = text.lines();
-            let code = lines.next().and_then(Invitation::read);
-            // Going on without it would show the files as they were before they were moved.
-            let code = code.ok_or_else(|| Fail::Disk(format!("{} is damaged", home.join(name).display())))?;
-            let more: Vec<_> = lines.collect();
-            Ok(Some((code, more.contains(&"near"), more.contains(&"new"))))
+        Storage::open_over(home, here, Arc::new(dial))
+    }
+
+    /// The same for a program that has somebody else open its connections.
+    pub fn open_over(home: PathBuf, here: Arc<DiskHost>, dial: Dial) -> Result<Storage> {
+        let lines = |name: &str| -> Result<Vec<String>> {
+            match fs::read_to_string(home.join(name)) {
+                Err(e) if e.kind() == ErrorKind::NotFound => Ok(vec![]),
+                t => Ok(t?.lines().map(String::from).collect()),
+            }
         };
-        let (server, mut next) = (read("server")?, read("server.next")?);
-        let same = |a: &Invitation, b: &Invitation| a.way.which() == b.way.which();
-        if server.as_ref().zip(next.as_ref()).is_some_and(|(s, n)| same(&s.0, &n.0)) {
+        // Going on without it would show the files as they were before they were moved.
+        let damaged = |name: &str| Fail::Disk(format!("{} is damaged", home.join(name).display()));
+        let server = |name: &str, line: &String| match Invitation::read(line) {
+            Some(code) => Ok(Server::new(code, &dial)),
+            None => Err(damaged(name)),
+        };
+        let whole = |name: &str| match lines(name)? {
+            l if l.is_empty() && home.join(name).exists() => Err(damaged(name)),
+            l => Ok(l),
+        };
+        let (now, then) = (whole("server")?, whole("server.next")?);
+        let mut known = Known { new: now.iter().any(|l| l == "new"), ..Known::default() };
+        known.server = now.first().map(|l| server("server", l)).transpose()?;
+        known.next = match then.first() {
+            Some(l) if l == HOME => Some(Goal::Here),
+            Some(l) => Some(Goal::Server(server("server.next", l)?)),
+            None => None,
+        };
+        if known.next.as_ref().is_some_and(|n| n.at() == known.server.as_ref().map_or(HERE, Server::at)) {
             fs::remove_file(home.join("server.next"))?; // it stopped right after everything was moved
-            next = None;
+            known.next = None;
         }
-        let keeps = Arc::new(AtomicBool::new(server.as_ref().is_some_and(|s| s.1)));
-        let known = Known {
-            begun: next.is_some(),
-            new: server.as_ref().is_some_and(|s| s.2),
-            server: server.map(|s| Server::new(s.0)),
-            next: next.map(|n| Server::new(n.0)),
-        };
-        Ok(Storage { home, here, keeps, known: Mutex::new(known) })
+        known.begun = known.next.is_some();
+        known.before = lines("server.before")?.iter().map(|l| server("server.before", l)).collect::<Result<_>>()?;
+        let keeps = Arc::new(AtomicBool::new(now.iter().any(|l| l == "near")));
+        Ok(Storage { home, here, keeps, dial, rests: AtomicBool::new(false), known: Mutex::new(known) })
+    }
+
+    /// While it rests nothing is asked of a server and nothing connects to one, which is for a phone that shows something else. The host on this
+    /// computer goes on answering.
+    pub fn rest(&self, on: bool) {
+        let known = self.known();
+        self.rests.store(on, Ordering::SeqCst);
+        for s in known.all() {
+            s.lines.rest(on);
+        }
     }
 
     fn known(&self) -> MutexGuard<'_, Known> {
         self.known.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn write(&self, name: &str, code: &Invitation, new: bool) -> Result<()> {
+    fn write_lines(&self, name: &str, lines: &[String]) -> Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
-        let half = self.home.join(name).with_extension("half");
+        let half = self.home.join(format!("{name}.half"));
         let mut f = fs::File::options().write(true).create(true).truncate(true).mode(0o600).open(&half)?;
-        let near = if self.keeps.load(Ordering::Relaxed) { "near\n" } else { "" };
-        let new = if new { "new\n" } else { "" };
-        f.write_all(format!("{}\n{near}{new}", code.letters()).as_bytes())?;
+        f.write_all(lines.iter().map(|l| format!("{l}\n")).collect::<String>().as_bytes())?;
         f.sync_all()?;
         fs::rename(half, self.home.join(name))?;
         sync_folder(&self.home)
+    }
+
+    /// The one in use.
+    fn write(&self, code: &Invitation, new: bool) -> Result<()> {
+        let near = self.keeps.load(Ordering::Relaxed).then(|| "near".to_string());
+        let new = new.then(|| "new".to_string());
+        self.write_lines("server", &[code.letters()].into_iter().chain(near).chain(new).collect::<Vec<_>>())
+    }
+
+    /// The one that was in use can still be asked, however long it takes until everybody here has read it to its end.
+    fn leave_behind(&self, known: &mut Known, s: Server) -> Result<()> {
+        let mut before: Vec<Server> = known.before.iter().filter(|b| b.at() != s.at()).cloned().collect();
+        before.push(s);
+        self.write_lines("server.before", &before.iter().map(|b| b.code.letters()).collect::<Vec<_>>())?;
+        known.before = before;
+        Ok(())
     }
 
     fn forget(&self, name: &str) -> Result<()> {
@@ -134,6 +225,8 @@ impl Storage {
     ///
     ///   look CODE      connects to the server of this code, which has to prove that it is that one. For the one in use the code may have
     ///                  another address or word than before
+    ///   home           the files may come back to this computer
+    ///   read CODE      what the code says, without connecting to anything
     ///   first          uses it at once, as there is nothing here that could be moved
     ///   in             the server knows the key that is used here
     ///   begin          the files may go there
@@ -151,41 +244,63 @@ impl Storage {
                         "That isn’t the code of a server. It begins with allodrive1, and all of it is needed.",
                     );
                 };
-                let new = Server::new(code);
+                let new = Server::new(code, &self.dial);
                 let known = self.known();
-                if known.server.as_ref().is_some_and(|s| s.at() != new.at()) {
-                    return wrong("Your files are on another server already. Drive can’t move them from one server to another yet.");
+                if known.new && known.server.as_ref().is_some_and(|s| s.at() != new.at()) {
+                    return wrong("Drive is about to begin on another server. Go on without that one first.");
                 }
                 if known.begun && known.next.as_ref().is_some_and(|n| n.at() != new.at()) {
-                    return wrong("Your files are on their way to another server. Stop that first.");
+                    return wrong("Your files are on their way somewhere else. Stop that first.");
                 }
                 drop(known);
                 reach(&new)?;
                 let mut known = self.known();
+                new.lines.rest(self.rests.load(Ordering::SeqCst));
                 if known.server.as_ref().is_some_and(|s| s.at() == new.at()) {
-                    self.write("server", &new.code, known.new)?;
+                    self.write(&new.code, known.new)?;
                     known.server = Some(new);
-                } else if known.server.is_none() && !known.begun {
-                    known.next = Some(new);
+                } else if !known.begun {
+                    known.next = Some(Goal::Server(new));
+                } else if known.next.as_ref().is_some_and(|n| n.at() == new.at()) {
+                    let next = Goal::Server(new);
+                    self.write_lines("server.next", &[next.line()])?;
+                    known.next = Some(next);
                 }
+            }
+            "home" => {
+                let mut known = self.known();
+                if known.server.is_none() || known.new {
+                    return wrong("Your files are on this computer already.");
+                }
+                if known.begun {
+                    return wrong("Your files are on their way somewhere else. Stop that first.");
+                }
+                known.next = Some(Goal::Here);
+            }
+            "read" => {
+                let Some(code) = Invitation::read(more) else { return wrong("This isn’t the code of a server.") };
+                let (at, address) = (hex(&code.way.which()), quoted(&code.way.address));
+                return Ok(format!("{{\"at\":\"{at}\",\"address\":{address}}}"));
             }
             "first" => {
                 let mut known = self.known();
-                let Some(next) = known.next.clone() else { return wrong("There is no server to begin with.") };
-                self.write("server", &next.code, true)?;
-                *known = Known { server: Some(next), new: true, ..Known::default() };
+                let Some(Goal::Server(next)) = known.next.clone().filter(|_| known.server.is_none()) else {
+                    return wrong("There is no server to begin with.");
+                };
+                self.write(&next.code, true)?;
+                (known.server, known.next, known.begun, known.new) = (Some(next), None, false, true);
             }
             "in" => {
                 let mut known = self.known();
                 if let (Some(s), true) = (&known.server, known.new) {
-                    self.write("server", &s.code, false)?;
+                    self.write(&s.code, false)?;
                     known.new = false;
                 }
             }
             "begin" => {
                 let mut known = self.known();
                 let Some(next) = &known.next else { return wrong("There is no server to begin with.") };
-                self.write("server.next", &next.code, false)?;
+                self.write_lines("server.next", &[next.line()])?;
                 known.begun = true;
             }
             "stop" => {
@@ -200,16 +315,22 @@ impl Storage {
             "use" => {
                 let mut known = self.known();
                 let Some(next) = known.next.clone() else { return wrong("There is no server to begin with.") };
+                if let Some(s) = known.server.clone() {
+                    self.leave_behind(&mut known, s)?;
+                }
                 // This is the moment in which the files are moved. If it stops before the other file is gone, the next start does that.
-                self.write("server", &next.code, false)?;
-                (known.server, known.next, known.begun) = (Some(next), None, false);
+                match next.server() {
+                    Some(s) => self.write(&s.code, false)?,
+                    None => self.forget("server")?,
+                }
+                (known.server, known.next, known.begun) = (next.server().cloned(), None, false);
                 self.forget("server.next")?;
             }
             "near" | "far" => {
                 self.keeps.store(what == "near", Ordering::Relaxed);
                 let known = self.known();
                 if let Some(s) = &known.server {
-                    self.write("server", &s.code, known.new)?;
+                    self.write(&s.code, known.new)?;
                 }
             }
             "address" => {
@@ -224,10 +345,11 @@ impl Storage {
                 if Way::read(&way.letters()).is_none() {
                     return wrong("This isn’t an address. Write it like 192.168.1.20 or home.example.");
                 }
-                let new = Server::new(Invitation { way, ..old.code });
+                let new = Server::new(Invitation { way, ..old.code }, &self.dial);
                 reach(&new)?;
                 let mut known = self.known();
-                self.write("server", &new.code, known.new)?;
+                new.lines.rest(self.rests.load(Ordering::SeqCst));
+                self.write(&new.code, known.new)?;
                 known.server = Some(new);
             }
             _ => return wrong("The page asked for something that makes no sense."),
@@ -280,12 +402,16 @@ impl Host for Storage {
         self.known().server.as_ref().map_or(HERE, Server::at)
     }
 
+    fn way(&self) -> Option<String> {
+        self.known().server.as_ref().map(Server::way)
+    }
+
     fn place(&self, at: &Name, secret: &Key) -> Result<Option<Arc<dyn Host>>> {
         if *at == HERE {
             return Ok(Some(self.here.clone()));
         }
         let known = self.known();
-        let server = known.server.iter().chain(&known.next).find(|s| s.at() == *at);
+        let server = known.all().find(|s| s.at() == *at);
         let far = server.map(|s| s.far.place(at, secret)).transpose()?.flatten();
         let far = far.ok_or_else(|| Fail::Elsewhere("isn’t the one that Drive uses here".into()))?;
         Ok(Some(Arc::new(Near { near: self.here.clone(), far, keeps: self.keeps.clone() })))

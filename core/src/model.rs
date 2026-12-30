@@ -115,6 +115,12 @@ pub enum Op {
         from: u64,
         to: u64,
     },
+    /// The files are at another host now, and `code` is how a program finds it. Whoever is still here can go along.
+    At {
+        stamp: Stamp,
+        host: [u8; 32],
+        code: String,
+    },
     /// What the person calls a computer.
     Called {
         computer: u8,
@@ -239,6 +245,13 @@ pub fn write_ops(ops: &[Op]) -> Vec<u8> {
                 w.num(*from);
                 w.num(*to);
             }
+            Op::At { stamp, host, code } => {
+                w.byte(15);
+                w.num(stamp.0);
+                w.byte(stamp.1);
+                w.raw(host);
+                w.bytes(code.as_bytes());
+            }
             Op::Called { computer, stamp, name } => {
                 w.byte(11);
                 w.byte(*computer);
@@ -333,6 +346,11 @@ pub fn read_ops(bytes: &[u8]) -> Option<Vec<Op>> {
                 stamp: (r.num()?, r.byte()?),
                 when: r.num()?,
                 gone: r.byte()? == 1,
+            },
+            15 => Op::At {
+                stamp: (r.num()?, r.byte()?),
+                host: r.array()?,
+                code: String::from_utf8(r.bytes()?.to_vec()).ok()?,
             },
             14 => Op::Keep { stamp: (r.num()?, r.byte()?), days: r.num()?.try_into().ok()? },
             12 => Op::Was { stamp: (r.num()?, r.byte()?), before: (r.num()?, r.byte()?) },
@@ -458,6 +476,8 @@ pub struct State {
     pub was: BTreeMap<Stamp, Stamp>,
     /// How long old versions stay, if somebody has chosen that.
     pub keep: Option<(Stamp, u32)>,
+    /// The host that somebody has gone to last, and how to find it.
+    pub at: Option<(Stamp, [u8; 32], String)>,
 }
 
 impl State {
@@ -498,6 +518,13 @@ impl State {
             Op::Keep { stamp, days } => {
                 self.counter = self.counter.max(stamp.0);
                 self.keep = self.keep.max(Some((*stamp, *days)));
+            }
+            Op::At { stamp, host, code } => {
+                self.counter = self.counter.max(stamp.0);
+                let new = Some((*stamp, *host, code.clone()));
+                if self.at < new {
+                    self.at = new;
+                }
             }
             Op::Over => self.over = true,
             Op::Called { computer, stamp, name } => {
@@ -546,6 +573,7 @@ impl State {
         }
         ops.extend(self.was.iter().map(|(&stamp, &before)| Op::Was { stamp, before }));
         ops.extend(self.keep.map(|(stamp, days)| Op::Keep { stamp, days }));
+        ops.extend(self.at.iter().map(|(stamp, host, code)| Op::At { stamp: *stamp, host: *host, code: code.clone() }));
         for (id, f) in &self.files {
             for ((stamp, path), when) in &f.places {
                 ops.push(Op::Place { file: *id, stamp: *stamp, when: *when, path: path.clone() });

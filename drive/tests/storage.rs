@@ -8,11 +8,13 @@ use std::io::{BufRead, BufReader};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::thread::sleep;
 use std::time::{Duration, Instant};
 use suite_core::crypto::{piece_name, Key};
 use suite_core::drive::{hex, Drive};
-use suite_core::host::{Host, Name};
+use suite_core::host::{Have, Host, Name};
 use suite_core::rows::place_secret;
 use suite_core::Fail;
 use suite_host::places::Invitation;
@@ -151,7 +153,7 @@ fn settle(all: &mut [&mut Drive], done: impl Fn() -> bool) {
             well &= d.status.safe;
         }
         calm = if well && done() { calm + 1 } else { 0 };
-        std::thread::sleep(Duration::from_millis(20));
+        sleep(Duration::from_millis(20));
     }
 }
 
@@ -180,6 +182,77 @@ fn a_code_opens_one_place() {
     assert_eq!(more.way.which(), at);
     other.let_in(&more.word).unwrap();
     assert_eq!((other.how().unwrap().limit, place.how().unwrap().limit), (Some(2_000_000_000), None));
+
+    // Somebody else has seen a code, so it is made useless.
+    let seen = Invitation::read(&server.another(None)).unwrap();
+    let void = |f: &Path| Command::new(PROGRAM).arg("place").arg(f).arg("--void").output().unwrap();
+    let said = String::from_utf8(void(&server.folder).stdout).unwrap();
+    assert!(said.contains("One unused code opens nothing"), "{said}");
+    let third = s.place(&at, &place_secret(&[33; 32], &at)).unwrap().unwrap();
+    assert!(matches!(third.let_in(&seen.word), Err(Fail::Stranger(_))));
+    assert!(place.how().is_ok() && other.how().is_ok());
+    assert!(!void(&f.0.join("home")).status.success());
+}
+
+#[test]
+fn it_rests_while_nobody_looks() {
+    let f = Folder::new("rests");
+    let mut server = Server::new(f.0.join("server"));
+    let (here, _) = host(&f.0.join("home")).unwrap();
+    let many = Arc::new(AtomicUsize::new(0));
+    let dial = {
+        let many = many.clone();
+        Arc::new(move |a: &str| {
+            many.fetch_add(1, Ordering::SeqCst);
+            suite_host::guard::dial(a)
+        })
+    };
+    let s = Arc::new(Storage::open_over(f.0.join("home"), Arc::new(here), dial).unwrap());
+    s.ask(&format!("look {}", server.code)).unwrap();
+    let (_, place) = at(&s, &server.code);
+    place.let_in(&Invitation::read(&server.code).unwrap().word).unwrap();
+    place.put_piece([7; 32], &[1; 2000]).unwrap();
+    let dialed = || many.load(Ordering::SeqCst);
+    assert!(dialed() >= 2);
+
+    s.rest(true);
+    let before = dialed();
+    let start = Instant::now();
+    for _ in 0..100 {
+        assert!(matches!(place.how(), Err(Fail::Away(_))));
+        assert!(matches!(place.put_piece([8; 32], &[1; 2000]), Err(Fail::Away(_))));
+    }
+    assert!(start.elapsed() < Duration::from_secs(1));
+    // What is on this computer still opens.
+    s.place(&[0; 32], &[0; 32]).unwrap().unwrap().now().unwrap();
+    // The one that tries to reach a server again stops as well.
+    s.rest(false);
+    assert!(place.how().is_ok(), "at once");
+    server.kill();
+    assert!(matches!(place.how(), Err(Fail::Away(_))));
+    s.rest(true);
+    let before = (before, dialed()).1;
+    sleep(Duration::from_secs(9));
+    assert_eq!(dialed(), before);
+    server.start();
+    s.rest(false);
+    assert!(place.how().is_ok(), "at once, and not only after the next try");
+    assert_eq!(place.have(&[[7; 32], [8; 32]]).unwrap(), [Have::Yes, Have::No]);
+
+    // A connection that is made while it goes to rest ends too.
+    for n in 0..20 {
+        let asks = {
+            let place = place.clone();
+            std::thread::spawn(move || _ = place.get_piece([7; 32]))
+        };
+        sleep(Duration::from_millis(n % 5));
+        s.rest(true);
+        asks.join().unwrap();
+        let before = dialed();
+        assert!(place.how().is_err());
+        assert_eq!(dialed(), before);
+        s.rest(false);
+    }
 }
 
 #[test]
@@ -303,7 +376,7 @@ fn two_computers_and_a_server_that_is_killed() {
             let folder = server.folder.clone();
             let mut p = server.runs.take().unwrap();
             let later = std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(15 * kills + 5));
+                sleep(Duration::from_millis(15 * kills + 5));
                 p.kill().unwrap();
                 p.wait().unwrap();
                 folder
@@ -321,7 +394,7 @@ fn two_computers_and_a_server_that_is_killed() {
             one = Drive::open(&dir, &[ROOT], outside(s.clone())).unwrap();
         }
         let _ = one.round().and_then(|()| one.beat());
-        std::thread::sleep(Duration::from_millis(30));
+        sleep(Duration::from_millis(30));
     }
 
     // Another computer with the same code. The word is used up by now, and the key is known.
@@ -357,6 +430,110 @@ fn two_computers_and_a_server_that_is_killed() {
     let (all, ..) = one.all_pieces();
     let there = all.iter().filter(|(key, hash, _)| near.get_piece(piece_name(key, hash)).is_ok_and(|p| p.is_some()));
     assert!(there.count() >= all.len() - 1, "only what the other computer wrote may be missing");
+}
+
+/// From one server to another, with the second computer coming after, and back to this computer. Servers and programs stop on the way.
+#[test]
+fn to_another_server_and_back() {
+    let f = Folder::new("on");
+    let (mut first, mut second) = (Server::new(f.0.join("first")), Server::new(f.0.join("second")));
+    let (home, dir, home2, dir2) = (f.0.join("one"), f.0.join("one's"), f.0.join("two"), f.0.join("two's"));
+    fs::create_dir_all(&dir).unwrap();
+    fs::create_dir_all(&dir2).unwrap();
+    for i in 0..30usize {
+        fs::write(dir.join(format!("{i}.txt")), vec![i as u8; i * 9000 + 1]).unwrap();
+    }
+    let (start, start2) = (starts(&home), starts(&home2));
+    let word = |code: &str| Invitation::read(code).unwrap().word;
+    let mut s = start().unwrap();
+    s.ask(&format!("look {}", first.code)).unwrap();
+    at(&s, &first.code).1.let_in(&word(&first.code)).unwrap();
+    s.ask("first").unwrap();
+    s.ask("in").unwrap();
+    let mut one = Drive::create(&dir, vec![ROOT], outside(s.clone())).unwrap().0;
+    settle(&mut [&mut one], || true);
+    let s2 = start2().unwrap();
+    s2.ask(&format!("look {}", first.code)).unwrap();
+    s2.ask("first").unwrap();
+    s2.ask("in").unwrap();
+    let mut two = Drive::create(&dir2, vec![ROOT], outside(s2.clone())).unwrap().0;
+    settle(&mut [&mut one, &mut two], || files(&dir) == files(&dir2));
+
+    // Looking at another one changes nothing, and neither does a yes until all of it is there.
+    s.ask(&format!("look {}", second.code)).unwrap();
+    assert_eq!(s.which(), at(&s, &first.code).0);
+    s.ask("begin").unwrap();
+    assert_eq!(wrong(&s, "home"), "Your files are on their way somewhere else. Stop that first.");
+    at(&s, &second.code).1.let_in(&word(&second.code)).unwrap();
+    s.ask("use").unwrap();
+    assert!(!one.status.safe || one.at() != s.which());
+
+    // The old server is needed until everything was read there, also after a new start, and it is away for a while.
+    first.kill();
+    drop(one);
+    drop(s);
+    s = start().unwrap();
+    assert_eq!(s.which(), at(&s, &second.code).0);
+    fs::write(dir.join("while it moves"), b"one").unwrap();
+    fs::write(dir2.join("still at the first"), b"two").unwrap();
+    if let Ok(mut d) = Drive::open(&dir, &[ROOT], outside(s.clone())) {
+        for _ in 0..3 {
+            let _ = d.round();
+            assert!(!(d.status.safe && d.at() == s.which()), "the old one can't be read yet");
+        }
+    }
+    first.start();
+    settle(&mut [&mut two], || true);
+    one = Drive::open(&dir, &[ROOT], outside(s.clone())).unwrap();
+    settle(&mut [&mut one], || one_has(&dir, "still at the first"));
+    assert_eq!(one.at(), at(&s, &second.code).0);
+    assert_eq!(one.gone_on(), None);
+
+    // The other computer hears of it, and the code that it hears has no word in it. It goes along when somebody has agreed.
+    settle(&mut [&mut two], || true);
+    let code = two.gone_on().expect("it was said at the first server").to_string();
+    assert_eq!((word(&code), Invitation::read(&code).unwrap().way.which()), ([0; 16], one.at()));
+    let known = s2.ask(&format!("read {code}")).unwrap();
+    assert!(known.contains(&second.address), "{known}");
+    s2.ask(&format!("look {code}")).unwrap();
+    s2.ask("begin").unwrap();
+    s2.ask("use").unwrap();
+    second.kill();
+    assert!(two.round().is_err() || !two.status.safe);
+    second.start();
+    settle(&mut [&mut one, &mut two], || files(&dir) == files(&dir2));
+    assert_eq!((two.gone_on(), two.at()), (None, one.at()));
+    first.kill();
+    fs::write(dir.join("only at the second"), b"x").unwrap();
+    settle(&mut [&mut one, &mut two], || files(&dir) == files(&dir2));
+
+    // Back to this computer. The other one stays at the server and isn't told to go anywhere.
+    s.ask("home").unwrap();
+    s.ask("begin").unwrap();
+    assert!(fs::read_to_string(home.join("server.next")).unwrap().starts_with("here"));
+    s.ask("use").unwrap();
+    assert_eq!(s.which(), [0; 32]);
+    drop(one);
+    drop(s);
+    s = start().unwrap();
+    assert_eq!(s.which(), [0; 32]);
+    one = Drive::open(&dir, &[ROOT], outside(s.clone())).unwrap();
+    settle(&mut [&mut one], || true);
+    second.kill();
+    fs::write(dir.join("only here"), b"y").unwrap();
+    settle(&mut [&mut one], || true);
+    assert_eq!((one.at(), one.gone_on()), ([0; 32], None));
+    let (all, ..) = one.all_pieces();
+    let here = s.place(&[0; 32], &ROOT).unwrap().unwrap();
+    assert!(all.iter().all(|(key, hash, _)| here.get_piece(piece_name(key, hash)).unwrap().is_some()));
+    second.start();
+    settle(&mut [&mut two], || true);
+    assert_eq!(two.gone_on(), None);
+    assert!(!files(&dir2).contains_key("only here"));
+}
+
+fn one_has(dir: &Path, name: &str) -> bool {
+    dir.join(name).exists()
 }
 
 /// Prints how long moving takes with many files: FILES of them, 100,000 if it isn't said. The files are empty, as this is about what is said
