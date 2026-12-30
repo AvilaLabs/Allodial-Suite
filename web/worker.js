@@ -218,7 +218,8 @@ const all = (m) => windows.forEach((p) => p.postMessage(m));
 let lock = null, view = null, state = { online: true, safe: true, notes: [] }, how = null; // `how` says where the key came from
 
 /** Tells the windows how things are, at once if that was quiet for a while. With many files it takes longer, and
- *  then it happens less often, so it never takes more than a part of the time. */
+ *  then it happens less often, so it takes only a part of the time. The wait has a limit, since a computer that
+ *  stood still for a moment would make it much too long. */
 let looking = 0, next = 0;
 function look() {
   looking ||= setTimeout(() => {
@@ -226,7 +227,7 @@ function look() {
     const t = performance.now();
     view = told('view');
     all({ view });
-    next = performance.now() + (performance.now() - t) * 6 + 30;
+    next = performance.now() + Math.min((performance.now() - t) * 6, 3000) + 30;
   }, Math.max(0, next - performance.now()));
 }
 function say(next) {
