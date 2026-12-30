@@ -810,7 +810,7 @@ final class People extends Page {
         var wrong = Look.wrong(h.in, host);
         Look.add(h.in, Look.pill(on, Look.FULL, "Use it", () -> {
             String all = host.getText().toString();
-            on.act(() -> Core.json("host", Draft.read(all).code), r -> h.close(), wrong);
+            on.act(() -> Core.json("host", Draft.read(on, all).code), r -> h.close(), wrong);
         }), 14);
         Look.add(h.in, Look.pill(on, Look.SOFT, "Scan the code", () -> {
             h.close();

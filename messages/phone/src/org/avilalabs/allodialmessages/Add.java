@@ -35,7 +35,7 @@ final class Add extends Page {
         LinearLayout k = Look.card(c, 0);
         Look.line(k, R.drawable.i_forward, "Send an invitation", "Send it through any app.", Look.small(on, R.drawable.i_next, R.color.dim),
             () -> name(on, "Who is it for?", "Create invitation", n -> invite(n, true)));
-        Look.line(k, R.drawable.i_copy, "I got an invitation", "Paste the message you received.", Look.small(on, R.drawable.i_next, R.color.dim), this::letters);
+        Look.line(k, R.drawable.i_copy, "I got an invitation", "Paste the message you received.", Look.small(on, R.drawable.i_next, R.color.dim), () -> letters(null));
         return Look.scroll(c);
     }
 
@@ -112,8 +112,13 @@ final class Add extends Page {
         return code;
     }
 
-    private void letters() {
-        Sheet s = new Sheet(on, "I got an invitation");
+    /** Somebody has tapped the link of an invitation. Nothing is answered before they say so, since any website can lead here. */
+    void brought(String link) {
+        on.act(() -> Draft.read(on, link), this::letters);
+    }
+
+    private void letters(Draft d) {
+        Sheet s = new Sheet(on, d == null ? "I got an invitation" : d.them.isEmpty() ? "You’re invited" : d.them + " invited you");
         EditText name = Look.add(s.in, Look.field(on, "Their name", false), 14), l = Look.field(on, "Invitation code", true);
         FrameLayout f = new FrameLayout(on);
         f.addView(l, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
@@ -128,7 +133,8 @@ final class Add extends Page {
             @Override public void onTextChanged(CharSequence t, int a, int b, int c) { }
             @Override public void afterTextChanged(Editable t) { paste.setVisibility(t.length() == 0 ? View.VISIBLE : View.GONE); }
         });
-        Look.add(s.in, f, 10);
+        if (d == null) Look.add(s.in, f, 10);
+        else name.setText(d.them);
         name.setSingleLine();
         Look.add(s.in, Look.text(on, "They can see what you call them.", 14, R.color.dim), 8);
         var wrong = Look.wrong(s.in, l, name);
@@ -137,7 +143,7 @@ final class Add extends Page {
                 wrong.accept("Enter a name first.");
                 return;
             }
-            on.act(() -> Core.json("accept", Draft.read(l.getText().toString()).code, name.getText()), r -> {
+            on.act(() -> Core.json("accept", d != null ? d.code : Draft.read(on, l.getText().toString()).code, name.getText()), r -> {
                 s.close();
                 instead(new Talk(on, r.optInt("n")));
             }, wrong);

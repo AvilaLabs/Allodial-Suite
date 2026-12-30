@@ -455,11 +455,29 @@ final class Start extends Page {
 
     /** Reads what somebody brought and keeps it. */
     private Draft bring(String code, boolean camera) throws Core.Problem {
-        Draft d = camera ? Draft.scanned(code) : Draft.read(code);
+        Draft d = camera ? Draft.scanned(code) : Draft.read(on, code);
         d.scanned = camera;
         if (lost) d.invitation = false;
         else d.keep(on);
         return d;
+    }
+
+    /** Somebody has tapped the link of an invitation. */
+    void brought(String link) {
+        if (busy || lost) {
+            on.tell("Finish setting up first, then tap the link again.");
+            return;
+        }
+        on.act(() -> bring(link, false), d -> {
+            if (steps.size() < 2) {
+                got(d);
+                return;
+            }
+            // They are in the middle of it, maybe with a pen in their hand. The names come later there.
+            d.name = draft.name;
+            draft = d;
+            on.tell("Invitation added");
+        });
     }
 
     private void got(Draft d) {

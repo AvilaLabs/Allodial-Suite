@@ -269,6 +269,18 @@ public final class MainActivity extends Activity {
     }
 
     private void told(Intent i) {
+        String link = Link.tapped(i);
+        if (link != null) {
+            if (front() instanceof Start s) s.brought(link);
+            else if (state.optBoolean("ready")) {
+                while (!layers.isEmpty()) layers.peek().back();
+                only(new People(this));
+                Add a = new Add(this);
+                push(a);
+                a.brought(link);
+            }
+            return;
+        }
         boolean listed = i.getComponent() != null && i.getComponent().getClassName().endsWith(".KeyboardPage");
         if ((listed || i.getBooleanExtra("keyboard", false)) && state.optBoolean("ready")) {
             i.removeExtra("keyboard");

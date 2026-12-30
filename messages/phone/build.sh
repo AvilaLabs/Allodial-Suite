@@ -6,6 +6,7 @@
 # The app is signed with a key that is made here and is only good for trying it out. OUT says where everything goes.
 # Only `emulator` makes one that can be debugged. With such a one on a real phone, a cable would be enough to read the notes.
 # SERVER is the code of the server that the app uses by itself. Without it the app asks for one at its first start.
+# LINK is where the page for invitations is (messages/invite). Without it an invitation is sent as letters to paste.
 # `closed` is for the emulator too, but as people get it, and shows which pages can't be in a picture of the screen.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -72,6 +73,7 @@ cp "$HERE/../words/LICENSE.txt" apk/licenses/words-LICENSE.txt
 cp "$KEYS"/phone/{apache,unicode}-LICENSE.txt apk/licenses/
 cp "$KEYS/phone/assets/emoji.txt" "$KEYS/data/en_US.words" apk/assets/
 printf %s "${SERVER:-}" > apk/assets/server
+printf %s "${LINK:-}" > apk/assets/link
 cp "$HERE/../../web/first.js" apk/assets/ # what the pages of the first start say
 find apk -exec touch -t 202001010000 {} +
 (cd apk && find lib assets/en_US.words -type f | sort | zip -q -X -0 ../raw.apk -@ \
