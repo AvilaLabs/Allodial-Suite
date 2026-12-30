@@ -18,6 +18,10 @@ const LONGEST: usize = 720;
 const FADE: usize = 240;
 /// So much sound is decoded ahead of time.
 const AHEAD: usize = 1440;
+/// A phone that often stands still for a moment needs more, or there is a hole each time. It gets 10 ms with each hole, up to this, and gives them
+/// back one by one after some time without any.
+const MORE: usize = 5 * TICK;
+const CALM: Time = 20 * SECOND;
 /// After this much that was made up there is silence.
 const GONE: usize = 2880;
 
@@ -109,6 +113,11 @@ pub struct Ear {
     /// Pieces of 10 ms that were played, that were made up because a frame was lost or late, and that were made shorter or longer.
     pub played: u64,
     pub made: u64,
+    /// Those that were made up although the voice was here, since this phone didn't get to it in time.
+    pub ours: u64,
+    /// So much more is decoded ahead of time for that, and since when it has been enough.
+    more: usize,
+    calm: Time,
     pub bent: u64,
 }
 
@@ -133,6 +142,9 @@ impl Default for Ear {
             heard: 0,
             played: 0,
             made: 0,
+            ours: 0,
+            more: 0,
+            calm: 0,
             bent: 0,
         }
     }
@@ -212,7 +224,11 @@ impl Ear {
     /// How long frames should wait.
     pub fn aim(&self) -> Time {
         // When it has become calm there is no need to wait for long as before.
-        self.late.best().min(self.lately.best() + 50 * MS) + 10 * MS + self.hold + self.spare()
+        self.late.best().min(self.lately.best() + 50 * MS)
+            + 10 * MS
+            + self.hold
+            + self.spare()
+            + (self.more * 1000 / 48) as Time
     }
 
     /// The next frame to decode, if one is needed now.
@@ -231,7 +247,7 @@ impl Ear {
             }
             self.started = true;
         }
-        if self.sound.len() + self.owed * FRAME >= self.ahead.max(AHEAD) {
+        if self.sound.len() + self.owed * FRAME >= self.ahead.max(AHEAD) + self.more {
             return None;
         }
         if let Some(f) = self.frames.remove(&next) {
@@ -301,8 +317,15 @@ impl Ear {
         }
         if self.sound.len() < TICK {
             // Everything is late.
+            if self.owed > 0 || !self.frames.is_empty() {
+                self.ours += 1;
+                (self.more, self.calm) = ((self.more + TICK).min(MORE), now);
+            }
             self.make(TICK);
             self.made += 1;
+        }
+        if self.more > 0 && now > self.calm + CALM {
+            (self.more, self.calm) = (self.more - TICK, now);
         }
         self.played += 1;
         let out: [i16; TICK] = std::array::from_fn(|_| self.sound.pop_front().unwrap_or(0));

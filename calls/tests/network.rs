@@ -449,6 +449,26 @@ fn a_stop_at_the_try_does_not_end_it() {
     assert!(all.last().is_some_and(|s| s.1 < 3), "{all:?}");
 }
 
+/// Opening the camera and the decoder costs a slow phone more than the pictures do after that. If the try is judged by it, none ever succeeds.
+#[test]
+fn what_it_costs_to_begin_is_no_reason_to_stop() {
+    for (name, opens) in [
+        ("0.3 s three times", vec![(100 * MS, 300 * MS), (600 * MS, 300 * MS), (1100 * MS, 300 * MS)]),
+        ("0.9 s at once", vec![(200 * MS, 900 * MS)]),
+        ("0.25 s five times", (0..5).map(|k| (100 * MS + k * 400 * MS, 250 * MS)).collect()),
+    ] {
+        // Until 20 s it stands still so often that all pictures go.
+        let stops = (3..20).map(|k| (k * SECOND, 500 * MS)).collect();
+        let (w, all) = steps(Plan { stops, opens, ..Plan::new(5e6, 40 * MS) }, 120);
+        assert!(all.iter().any(|s| s.1 == 5), "{all:?}");
+        let (gap, made) = (without(&w, 20 * SECOND, 120 * SECOND), w.sum(20 * SECOND, 120 * SECOND).made);
+        println!("begins with {name}: {gap} ms without a picture from 20 s on, made {made:.2} %, {all:?}");
+        println!("{:#?}", w.phones[0].call.story());
+        assert!(gap < 15_000, "{gap}");
+        assert!(all.last().is_some_and(|s| s.1 == 0), "{all:?}");
+    }
+}
+
 /// One that is really too slow doesn't show a picture, take it away, and show it again every few seconds.
 #[test]
 fn a_phone_that_is_always_too_slow_does_not_swing() {
@@ -466,10 +486,18 @@ fn a_phone_that_is_always_too_slow_does_not_swing() {
         // With the last one a single picture takes seconds, and it needs some of them to find out.
         let (first, made) = (w.sum(3 * SECOND, 30 * SECOND).made, w.sum(30 * SECOND, 300 * SECOND).made);
         println!("{each} ms a picture: gone at {gone:?} s, made {first:.2} % in the first 30 s and {made:.2} % after");
+        // And what the person with the slow phone hears.
+        let at = |s: u64| {
+            let p = &w.phones[0];
+            p.seen.made.iter().find(|m| m.0 >= p.begun + s * SECOND).map_or((0, 0), |m| (m.1, m.2))
+        };
+        let ((a, b), (c, d)) = (at(30), at(299));
+        let heard = (c - a) as f64 * 100.0 / (d - b) as f64;
+        println!("     and {heard:.2} % of what they hear themselves");
         println!("{:#?}", w.phones[0].call.story());
         // The tries come further and further apart.
         assert!(gone.len() <= 5 && gone.windows(2).skip(2).all(|g| g[1] - g[0] > 40.0), "{gone:?}");
-        assert!(made < 2.0, "{made}");
+        assert!(made < 2.0 && heard < 4.0, "{made} {heard}");
     }
 }
 

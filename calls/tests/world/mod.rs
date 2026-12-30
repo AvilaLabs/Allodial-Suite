@@ -150,6 +150,9 @@ pub struct Phone {
     /// Until when its processor has something to do, if it is a slow one, and the voice that wasn't fetched from the microphone yet.
     busy: Time,
     looks: Time,
+    /// The step at which it was, and when a kind of pictures began again.
+    was: u8,
+    opened: Time,
     mic: VecDeque<Time>,
     /// When each frame of the voice was recorded, and when each picture was taken. A phone that stands still loses some of the voice, so the
     /// numbers alone don't tell the time.
@@ -219,6 +222,9 @@ pub struct Plan {
     pub slow: Option<(Time, Time, f64)>,
     /// When the whole first phone stands still, and for how long.
     pub stops: Vec<(Time, Time)>,
+    /// What it costs the first phone to begin with pictures again after there were none, as the camera, the encoder and the decoder have to be
+    /// opened: when it stands still after that, and for how long.
+    pub opens: Vec<(Time, Time)>,
     /// From when until when a phone takes only one picture in so many microseconds, though its processor is free.
     pub slow_eyes: Vec<(Time, Time, Time)>,
     /// A decoder that needs so many milliseconds for a picture with 1080 lines. A new size then begins with a whole picture, as on a phone.
@@ -246,6 +252,7 @@ impl Plan {
             moves: None,
             slow: None,
             stops: vec![],
+            opens: vec![],
             slow_eyes: vec![],
             decoder: None,
             deaf: false,
@@ -320,6 +327,8 @@ impl World {
                 seen: Seen::default(),
                 begun: 0,
                 busy: 0,
+                was: 0,
+                opened: 0,
                 looks: 0,
                 mic: VecDeque::new(),
                 said: HashMap::new(),
@@ -459,6 +468,14 @@ impl World {
         let t = now - p.begun;
         let slow = self.plan.slow.filter(|s| i == 0 && (s.0..s.1).contains(&t)).map(|s| s.2);
         if let Some(s) = self.plan.stops.iter().find(|s| i == 0 && s.0 == t) {
+            p.busy = p.busy.max(now + s.1);
+        }
+        let step = p.call.strain();
+        if step < p.was && p.was > 3 {
+            p.opened = now;
+        }
+        p.was = step;
+        if let Some(s) = self.plan.opens.iter().find(|s| i == 0 && p.opened > 0 && p.opened + s.0 == now) {
             p.busy = p.busy.max(now + s.1);
         }
         // What a picture takes, if the processor hasn't too much to do already.

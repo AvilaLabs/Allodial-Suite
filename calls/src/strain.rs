@@ -6,10 +6,16 @@
 
 use crate::{Time, MS, SECOND};
 
-/// What is left at each step: the lines of a picture, our own and theirs, and how many of ours there are in a second.
+/// What is left at each step: the lines of a picture, our own and theirs, and how many of each there are in a second.
 /// Three small ones a second cost next to nothing, and are more than none.
-const STEPS: [(u16, u16, u8); 6] =
-    [(u16::MAX, u16::MAX, 30), (540, 540, 15), (270, 270, 10), (180, 180, 3), (0, 180, 0), (0, 0, 0)];
+const STEPS: [(u16, u16, u8, u8); 6] = [
+    (u16::MAX, u16::MAX, 30, 30),
+    (540, 540, 15, 30),
+    (270, 270, 10, 15),
+    (180, 180, 3, 10),
+    (0, 180, 0, 5),
+    (0, 0, 0, 1),
+];
 /// So much of the time may be lost without a consequence.
 const FREE: f64 = 0.08;
 /// More than this is too much, and a single stop never counts for as much. If another one follows within a second, it counts in full.
@@ -19,6 +25,10 @@ const ONE: Time = 240 * MS;
 const LASTS: Time = 2 * SECOND;
 /// A step needs some time until it helps.
 const SETTLES: Time = 700 * MS;
+/// When a kind of pictures begins again, the camera, the encoder and the decoder have to be opened. That costs a slow phone a second and more, once,
+/// and says nothing about what the pictures cost then. So a try isn't judged by that. It ends in this time only if much more is lost.
+const OPENS: Time = 2 * SECOND;
+const OPENING: Time = 1000 * MS;
 /// After a step back up it is tried this much later again, and later each time that it was too early.
 const REST: Time = 15 * SECOND;
 const REST_MOST: Time = 120 * SECOND;
@@ -40,8 +50,8 @@ struct Late {
 impl Late {
     fn add(&mut self, now: Time, late: Time) {
         let again = self.last > 0 && now.saturating_sub(late) < self.last + SECOND;
-        // No more than some seconds of it are kept. After the last step it would add up, and what is long over would keep the picture away.
-        self.much = (self.now(now) + late.min(if again { 2 * MUCH } else { ONE })).min(2 * MUCH);
+        // More than this is never needed.
+        self.much = (self.now(now) + late.min(if again { 2 * MUCH } else { ONE })).min(OPENING + MUCH);
         self.at = now;
         self.longest = self.longest.max(late);
         if late > 0 {
@@ -69,6 +79,8 @@ pub struct Strain {
     rest: Time,
     /// When it last went back up, and whether that has been too early already. Several steps down after one try count once.
     rose: Time,
+    /// When a kind of pictures began again, or 0.
+    opened: Time,
     early: bool,
     /// Since when it isn't as it should be, or 0.
     bad: Time,
@@ -95,6 +107,7 @@ impl Default for Strain {
             since: 0,
             rest: REST,
             rose: 0,
+            opened: 0,
             early: false,
             bad: 0,
             voice,
@@ -124,6 +137,12 @@ impl Strain {
         self.due = Some(due.max(now) + ticks * 10 * MS);
     }
 
+    /// So much of their voice was here and wasn't played in time, in pieces of 10 ms. The speaker may come evenly all the while. It counts double,
+    /// since somebody hears each of them.
+    pub fn lost(&mut self, now: Time, pieces: u64) {
+        self.ear.add(now, pieces * 20 * MS);
+    }
+
     /// Nothing is said now.
     pub fn quiet(&mut self) {
         self.said = None;
@@ -139,6 +158,16 @@ impl Strain {
         let gap = self.sent.replace(now).map_or(0, |s| now.saturating_sub(s + 60 * MS + self.slack));
         self.out.add(now, gap);
         let was = self.step;
+        if self.opened > 0 && now > self.opened + OPENS {
+            self.opened = 0;
+            self.clear();
+        }
+        if self.step + 1 == STEPS.len() {
+            // Nothing more can give way, so it would only add up, and what is long over would keep the picture away.
+            for l in [&mut self.voice, &mut self.ear, &mut self.out] {
+                l.much = l.much.min(2 * MUCH);
+            }
+        }
         let (much, what, longest) = [
             (&self.voice, "the microphone came late"),
             (&self.ear, "the speaker came late"),
@@ -153,8 +182,7 @@ impl Strain {
         let near = |t: Time| t > 0 && now < t + 5 * SECOND;
         let tries = near(self.rose) || self.step > 0 && near(self.since);
         let limit = match self.step {
-            // The small picture may stay for longer, since the camera opens then, which can take a few stops.
-            3 | 4 if near(self.rose) => MUCH,
+            _ if self.opened > 0 => OPENING,
             // More than a single stop.
             _ if near(self.rose) => ONE,
             1 if tries => MUCH / 3,
@@ -167,6 +195,7 @@ impl Strain {
         if !pictures {
             // There is nothing that could give way.
             (self.step, self.rest, self.why, self.by) = (0, REST, "there are no pictures", 0);
+            self.opened = 0;
             self.clear();
         } else if now < self.since + SETTLES {
             self.clear();
@@ -175,13 +204,18 @@ impl Strain {
                 (self.rest, self.early) = ((self.rest * 2).min(REST_MOST), true);
             }
             (self.step, self.since, self.why, self.by) = (self.step + 1, now, what, longest);
+            self.opened = 0;
             self.clear();
         } else if much > ONE {
             // Not good enough for more. A single stop is no reason to stay down, since it is none to go down either. Otherwise a phone that
             // often stands still for a moment would never get its picture back.
             self.since = self.since.max(now.saturating_sub(self.rest() / 2));
         } else if self.step > 0 && now > self.since + self.rest() {
+            let none = (self.lines() == 0, self.their_lines() == 0);
             (self.step, self.since, self.rose, self.early) = (self.step - 1, now, now, false);
+            if none != (self.lines() == 0, self.their_lines() == 0) {
+                self.opened = now;
+            }
             (self.why, self.by) = ("it went well", 0);
             for l in [&mut self.voice, &mut self.ear, &mut self.out] {
                 l.longest = 0;
@@ -227,6 +261,10 @@ impl Strain {
 
     pub fn each(&self) -> u8 {
         STEPS[self.step].2
+    }
+
+    pub fn their_each(&self) -> u8 {
+        STEPS[self.step].3
     }
 }
 

@@ -272,6 +272,7 @@ and whether they come out as evenly as they came in. Is that not so for a second
 **Nothing may stop the picture for good.** A part of the phone can fail without saying so, and then something has to notice:
 
 - *The decoder can't go on.* It asks for a whole picture at once, then after half a second, and more and more seldom up to every four seconds as long as it doesn't help.
+- *The decoder takes nothing.* It has 3 s to begin, since a busy phone needs a second and more for that. After its first sign it counts as stuck when a picture has waited for a second and nothing came out in that time, and is made again. Before, 0.4 s without room were enough, also at the start. On a busy phone it could then be ended while it was still beginning, again and again.
 - *The decoder is too slow.* If more than ten pictures wait for a second, smaller ones are asked for, down to 180 lines, and larger ones are tried again after 15 s or later.
 - *The encoder can't be made, or its surface is gone.* It is made again, and after three failures in a row the next codec takes its place, or a smaller size if there is no other.
 - *The encoder takes pictures and gives none.* After ten without an answer in a second, or one that isn't accepted within a second, it counts as failed.
@@ -285,19 +286,23 @@ stops, the page says that the connection is weak, and the voice goes on.
 **The phone itself may be the slow part,** because it is old, hot, or busy with something else. Then the voice would have holes although the network is fine, since the pictures take the processor away from it. Two things stand against that.
 
 - The threads for the microphone, the speaker and the packets run before those for the pictures and the pages. Android gives them the priority that it has for sound.
-- The app watches three things that happen at even times if all is well: a frame comes from the microphone, the speaker takes some sound, packets are sent. If too much of that comes late, the pictures give way one step at a time, both our own and the ones that we ask the other side for.
+- The app watches three things that happen at even times if all is well: a frame comes from the microphone, the speaker takes some sound, packets are sent. It also counts each piece of the other person's voice that was here and wasn't played in time, and that counts double. If there is too much of all this, the pictures give way one step at a time, both our own and the ones that we ask the other side for.
 
 | Step | Ours | Theirs |
 |---|---|---|
 | 1 | 540 lines, 15 a second | 540 lines |
-| 2 | 270 lines, 10 a second | 270 lines |
-| 3 | 180 lines, 3 a second | 180 lines |
-| 4 | none, and the camera is closed | 180 lines |
+| 2 | 270 lines, 10 a second | 270 lines, 15 a second |
+| 3 | 180 lines, 3 a second | 180 lines, 10 a second |
+| 4 | none, and the camera is closed | 180 lines, 5 a second |
 | 5 | none | none |
 
 A single stop of the phone changes nothing. It doesn't put off the way back either, and it doesn't end a try, since a phone that stands still for a moment every few seconds would never get its picture back then. After a long rush only the last few seconds of it count. After 15 seconds without trouble it goes one step back up. If that was too early, it waits twice as long before the next try, up to two minutes. Without any picture of ours the first try comes after 3 seconds,
 since much begins at once with a call and may be over by then. The next ones come after 12 and 48 seconds, and then every two minutes. From step 4 on the page says that the phone has too much to do and that the picture waits. The other person reads that their phone has too much to do and that the picture comes back by itself, or that their network
 is too slow for one. An older app only takes it as a camera that was turned off.
+
+**Opening costs once.** When a kind of pictures begins again, the camera, the encoder or the decoder has to be opened. That can cost a slow phone a second, and says nothing about what the pictures cost after that. So for the first two seconds a try only ends if a second or more is lost, and what was lost until then is forgotten. Before, such a try ended after 1.2 to 1.4 s each time, even on a phone that had nothing else to do any more, and the picture stayed away for 100 s and longer.
+
+**A little more sound kept ready.** If a piece of the voice was here and the phone didn't get to it in time, it keeps 10 ms more of the voice ready from then on, up to 50 ms. It gives them back one by one, each after 20 s without such a hole. That much later the voice is heard on a phone that often stands still for a moment, and on no other.
 
 Each step is written down, with the time, the reason, and how late the sound or the packets came at the most. The hidden page with the numbers has the list below each call, and the tests on the emulator print it.
 
@@ -309,9 +314,10 @@ How quickly that happens, in the simulator:
 | Three stops of 0.4, 0.2 and 0.1 s within 1.5 s, or 0.04 s ten times a second | step 0 as well |
 | 0.3 s in every second, for five seconds | step 2, so there still is a picture, and all of it is back 29 s after the last stop |
 | Much too slow for 30 s | the first step after 2 to 4 s |
-| Much too slow for the first 15 s of a call, so that all pictures were given up under the rule before | the next picture 0.6 s later at the most, once the phone had recovered for 5 s. Under the rule before it took more than 25 s |
-| So slow that one picture takes a second or more, for five minutes | our picture goes once, after 9 to 19 s, and doesn't come back for a moment again and again. After the first half minute 0.7 to 1.3 % of the voice is made up. Until then it is 31 to 67 %, since the simulator lets the pictures go before the voice, which a phone doesn't |
-| Much too slow for the first 15 s, and after that it stands still for 0.2 s every 2.5 s | the next picture comes 0.8 s later at the most, counted from 5 s after the rush, and then all of it step by step |
+| Much too slow for the first 15 s of a call, so that all pictures were given up under the rule before | the next picture 0.5 s later at the most, once the phone had recovered for 5 s. Under the rule before it took more than 25 s |
+| So slow that one picture takes a second or more, for five minutes | at one second a picture ours stays, small and three times a second. At two seconds it goes after 15 s, and three tries to bring it back fail, 6, 21 and 72 s later. At five seconds it goes once, after 19 s. After the first half minute the other person hears 0.8 to 1.7 % of the voice made up, and the one with the slow phone 0.04 %. Until then the other person hears 24 to 67 % made up, since the simulator lets the pictures go before the voice, which a phone doesn't |
+| Too slow for 20 s, then nothing else to do any more, and opening the camera or the decoder stops the phone for 0.9 to 1.3 s in all | the picture is back 11 to 12 s later and stays, and all of it is back after 55 s |
+| Much too slow for the first 15 s, and after that it stands still for 0.2 s every 2.5 s | the next picture comes 0.7 s later at the most, counted from 5 s after the rush, and then all of it step by step |
 | Much too slow for ten minutes | 13 to 15 changes in that time. It tries to go up after 15 s, and later about every two minutes |
 
 **Together with the voice.** Both carry the time at which they were recorded. The picture waits if it is early. If it is late, the voice waits up to 40 ms for it and no more.
@@ -537,7 +543,7 @@ says nothing, and then:
 | Ordinary calls beside ours, silencing with the volume key, declining with a message, calling back, the list of calls | built, tried in an emulator with Android 15 |
 | Headphones, headsets, cars, everything that section 10 calls *written* | built, not tried |
 | The page with what a call takes, fewer pictures when the phone is warm | built, not tried |
-| The pictures give way when the phone has too much to do | built, tried in the simulator and in an emulator, which is too slow when the laptop is busy and got to step 5. Not seen on a phone |
+| The pictures give way when the phone has too much to do | built, tried in the simulator and in an emulator, which is too slow when the laptop is busy and got to step 5. The two seconds for opening, fewer of their pictures and more sound kept ready are newer and were only tried in the simulator. Not seen on a phone |
 | The page for a computer finds out by itself which size it manages | built. Tried with headless Brave on a laptop without video hardware that was busy with other work. With one page and somebody who sends its pictures back, 23 to 29 pictures a second, longest gap 224 ms. With two pages at once and three to five times as many programs waiting as there are processors, 14 a second at 180 lines, and gaps of up to 0.5 s |
 | A part of the phone fails and begins again | built, tried in an emulator with failures made on purpose. Not seen on a phone |
 | Somebody who only sends back what comes | built, tried between two programs and with the emulator |
@@ -588,6 +594,8 @@ Before, the voice sent copies of itself for losses that it had caused itself, an
 | It takes pictures and gives none | noticed after 1.5 s, and a new one 0.2 s later |
 | A drawing for the encoder doesn't get in | a new encoder after 0.2 s |
 | The decoder can't begin with a whole picture, twice | asked again after 1 s, and it went on |
+
+A decoder that begins a second late each time is a case in the script too. It was added later and hasn't run yet.
 
 An encoder that lets the camera's thread stand still in the middle of a drawing wasn't seen, since the watch was faster than the queue was full. So that it goes on after that is only what the code says.
 

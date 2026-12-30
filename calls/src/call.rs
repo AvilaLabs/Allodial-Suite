@@ -5,7 +5,7 @@ use crate::eye::{Eye, Shown};
 use crate::keys::{Ends, Once, Ring, AROUND, JOIN};
 use crate::lag::Lag;
 use crate::mend;
-use crate::note::{is_fit, plain, Blank, Can, Codec, Note};
+use crate::note::{is_fit, plain, Blank, Can, Codec, Note, ALL};
 use crate::rate::{Came, Control, Rate};
 use crate::relay::{seen, show, Mood, Ticket, SEEN};
 use crate::strain::Strain;
@@ -99,6 +99,8 @@ pub struct Other {
     pub held: bool,
     /// How many lines of our picture somebody looks at. None if they haven't said, and that is all of them.
     pub sees: Option<u16>,
+    /// How many pictures in a second are enough for them. All, if they haven't said.
+    pub each: Option<u8>,
     /// Our voice arrives badly there.
     pub weak: bool,
     pub can: Vec<Can>,
@@ -205,6 +207,10 @@ pub struct Call {
     /// What the person here wants: to be seen, how it is turned, and how many lines of theirs somebody looks at.
     films: (bool, u8),
     looks: Option<u16>,
+    /// How much of the voice was made up and played when the step changed the last time.
+    since_step: (u64, u64),
+    /// How much of it was made up because of this phone, as it was counted the last time.
+    ours: u64,
     ring: Ring,
     once: Once,
     caller: bool,
@@ -278,7 +284,7 @@ pub struct Call {
     /// What the ear had to play and to make up at each of the last seconds, and what follows from it.
     quality: VecDeque<(Time, u64, u64)>,
     weak: bool,
-    sees: Option<u16>,
+    sees: (Option<u16>, u8),
     // The picture.
     pub eye: Eye,
     on: bool,
@@ -391,7 +397,7 @@ impl Call {
             hush: None,
             quality: VecDeque::new(),
             weak: false,
-            sees: None,
+            sees: (None, ALL),
             eye: Eye::default(),
             on: false,
             turn: 0,
@@ -432,6 +438,8 @@ impl Call {
             back: 0,
             films: (false, 0),
             looks: None,
+            since_step: (0, 0),
+            ours: 0,
             count: Numbers::default(),
         };
         let can = c.can.clone();
@@ -622,7 +630,9 @@ impl Call {
     pub fn played(&mut self, now: Time, ticks: u64) {
         if ticks > 0 && !self.rests() {
             self.strain.played(now, ticks);
+            self.strain.lost(now, self.ear.ours - self.ours);
         }
+        self.ours = self.ear.ours;
     }
 
     /// Looks whether this phone keeps up, once it had some time to begin.
@@ -649,7 +659,16 @@ impl Call {
         let other = self.strain.sent(now, pictures && begun && self.means.yields);
         if other {
             let by = if self.strain.by > 0 { format!(", up to {} ms", self.strain.by / MS) } else { String::new() };
-            self.note_step(now, format!("step {was} to {}, {}{by}", self.strain.step(), self.strain.why));
+            // Without this nobody could tell afterwards whether it was the pictures or the phone.
+            let (made, played) = (self.ear.made - self.since_step.0, self.ear.played - self.since_step.1);
+            self.since_step = (self.ear.made, self.ear.played);
+            let voice = if played > 0 { made as f64 * 100.0 / played as f64 } else { 0.0 };
+            let what = format!(
+                "step {was} to {}, {}{by}. Before it {voice:.0} % of the voice was made up",
+                self.strain.step(),
+                self.strain.why
+            );
+            self.note_step(now, what);
         }
         if less {
             let lines = self.lag.lines();
@@ -677,9 +696,10 @@ impl Call {
     fn yields(&mut self) {
         let most = self.strain.their_lines().min(self.lag.lines());
         let sees = if most == u16::MAX { self.looks } else { Some(self.looks.unwrap_or(most).min(most)) };
+        let sees = (sees, self.strain.their_each());
         if sees != self.sees {
             self.sees = sees;
-            self.tell(Note::Sees(sees.unwrap_or(u16::MAX)));
+            self.tell(Note::Sees(sees.0.unwrap_or(u16::MAX), sees.1));
         }
         let blank = match self.films.0 {
             true if self.strain.lines() == 0 => Blank::Busy,
@@ -1043,10 +1063,10 @@ impl Call {
                 self.other.held = on;
                 self.pause();
             }
-            Note::Sees(lines) => {
+            Note::Sees(lines, each) => {
                 // Whoever looks again can't build on what they haven't got.
                 self.whole |= self.other.sees == Some(0) && lines > 0;
-                self.other.sees = Some(lines);
+                (self.other.sees, self.other.each) = (Some(lines), Some(each));
             }
             Note::Weak(on) => self.other.weak = on,
             Note::Thrifty(on) => {
@@ -1508,7 +1528,8 @@ impl Call {
             } else {
                 30
             }
-            .min(self.strain.each().max(1)),
+            .min(self.strain.each().max(1))
+            .min(self.other.each.unwrap_or(ALL)),
             codec,
         }
     }
