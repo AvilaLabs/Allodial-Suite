@@ -1,12 +1,6 @@
 package org.avilalabs.allodialmessages;
 
-import android.content.ComponentName;
-import android.content.Intent;
-import android.content.pm.PackageManager;
-import android.provider.Settings.Secure;
 import android.view.View;
-import android.view.inputmethod.InputMethodInfo;
-import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -18,7 +12,9 @@ final class Keyboard extends Page {
     private FrameLayout all;
     /** Somebody came here from another app, by holding the comma there. */
     boolean outside;
-    private int spread = -1;
+    private String shown;
+    /** Android's list was opened to switch it off. */
+    private boolean off;
 
     Keyboard(MainActivity on) { super(on); }
 
@@ -31,7 +27,19 @@ final class Keyboard extends Page {
     }
 
     /** Android's own pages can have changed something. */
-    void fresh() { if (spread >= 0 && spread != spread()) fill(); }
+    void fresh() {
+        if (off && Offer.spread(on) == 0) Offer.listed(on, false);
+        off = false;
+        if (shown != null && !shown.equals(now())) fill();
+    }
+
+    /** Android needs a moment until its list shows that something was switched off. */
+    @Override void settled() {
+        fresh();
+        all.postDelayed(this::fresh, 500);
+    }
+
+    private String now() { return Offer.spread(on) + Offer.name(on); }
 
     private void fill() {
         View was = all.getChildAt(0);
@@ -42,7 +50,8 @@ final class Keyboard extends Page {
         all.addView(s);
         if (y > 0) s.post(() -> s.scrollTo(0, y));
         boolean ours = on.board.ours();
-        spread = spread();
+        int spread = Offer.spread(on);
+        shown = now();
         LinearLayout k = Look.card(c, 18);
         choice(k, "Allodial", spread == 2 ? "In Messages and in your other apps." : "Only in Messages. Your phone's keyboard then doesn't see what you write here.",
             ours, Board.OURS);
@@ -53,6 +62,7 @@ final class Keyboard extends Page {
             k = Look.card(c, 22);
             money(k);
             learned(k);
+            phone(c, spread);
             return;
         }
         TextView t = say(c, "Voice typing and GIFs are only in your phone's own. Hold the comma and slide to the small keyboard to have it once.", 14);
@@ -89,40 +99,24 @@ final class Keyboard extends Page {
         flip(k, "Sound", null, "sound", false);
         turn(k, "Hold a key for", "hold", 300, new int[] {200, 250, 300, 400, 500}, i -> i + " ms");
 
-        k = Look.card(c, 26);
-        Look.line(k, 0, "Use it in other apps too", new String[] {"Off. Android asks you before it allows that.", "Android allows it. Press to choose it.",
-            "On. Press to choose another one."}[spread], Look.small(on, R.drawable.i_next, R.color.dim), this::elsewhere);
+        phone(c, spread);
     }
 
     // -- in other apps
 
-    private InputMethodManager all() { return on.getSystemService(InputMethodManager.class); }
-
-    /** 0 not at all, 1 Android allows it, 2 it is the one of the whole phone. */
-    private int spread() {
-        boolean may = false;
-        for (InputMethodInfo i : all().getEnabledInputMethodList()) may |= i.getPackageName().equals(on.getPackageName());
-        String is = Secure.getString(on.getContentResolver(), Secure.DEFAULT_INPUT_METHOD);
-        return !may ? 0 : is != null && is.startsWith(on.getPackageName() + "/") ? 2 : 1;
-    }
-
-    private void elsewhere() {
-        if (spread() > 0) {
-            on.board.pick();
-            return;
-        }
-        Sheet s = new Sheet(on, "Use it in other apps too");
-        Look.add(s.in, Look.text(on, "Android asks you to switch on \"Allodial Keyboard\", and warns that a keyboard sees everything you type. This one sends "
-            + "nothing. But it is part of Messages, and Messages can use the internet. The separate app Allodial Keyboard can't, so it is the "
-            + "safer one for this.", 15, R.color.mid), 8);
-        Look.add(s.in, Look.pill(on, Look.FULL, "Open Android's settings", () -> {
-            s.close();
-            // Until now, Android doesn't list it anywhere.
-            on.getPackageManager().setComponentEnabledSetting(new ComponentName(on, "org.avilalabs.allodialkeyboard.Service"),
-                PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
-            on.startActivity(new Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS));
-        }), 18);
-        Look.add(s.in, Look.pill(on, Look.PLAIN, "Cancel", s::close), 4);
+    private void phone(LinearLayout c, int spread) {
+        Look.heading(c, "On this phone", 26);
+        LinearLayout k = Look.card(c, 0);
+        View r = Look.line(k, 0, "Your phone types with", Offer.name(on),
+            spread == 2 ? Look.small(on, R.drawable.i_check, R.color.accent) : Look.small(on, R.drawable.i_next, R.color.dim),
+            spread == 2 ? null : () -> on.push(new Offer(on, Offer.STEPS)));
+        r.setSelected(spread == 2);
+        if (spread == 2) Look.line(k, 0, "Use another keyboard", "Android shows the ones you have, such as the one your phone came with. This one stays on the list.",
+            Look.small(on, R.drawable.i_next, R.color.dim), () -> on.board.pick());
+        if (spread > 0) Look.line(k, 0, "Switch it off for other apps", "Inside Messages it stays.", Look.small(on, R.drawable.i_next, R.color.dim), () -> {
+            off = true;
+            Offer.androids(on);
+        });
     }
 
     /** Two dollar signs are for those whose keyboard has no ₿, and nobody who chose another sign wants them changed. */
