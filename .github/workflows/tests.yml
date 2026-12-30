@@ -12,7 +12,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
+  # The two sets have a group each, so that starting the long one doesn't stop the quick one.
+  group: tests-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
