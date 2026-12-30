@@ -22,7 +22,7 @@ use suite_core::host::{Blocks, By, Have, Host, Name, Put, Room, Sheet};
 use suite_core::tunnel::Way;
 use suite_core::{Fail, Result};
 use suite_host::disk::{self, DiskHost};
-use suite_host::guard::places_at;
+use suite_host::guard::{dial, Dial, Lines};
 use suite_host::near::Near;
 use suite_host::places::Invitation;
 use suite_host::server::Beside;
@@ -37,6 +37,8 @@ pub struct Storage {
     here: Arc<DiskHost>,
     /// Whether what is at the server is also kept on this computer.
     keeps: Arc<AtomicBool>,
+    dial: Dial,
+    rests: AtomicBool,
     known: Mutex<Known>,
 }
 
@@ -54,12 +56,14 @@ struct Known {
 #[derive(Clone)]
 struct Server {
     code: Invitation,
+    lines: Lines,
     far: Arc<dyn Host>,
 }
 
 impl Server {
-    fn new(code: Invitation) -> Server {
-        Server { far: Arc::new(places_at(code.way.clone())), code }
+    fn new(code: Invitation, dial: &Dial) -> Server {
+        let lines = Lines::new(code.way.clone(), dial.clone());
+        Server { far: Arc::new(lines.far()), lines, code }
     }
 
     fn at(&self) -> Name {
@@ -79,6 +83,11 @@ fn wrong<T>(m: &str) -> Result<T> {
 impl Storage {
     /// `home` is the folder of the app, and `here` the host in it.
     pub fn open(home: PathBuf, here: Arc<DiskHost>) -> Result<Storage> {
+        Storage::open_over(home, here, Arc::new(dial))
+    }
+
+    /// The same for a program that has somebody else open its connections.
+    pub fn open_over(home: PathBuf, here: Arc<DiskHost>, dial: Dial) -> Result<Storage> {
         let read = |name: &str| -> Result<Option<(Invitation, bool, bool)>> {
             let text = match fs::read_to_string(home.join(name)) {
                 Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
@@ -101,10 +110,20 @@ impl Storage {
         let known = Known {
             begun: next.is_some(),
             new: server.as_ref().is_some_and(|s| s.2),
-            server: server.map(|s| Server::new(s.0)),
-            next: next.map(|n| Server::new(n.0)),
+            server: server.map(|s| Server::new(s.0, &dial)),
+            next: next.map(|n| Server::new(n.0, &dial)),
         };
-        Ok(Storage { home, here, keeps, known: Mutex::new(known) })
+        Ok(Storage { home, here, keeps, dial, rests: AtomicBool::new(false), known: Mutex::new(known) })
+    }
+
+    /// While it rests nothing is asked of a server and nothing connects to one, which is for a phone that shows something else. The host on this
+    /// computer goes on answering.
+    pub fn rest(&self, on: bool) {
+        let known = self.known();
+        self.rests.store(on, Ordering::SeqCst);
+        for s in known.server.iter().chain(&known.next) {
+            s.lines.rest(on);
+        }
     }
 
     fn known(&self) -> MutexGuard<'_, Known> {
@@ -151,7 +170,7 @@ impl Storage {
                         "That isn’t the code of a server. It begins with allodrive1, and all of it is needed.",
                     );
                 };
-                let new = Server::new(code);
+                let new = Server::new(code, &self.dial);
                 let known = self.known();
                 if known.server.as_ref().is_some_and(|s| s.at() != new.at()) {
                     return wrong("Your files are on another server already. Drive can’t move them from one server to another yet.");
@@ -162,6 +181,7 @@ impl Storage {
                 drop(known);
                 reach(&new)?;
                 let mut known = self.known();
+                new.lines.rest(self.rests.load(Ordering::SeqCst));
                 if known.server.as_ref().is_some_and(|s| s.at() == new.at()) {
                     self.write("server", &new.code, known.new)?;
                     known.server = Some(new);
@@ -224,9 +244,10 @@ impl Storage {
                 if Way::read(&way.letters()).is_none() {
                     return wrong("This isn’t an address. Write it like 192.168.1.20 or home.example.");
                 }
-                let new = Server::new(Invitation { way, ..old.code });
+                let new = Server::new(Invitation { way, ..old.code }, &self.dial);
                 reach(&new)?;
                 let mut known = self.known();
+                new.lines.rest(self.rests.load(Ordering::SeqCst));
                 self.write("server", &new.code, known.new)?;
                 known.server = Some(new);
             }

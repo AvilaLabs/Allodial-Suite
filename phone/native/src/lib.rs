@@ -1,19 +1,21 @@
 //! The part of the desktop app that isn't its window, for the app on a phone. shim.c calls these from Java.
 //!
-//! The page is in here, and so is the host that keeps the sealed files. An answer begins with one byte that says how it went,
+//! The page is in here, and so is the host that keeps the sealed files, or a way to a server that does. An answer begins with one byte that says how it went,
 //! as the codes of HTTP do: 0 for 200, 1 for 400, 2 for 404, 3 for 409 and 4 for 500. What comes after it is the answer, or why there is none.
 
 use allodial_drive::page;
 use allodial_drive::pass::Pass;
+use allodial_drive::storage::Storage;
+use std::net::TcpStream;
+use std::os::fd::IntoRawFd;
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use suite_core::crypto::{open, seal, th, Key};
-use suite_core::part;
-use suite_host::disk::DiskHost;
-use suite_host::server;
+use suite_core::{part, Fail};
+use suite_host::{guard, server};
 
 struct App {
-    host: DiskHost,
+    host: Arc<Storage>,
     store: String,
 }
 
@@ -45,7 +47,7 @@ fn answer(what: u8, a: &[u8], b: &[u8]) -> Answer {
             };
             Ok([given.kind.as_bytes(), &[0], given.rules.as_bytes(), &[0], &given.body].concat())
         }
-        2 => match server::reply(b, &app()?.host) {
+        2 => match server::reply(b, &*app()?.host) {
             (s, body) if s.starts_with("200") => Ok(body),
             (s, body) => Err((
                 if s.starts_with("400") {
@@ -66,8 +68,49 @@ fn answer(what: u8, a: &[u8], b: &[u8]) -> Answer {
             let (what, a) = a.split_first().ok_or((ODD, "nothing was asked".into()))?;
             part::run(*what, suite_host::guard::random, a, b).ok_or((REFUSED, "this can't be read".into()))
         }
+        // Where the files are, as the page asks for it at /server.
+        7 => (app()?.host.beside().answer)(b).map_err(|e| (REFUSED, e)),
+        // Whether the app is out of sight. The connections end then, and there are no new ones.
+        8 => {
+            app()?.host.rest(a == [1]);
+            Ok(vec![])
+        }
+        // Opens a connection, for the process that has the files and may not do that itself. What goes through it is sealed there, so this one
+        // never sees more than the address.
+        9 => match guard::dial(&words(a)) {
+            Ok(s) => Ok(s.into_raw_fd().to_be_bytes().to_vec()),
+            Err(e) => Err((TROUBLE, plain(guard::trouble(e)))),
+        },
         _ => Err((ODD, "not something this knows".into())),
     }
+}
+
+fn plain(e: Fail) -> String {
+    match e {
+        Fail::Away(m) => m,
+        e => e.to_string(),
+    }
+}
+
+/// Has the other process open a connection. On a computer, where the tests run, there is only one process.
+#[cfg(target_os = "android")]
+fn dial(address: &str) -> std::io::Result<TcpStream> {
+    use std::os::fd::FromRawFd;
+    extern "C" {
+        /// Gives a connection that belongs to this process from then on. If it is below zero, `why` has that many letters.
+        fn suite_dial(address: *const u8, len: usize, why: *mut u8, room: usize) -> i32;
+    }
+    let mut why = [0; 300];
+    let n = unsafe { suite_dial(address.as_ptr(), address.len(), why.as_mut_ptr(), why.len()) };
+    if n >= 0 {
+        return Ok(unsafe { TcpStream::from_raw_fd(n) });
+    }
+    let why = &why[..(n.unsigned_abs() as usize - 1).min(why.len())];
+    Err(std::io::Error::other(String::from_utf8_lossy(why).into_owned()))
+}
+#[cfg(not(target_os = "android"))]
+fn dial(address: &str) -> std::io::Result<TcpStream> {
+    guard::dial(address)
 }
 
 fn begin(home: &Path, phone: &str) -> Result<(), String> {
@@ -78,6 +121,8 @@ fn begin(home: &Path, phone: &str) -> Result<(), String> {
         return Err("this app was built without its engine".into());
     }
     let (host, name) = allodial_drive::host(home).map_err(|e| e.to_string())?;
+    let host = Storage::open_over(home.into(), Arc::new(host), Arc::new(dial)).map_err(|e| e.to_string())?;
+    let host = Arc::new(host);
     let phone = phone.replace(['\n', '\r'], " ");
     let _ = APP.set(App { host, store: format!("{}\napp\n{}", name.trim(), phone.trim()) });
     Ok(())
@@ -165,6 +210,25 @@ mod tests {
             assert_eq!(answer(1, none.as_bytes(), &[]).unwrap_err().0, NOWHERE, "{none}");
         }
         assert_eq!(answer(2, &[], b"nonsense").unwrap_err().0, ODD);
+        // Where the files are
+        let is = |b: &[u8]| answer(7, &[], b).map(|b| String::from_utf8(b).unwrap());
+        assert!(is(b"").unwrap().contains("\"server\":null"));
+        assert_eq!(is(b"look nonsense").unwrap_err().0, REFUSED);
+        let folder = d.join("server");
+        std::fs::create_dir(&folder).unwrap();
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let door = guard::door(&folder).unwrap();
+        let way = door.way(&l.local_addr().unwrap().to_string());
+        let places = Arc::new(suite_host::places::Places::open(&folder, way.which()).unwrap());
+        std::thread::spawn(move || guard::serve(l, places, door));
+        let code = suite_host::places::Invitation { way, word: [1; 16] }.letters();
+        assert!(is(format!("look {code}").as_bytes()).unwrap().contains("\"begun\":false"));
+        answer(8, &[1], &[]).unwrap();
+        assert_eq!(is(b"begin").map(|a| a.contains("\"begun\":true")), Ok(true));
+        answer(8, &[0], &[]).unwrap();
+        // The other process, which only opens a connection
+        assert_eq!(answer(9, b"127.0.0.1:1", &[]).unwrap_err(), (TROUBLE, "isn't running at that address".into()));
+        assert_eq!(answer(9, b"nonsense", &[]).unwrap_err(), (TROUBLE, "there is no such address".into()));
         assert_eq!(answer(3, &[], b"nonsense").unwrap_err().0, REFUSED);
         assert!(answer(9, &[], &[]).is_err());
         std::fs::remove_dir_all(d).unwrap();

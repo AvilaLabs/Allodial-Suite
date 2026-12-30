@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use suite_core::crypto::sha256;
@@ -319,8 +319,24 @@ pub fn at(way: Way) -> Client {
     Far(Line::new(way, QUIET))
 }
 
+/// Opens a connection to an address. A program that may not do that itself has somebody else do it.
+pub type Dial = Arc<dyn Fn(&str) -> std::io::Result<TcpStream> + Send + Sync>;
+
+pub fn dial(address: &str) -> std::io::Result<TcpStream> {
+    let nowhere = || std::io::Error::other("there is no such address");
+    let mut last = nowhere();
+    for a in address.to_socket_addrs().map_err(|_| nowhere())? {
+        match TcpStream::connect_timeout(&a, Duration::from_secs(10)) {
+            Ok(s) => return Ok(s),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
 pub struct Line {
     way: Way,
+    dial: Dial,
     open: Mutex<Option<(TcpStream, Ends)>>,
     /// How long an answer can take.
     patience: Duration,
@@ -330,9 +346,7 @@ pub struct Line {
 
 /// The same for the place of a key. Large pieces have connections of their own, so nothing else waits for them.
 pub fn places_at(way: Way) -> Far<Arc<dyn Carry>> {
-    let all = (0..CONNECTIONS).map(|_| Line::new(way.clone(), QUIET)).collect();
-    let next = AtomicUsize::new(0);
-    Far(Arc::new(Lines(Arc::new(Group { which: way.which(), all, next, down: Mutex::new(None) }))))
+    Lines::new(way, Arc::new(dial)).far()
 }
 
 const CONNECTIONS: usize = 4;
@@ -341,7 +355,9 @@ const TRIES: Duration = Duration::from_secs(4);
 /// They end if nobody has asked for anything for so long, and begin again with the next question.
 const ASKED: Duration = Duration::from_secs(60);
 
-struct Lines(Arc<Group>);
+/// All the connections to one server.
+#[derive(Clone)]
+pub struct Lines(Arc<Group>);
 
 struct Group {
     which: [u8; 32],
@@ -349,6 +365,8 @@ struct Group {
     all: Vec<Line>,
     next: AtomicUsize,
     down: Mutex<Option<Down>>,
+    /// See `Lines::rest`.
+    rests: AtomicBool,
 }
 
 /// The server can't be reached. Everybody who asks hears that at once, and in the meantime it is tried again and again. Otherwise each
@@ -365,9 +383,20 @@ impl Group {
         self.down.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    fn rests(&self) -> bool {
+        self.rests.load(Ordering::SeqCst)
+    }
+
     fn until_it_answers(&self) {
         loop {
             std::thread::sleep(TRIES);
+            if self.rests() {
+                // Whoever wakes them has taken it away already, or does so.
+                if let Some(d) = self.down().as_mut() {
+                    d.tried = false;
+                }
+                return;
+            }
             if let Some(d) = self.down().as_mut().filter(|d| d.asked.elapsed() > ASKED) {
                 d.tried = false;
                 return;
@@ -385,6 +414,35 @@ impl Group {
     }
 }
 
+impl Lines {
+    pub fn new(way: Way, dial: Dial) -> Lines {
+        let line = |_| Line { dial: dial.clone(), ..Line::new(way.clone(), QUIET) };
+        Lines(Arc::new(Group {
+            which: way.which(),
+            all: (0..CONNECTIONS).map(line).collect(),
+            next: AtomicUsize::new(0),
+            down: Mutex::new(None),
+            rests: AtomicBool::new(false),
+        }))
+    }
+
+    pub fn far(&self) -> Far<Arc<dyn Carry>> {
+        Far(Arc::new(self.clone()))
+    }
+
+    /// While it rests there is no connection and nobody tries to make one, which is for a phone that shows something else. Whoever asks
+    /// hears that at once, and what was under way is cut off.
+    pub fn rest(&self, on: bool) {
+        self.0.rests.store(on, Ordering::SeqCst);
+        match on {
+            true => self.0.all.iter().for_each(Line::cut),
+            false => *self.0.down() = None,
+        }
+    }
+}
+
+const RESTS: &str = "is only asked while Drive is open";
+
 impl Carry for Lines {
     fn carry(&self, body: &[u8]) -> Result<Vec<u8>> {
         let group = &self.0;
@@ -396,6 +454,9 @@ impl Carry for Lines {
             }
             w => w.map_or(body, |w| w.2),
         };
+        if group.rests() {
+            return Err(Fail::Away(RESTS.into()));
+        }
         let try_it = |d: &mut Down| {
             if !std::mem::replace(&mut d.tried, true) {
                 let group = group.clone();
@@ -416,6 +477,10 @@ impl Carry for Lines {
             }
         };
         let r = line.carry(body);
+        if group.rests() {
+            line.cut(); // it may have been made just now
+            return r.map_err(|_| Fail::Away(RESTS.into()));
+        }
         if let Err(why @ Fail::Away(_)) = &r {
             let mut down = group.down();
             let d = down.get_or_insert(Down { why: why.clone(), asked: Instant::now(), tried: false });
@@ -429,7 +494,8 @@ impl Carry for Lines {
     }
 }
 
-fn trouble(e: std::io::Error) -> Fail {
+/// What a connection that doesn't come about is in words.
+pub fn trouble(e: std::io::Error) -> Fail {
     Fail::Away(match e.kind() {
         ErrorKind::TimedOut | ErrorKind::WouldBlock => "doesn't answer".into(),
         ErrorKind::ConnectionRefused => "isn't running at that address".into(),
@@ -439,7 +505,7 @@ fn trouble(e: std::io::Error) -> Fail {
 
 impl Line {
     pub fn new(way: Way, patience: Duration) -> Line {
-        Line { way, open: Mutex::new(None), patience, end: Mutex::new(None) }
+        Line { way, dial: Arc::new(dial), open: Mutex::new(None), patience, end: Mutex::new(None) }
     }
 
     /// Ends the connection, since the network under it is gone. The next question makes a new one.
@@ -454,18 +520,7 @@ impl Line {
     }
 
     fn connect(&self) -> std::io::Result<(TcpStream, Ends)> {
-        let mut last = std::io::Error::other("there is no such address");
-        for a in self.way.address.to_socket_addrs().map_err(|_| std::io::Error::other("there is no such address"))? {
-            let s = match TcpStream::connect_timeout(&a, Duration::from_secs(10)) {
-                Ok(s) => s,
-                Err(e) => {
-                    last = e;
-                    continue;
-                }
-            };
-            return self.greet(s);
-        }
-        Err(last)
+        self.greet((self.dial)(&self.way.address)?)
     }
 
     fn greet(&self, mut s: TcpStream) -> std::io::Result<(TcpStream, Ends)> {

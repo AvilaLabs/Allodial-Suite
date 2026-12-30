@@ -343,7 +343,7 @@ It does learn these things today.
 - That you are writing in a document or a spreadsheet, since those pieces come every few seconds and are marked as not needed for long.
 - Which pieces you remove, and that they go together. That tells it roughly how large the removed file was.
 - When a page opens a file, and roughly how large the file is. A folder on your computer has everything already and asks for nothing.
-- When each computer is on.
+- When each computer is on. A phone only connects while Drive is open on it, so there it learns when you use Drive.
 - Which lanes and pieces belong to one person, since they are asked for over one connection. Your computers are also connected with each other this way.
 - Where you are, by your internet address, if the server is somewhere else. Tor isn't in it yet.
 - How many keys have a place there, and which pieces and lanes belong to which of them.
@@ -419,7 +419,7 @@ and nobody can change that afterwards. When the next key comes in, the one befor
 ## 13. What is missing
 
 - **Moving back, or from one server to another,** isn't built yet. Neither is removing the copy that stays on this computer.
-- **The app for phones** can't use a server for files yet, and neither can a browser without a program on the same computer.
+- **A browser** can't use a server for files without a program on the same computer.
 - **A server at home** can be reached from outside only if you open a port in your router. Drive doesn't do that for you.
 - **The Allodial Key app has no release yet.** Until it has one, make your key in Drive. The program for the terminal only has the public test words.
 - **Drive notices a replaced key only when it asks the app.** In a browser that is at the next start. The desktop app with a keyring doesn't ask by itself.

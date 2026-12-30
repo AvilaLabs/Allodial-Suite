@@ -183,6 +183,7 @@ final class Web extends WebView {
             return bytes(new Later(() -> on.files.taken(p[0], p.length > 1 ? p[1] : "", body)));
         }
         if (!on.opened()) return nothing();
+        if (path.equals("/server")) return bytes(new Later(() -> Core.run(Core.SERVER, Core.NONE, body)));
         if (path.equals("/mail")) return bytes(new Later(() -> Line.ask(on, body)));
         // The first byte says how it went, and this is a no. Without one the page takes it that the app is busy, and goes on asking.
         if (!path.equals("/")) return bytes(new ByteArrayInputStream(new byte[] {2}));

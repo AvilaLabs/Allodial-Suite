@@ -8,11 +8,13 @@ use std::io::{BufRead, BufReader};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::thread::sleep;
 use std::time::{Duration, Instant};
 use suite_core::crypto::{piece_name, Key};
 use suite_core::drive::{hex, Drive};
-use suite_core::host::{Host, Name};
+use suite_core::host::{Have, Host, Name};
 use suite_core::rows::place_secret;
 use suite_core::Fail;
 use suite_host::places::Invitation;
@@ -151,7 +153,7 @@ fn settle(all: &mut [&mut Drive], done: impl Fn() -> bool) {
             well &= d.status.safe;
         }
         calm = if well && done() { calm + 1 } else { 0 };
-        std::thread::sleep(Duration::from_millis(20));
+        sleep(Duration::from_millis(20));
     }
 }
 
@@ -190,6 +192,67 @@ fn a_code_opens_one_place() {
     assert!(matches!(third.let_in(&seen.word), Err(Fail::Stranger(_))));
     assert!(place.how().is_ok() && other.how().is_ok());
     assert!(!void(&f.0.join("home")).status.success());
+}
+
+#[test]
+fn it_rests_while_nobody_looks() {
+    let f = Folder::new("rests");
+    let mut server = Server::new(f.0.join("server"));
+    let (here, _) = host(&f.0.join("home")).unwrap();
+    let many = Arc::new(AtomicUsize::new(0));
+    let dial = {
+        let many = many.clone();
+        Arc::new(move |a: &str| {
+            many.fetch_add(1, Ordering::SeqCst);
+            suite_host::guard::dial(a)
+        })
+    };
+    let s = Arc::new(Storage::open_over(f.0.join("home"), Arc::new(here), dial).unwrap());
+    s.ask(&format!("look {}", server.code)).unwrap();
+    let (_, place) = at(&s, &server.code);
+    place.let_in(&Invitation::read(&server.code).unwrap().word).unwrap();
+    place.put_piece([7; 32], &[1; 2000]).unwrap();
+    let dialed = || many.load(Ordering::SeqCst);
+    assert!(dialed() >= 2);
+
+    s.rest(true);
+    let before = dialed();
+    let start = Instant::now();
+    for _ in 0..100 {
+        assert!(matches!(place.how(), Err(Fail::Away(_))));
+        assert!(matches!(place.put_piece([8; 32], &[1; 2000]), Err(Fail::Away(_))));
+    }
+    assert!(start.elapsed() < Duration::from_secs(1));
+    // What is on this computer still opens.
+    s.place(&[0; 32], &[0; 32]).unwrap().unwrap().now().unwrap();
+    // The one that tries to reach a server again stops as well.
+    s.rest(false);
+    assert!(place.how().is_ok(), "at once");
+    server.kill();
+    assert!(matches!(place.how(), Err(Fail::Away(_))));
+    s.rest(true);
+    let before = (before, dialed()).1;
+    sleep(Duration::from_secs(9));
+    assert_eq!(dialed(), before);
+    server.start();
+    s.rest(false);
+    assert!(place.how().is_ok(), "at once, and not only after the next try");
+    assert_eq!(place.have(&[[7; 32], [8; 32]]).unwrap(), [Have::Yes, Have::No]);
+
+    // A connection that is made while it goes to rest ends too.
+    for n in 0..20 {
+        let asks = {
+            let place = place.clone();
+            std::thread::spawn(move || _ = place.get_piece([7; 32]))
+        };
+        sleep(Duration::from_millis(n % 5));
+        s.rest(true);
+        asks.join().unwrap();
+        let before = dialed();
+        assert!(place.how().is_err());
+        assert_eq!(dialed(), before);
+        s.rest(false);
+    }
 }
 
 #[test]
@@ -313,7 +376,7 @@ fn two_computers_and_a_server_that_is_killed() {
             let folder = server.folder.clone();
             let mut p = server.runs.take().unwrap();
             let later = std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(15 * kills + 5));
+                sleep(Duration::from_millis(15 * kills + 5));
                 p.kill().unwrap();
                 p.wait().unwrap();
                 folder
@@ -331,7 +394,7 @@ fn two_computers_and_a_server_that_is_killed() {
             one = Drive::open(&dir, &[ROOT], outside(s.clone())).unwrap();
         }
         let _ = one.round().and_then(|()| one.beat());
-        std::thread::sleep(Duration::from_millis(30));
+        sleep(Duration::from_millis(30));
     }
 
     // Another computer with the same code. The word is used up by now, and the key is known.

@@ -49,7 +49,11 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import org.avilalabs.allodialhandover.Ask;
 import org.avilalabs.allodialhandover.Kin;
@@ -67,6 +71,11 @@ public final class MainActivity extends Activity {
 
     /** The files are opened once for the whole app. What comes of it is null, or why it didn't work. */
     private static FutureTask<String> opening;
+
+    /** How long it goes on with what is being sent after somebody has left the app. */
+    private static final long LEAVES = 10;
+    private static final ScheduledExecutorService RESTS = Executors.newSingleThreadScheduledExecutor();
+    private static ScheduledFuture<?> resting;
 
     Files files;
     private Lock lock;
@@ -93,6 +102,7 @@ public final class MainActivity extends Activity {
         getWindow().setDecorFitsSystemWindows(false);
         // The system keeps a picture of each app for its list of them, on the disk and not encrypted by this app.
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false);
+        Line.app = getApplicationContext();
         File home = new File(getNoBackupFilesDir(), "drive");
         synchronized (MainActivity.class) {
             if (opening == null) {
@@ -200,10 +210,18 @@ public final class MainActivity extends Activity {
     @Override protected void onStop() {
         super.onStop();
         left = SystemClock.elapsedRealtime();
+        rest(true, LEAVES);
+    }
+
+    /** Out of sight there is no connection to a server, and nobody tries to make one. */
+    private void rest(boolean on, long later) {
+        if (resting != null) resting.cancel(false);
+        resting = RESTS.schedule(() -> { if (opened()) Core.run(Core.REST, new byte[] {(byte) (on ? 1 : 0)}, Core.NONE); }, later, TimeUnit.SECONDS);
     }
 
     @Override protected void onStart() {
         super.onStart();
+        rest(false, 0);
         if (left > 0 && cover == null && !waits() && lock.asks() && SystemClock.elapsedRealtime() - left > AWAY) cover();
         if (cover != null) root.post(this::ask);
     }
