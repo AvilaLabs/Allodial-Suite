@@ -54,5 +54,5 @@ await live('device', 7464, async (w) => {
   await begin(c); await add(b, 'another good password'); await meet(c, b); await press(c, 'Yes, the same'); await w.until('it opens without a password', opened(c)); await w.until('with everything', async () => (await c.names()).length === 3); await press(b, 'Done');
   await add(c, null); await w.until('and says that whoever sits there can add one', () => c.js(`/anyone using this computer/.test($('dialog.device-box')?.textContent)`)); await c.shot('device-old-nothing'); await press(c, 'Cancel');
   // with the test words
-  const T = await w.browser(), t = await window(T); await t.ready(); await eyes(t); await add(t, null); await w.until('test words are said to be that', () => t.js(`/public test words/.test($('dialog.device-box')?.textContent)`)); await press(t, 'Continue'); await is(t, 'Scan the code on the new device');
+  const T = await w.browser(), t = await window(T); await t.ready(); await eyes(t); await add(t, null); await w.until('test words are said to be that', () => t.js(`/This is a demo/.test($('dialog.device-box')?.textContent)`)); await press(t, 'Continue'); await is(t, 'Scan the code on the new device');
 });

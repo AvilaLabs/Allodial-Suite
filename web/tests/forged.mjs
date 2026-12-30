@@ -29,7 +29,7 @@ await live('forged', 7421, async (w) => {
   await a.load(); await w.until('it asks at the next start', async () => /doesn’t store your key/.test(await says(a)));
   for (const n of [0, 5]) {
     await give(A, a, 'Use Allodial Key', forger, n); await w.until(`number ${n} doesn’t open it`, async () => (n ? /Your key was replaced/ : /doesn’t open your files/).test(await says(a)));
-    url = await give(A, a, 'Continue', forger, n); w.check('it asks for the one that is missing', earlier(url) === '0', url); await w.until('and leaves it at that', async () => /can’t open your files/.test(await says(a)));
+    url = await give(A, a, 'Continue', forger, n); w.check('it asks for the one that is missing', earlier(url) === '0', url); await w.until('and leaves it at that', async () => /can’t open the files here/.test(await says(a)));
     await a.click(a.text('Try again', 'dialog')); await w.until('from the start', async () => /doesn’t store your key/.test(await says(a)));
   }
   await give(A, a, 'Use Allodial Key', me, 0); await w.until('the real one does', opened(a)); w.check('with everything', await textOf(a, 'Mine.txt') === 'with my key');

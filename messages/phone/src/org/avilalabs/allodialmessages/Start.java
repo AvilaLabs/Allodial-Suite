@@ -347,15 +347,13 @@ final class Start extends Page {
             go(this::where);
         });
         way(c, "I want to invite someone", "You\'ll need a server code", () -> go(this::server));
-        var early = new android.text.SpannableStringBuilder("This is an early version that hasn’t had an outside review. You can also ");
-        int from = early.length();
-        early.append("look around");
-        early.setSpan(new android.text.style.UnderlineSpan(), from, early.length(), 0);
-        early.append(" with public test words.");
-        TextView t = note(c, early);
-        t.setMinHeight(Look.dp(on, 48));
-        t.setOnClickListener(v -> go(this::tests));
-        t.setAccessibilityDelegate(Look.BUTTON);
+        TextView t = note(c, "This is an early version that hasn’t had an outside review.");
+        // Only a build for testing goes on to the page with the test words.
+        if ((on.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            t.setMinHeight(Look.dp(on, 48));
+            t.setOnClickListener(v -> go(this::tests));
+            t.setAccessibilityDelegate(Look.BUTTON);
+        }
         return c;
     }
 
@@ -500,7 +498,7 @@ final class Start extends Page {
 
     private void ways(LinearLayout c) {
         way(c, "I've used an Allodial app before", "Sign in with the same key", () -> go(this::have));
-        way(c, "I'm new", "Create your Allodial Key. Have a pen and paper ready", this::first);
+        way(c, "I'm new", "Create your key", this::first);
     }
 
     private View ways() {
@@ -545,9 +543,9 @@ final class Start extends Page {
             : why == Ask.UPDATE ? ForApp.update("Drive") + " Or enter the key from your paper."
             : "Drive may not be set up yet, or sharing is turned off. Enter the key from your paper instead.");
         gap(c);
-        if (another) way(c, "Get another key", "Have a pen and paper ready", this::first);
+        if (another) way(c, "Create a new key", null, this::first);
         way(c, "Enter my key", "Enter it from your paper", this::typed);
-        if (!another) way(c, "I have no key yet", "Create your Allodial Key. Have a pen and paper ready", this::first);
+        if (!another) way(c, "I have no key yet", "Create your key", this::first);
         ends(c, null, null);
         return c;
     }
@@ -1133,8 +1131,8 @@ final class Start extends Page {
     private View tests() {
         room(false);
         LinearLayout c = page();
-        title(c, "Look around", 28);
-        text(c, "These four sets of words are public and only for testing. Don't share anything private. Use a different set on each phone.");
+        title(c, "Test words", 28);
+        text(c, "Pick one of four demo keys. Anyone can use them, so don't write anything private. Use a different one on each phone.");
         TextView shown = Look.text(on, "", 14, R.color.dim);
         TextView[] pills = new TextView[4];
         int[] person = {0};

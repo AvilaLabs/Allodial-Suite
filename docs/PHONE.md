@@ -56,8 +56,8 @@ app it can't.
 
 ## 3. Your key
 
-On the first start you can create an Allodial Key, sign in with another device where Drive is open, type the words of a key you have, or look around
-with test words that everybody knows. The Allodial Key app and a signing device can't be used on a phone yet.
+On the first start you can create an Allodial Key, sign in with another device where Drive is open, type the words of a key you have, or try a
+demo that anyone can open. The Allodial Key app and a signing device can't be used on a phone yet.
 
 Signing in with another device takes no words. The two read a code from each other's screen, and [STORAGE.md](STORAGE.md) has the protocol in
 section 2. It works the other way round too, so a phone can add a laptop. Whoever holds the phone while Drive is open can do that, since the app doesn't

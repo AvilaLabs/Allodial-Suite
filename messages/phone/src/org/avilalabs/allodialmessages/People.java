@@ -855,7 +855,7 @@ final class People extends Page {
                     : "If your phone is hacked, the attacker can read your messages. They can\'t get the key on your signing device.",
                 "The other person can share your messages or take screenshots, even of disappearing ones.",
                 own ? "Anyone who has your key can act as you. The app doesn't store it."
-                    : "This demo uses public test words. Anyone can use them.",
+                    : "This phone uses public test words. Anyone can read what you write.",
                 "The server can't see who you talk to. It can see your IP address and when the app is open.",
                 "Messages are stored only on your phones. Your key can't restore them if you lose yours.",
                 "This app hasn\'t had an outside review yet."})

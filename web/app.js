@@ -306,7 +306,7 @@ const side = h('aside', {},
       ['Reset the made-up files', () => { S.files = madeUpFiles(); S.computers = COMPUTERS.map((c) => ({ ...c })); S.online = true; go('files'); }],
     ], true) }, h('span', {}, 'Try things out')),
     h('p', {}, real ? '' : 'Made-up files. Nothing leaves this page.')));
-const notice = () => { $('.low p', side).textContent = { try: 'This demo uses public test words. Don’t use it for your own files.', words: 'Early version. Keep another copy of your files.' }[['app', 'device'].includes(S.how) ? 'words' : S.how] || ''; };
+const notice = () => { $('.low p', side).textContent = { try: 'This is a demo. Anyone can open it, so don’t add your own files.', words: 'Early version. Keep another copy of your files.' }[['app', 'device'].includes(S.how) ? 'words' : S.how] || ''; };
 function darkLight() { document.documentElement.style.colorScheme = dark() ? 'light' : 'dark'; }
 const dark = () => { const c = document.documentElement.style.colorScheme; return c ? c === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
 $('#app').append(side, h('div', { id: 'top' }, h('label', { class: 'search' }, icon('search'), search, h('kbd', {}, '/')),
@@ -1252,7 +1252,7 @@ async function leaveKey() { if (Phone) await Phone.both.forget(); return real.ke
 function forgetHere(unsure) {
   const away = Servers.away();
   const back = { words: 'You can open them again with your key.', app: 'You can open them again with your Allodial Key.', device: 'You can open them again with your key, or with another device where Drive is open.' }[S.how] || '';
-  ask('Forget everything here?', `${unsure ? `What ${away ? 'hasn’t reached the server' : 'isn’t saved'} yet is lost. ` : S.safe && S.online ? '' : away ? 'Some changes haven’t reached the server yet. They will be lost. ' : 'Some changes aren’t saved yet. They will be lost. '}${HERE} forgets the key and what it knows about your files. ${real.desktop?.folder?.at ? 'The files in your folder stay there but will no longer sync.' : 'The files stay where they are.'} ${back}`, 'Sign out', () => { Kind.is(null); return leaveKey(); });
+  ask('Forget everything here?', `${unsure ? `Anything that ${away ? 'hasn’t reached the server' : 'isn’t saved'} yet will be lost. ` : S.safe && S.online ? '' : away ? 'Some changes haven’t reached the server yet. They will be lost. ' : 'Some changes aren’t saved yet. They will be lost. '}${HERE} forgets the key and what it knows about your files. ${real.desktop?.folder?.at ? 'The files in your folder stay there but will no longer sync.' : 'The files stay where they are.'} ${back}`, 'Sign out', () => { Kind.is(null); return leaveKey(); });
 }
 
 function stolen(c) {
@@ -1460,14 +1460,14 @@ function firstStart(how, number) {
     const say = [h('h1', {}, 'Private file storage'), h('p', {}, 'No account needed. You sign in to every Allodial app with one key that only you have.')];
     if (near?.there) return step(say, h('div', { class: 'ways' }, way('Use your key from Allodial Messages', 'You don’t have to enter it again', fetched), way('Use another key', null, other)), early());
     step(say,
-      h('div', { class: 'ways' }, way('I’ve used an Allodial app before', 'Sign in with the same key', have), way('I’m new', 'Create your Allodial Key. Have a pen and paper ready', first),
+      h('div', { class: 'ways' }, way('I’ve used an Allodial app before', 'Sign in with the same key', have), way('I’m new', 'Create your key', first),
         Servers.can() && (Servers.chosen() ? null : way('My files are on a server', 'Connect with the server code', atServer))), Servers.chosen() && h('p', { class: 'note', role: 'status' }, `Connected to ${Servers.address(Servers.chosen())}.`), early());
   }
   const atServer = () => { room(false); Servers.first({ step, back: welcome, then: welcome }); };
-  const early = () => real && h('p', { class: 'note' }, 'This is an early version that hasn’t had an outside review, so keep another copy of your files. You can also ', h('button', { class: 'link', onclick: () => { opening(); real.keys.look(); } }, 'look around'), ' with public test words.');
+  const early = () => real && h('p', { class: 'note' }, 'This is an early version that hasn’t had an outside review, so keep another copy of your files. You can also ', h('button', { class: 'link', onclick: () => { opening(); real.keys.look(); } }, 'try a demo'), '.');
   function other() {
     room(false);
-    step(h('h1', {}, 'Another key'), h('div', { class: 'ways' }, way('I’ve used an Allodial app before', 'Sign in with the same key', have), way('I’m new', 'Create your Allodial Key. Have a pen and paper ready', first)),
+    step(h('h1', {}, 'Another key'), h('div', { class: 'ways' }, way('I’ve used an Allodial app before', 'Sign in with the same key', have), way('I’m new', 'Create your key', first)),
       h('div', { class: 'actions' }, back(welcome)));
   }
   /** Messages asks somebody whether Drive may have its part, and that page is one of Messages. */
@@ -1485,7 +1485,7 @@ function firstStart(how, number) {
       h('p', {}, why === 2 ? 'In Messages you chose to use a separate key for Drive.' : why === 3 ? wrong || 'Enter the key from your paper instead.'
         : why === 4 ? 'Messages and Drive are different versions. Update both and try again, or enter the key from your paper.'
         : 'Messages may not be set up yet, or sharing is turned off. Enter the key from your paper instead.'),
-      h('div', { class: 'ways' }, why === 2 && way('Get another key', 'Have a pen and paper ready', first), way('Enter my key', 'Enter it from your paper', () => typed(back(() => none(why, wrong)))), why !== 2 && way('I have no key yet', 'Create your Allodial Key. Have a pen and paper ready', first)),
+      h('div', { class: 'ways' }, why === 2 && way('Create a new key', null, first), way('Enter my key', 'Enter it from your paper', () => typed(back(() => none(why, wrong)))), why !== 2 && way('I have no key yet', 'Create your key', first)),
       h('div', { class: 'actions' }, back(welcome)));
   }
   /** The key came from Messages, and nobody has seen the words here. */

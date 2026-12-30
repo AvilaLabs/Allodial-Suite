@@ -504,7 +504,7 @@ Every record has a kind, and a program that doesn't know one says so in its plac
 
 This is a first version, and nobody outside has checked it. You create a key in the app or type the words of one that you have. The app forgets the words after
 that, and asks for them again when you prove a message or open old ones. You type them on keys that belong to the app, so no other keyboard sees
-them. You can also look around with public test words. Everybody who knows those can read what you write with them. [How to run it](../messages/README.md) is described next to the code.
+them. A build for testing can also start with public test words, and everybody who knows those can read what you write with them. [How to run it](../messages/README.md) is described next to the code.
 
 | Part | State |
 |---|---|

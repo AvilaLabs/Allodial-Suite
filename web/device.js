@@ -155,7 +155,7 @@ const Device = (() => {
     until(me, late);
     if (needs === 'password') password();
     else if (needs === 'app') app();
-    else me.show('Add a device', [say(needs === 'try' ? 'This Drive uses public test words, so anyone can open it.' : `${onPhone ? 'Anyone using this phone while Drive is open can add a device.' : 'Drive opens here without a password, so anyone using this computer can add a device.'} The new device will be able to read and change all your files.`)], [cancel(), button('Continue', read, true)]);
+    else me.show('Add a device', [say(needs === 'try' ? 'This is a demo, so anyone can open it.' : `${onPhone ? 'Anyone using this phone while Drive is open can add a device.' : 'Drive opens here without a password, so anyone using this computer can add a device.'} The new device will be able to read and change all your files.`)], [cancel(), button('Continue', read, true)]);
 
     function password() {
       const field = h('input', { type: 'password', class: 'secret', placeholder: 'Password', 'aria-label': 'Password', autofocus: true, autocomplete: 'current-password' }), hint = h('p', { class: 'hint', 'aria-live': 'polite' }, '\u00a0');

@@ -118,7 +118,7 @@ function start() {
   if (at.found) return found();
   show('start', BUILT, h1('Your files, and only yours'),
     p('You don’t sign up with anybody here. One key of your own opens every Allodial app.'),
-    ways(way('I’ve used an Allodial app before', 'On this or any other device. Use the same key', have), way('This is my first one', 'Get your Allodial Key. Have a pen and paper ready', account)), TRY());
+    ways(way('I’ve used an Allodial app before', 'On this or any other device. Use the same key', have), way('This is my first one', 'Create your key', account)), TRY());
 }
 function found() {
   scene('opens', NEW, opened(at.app), h1('Your Allodial Key opens this too'), p(`It’s on this ${here()} already, in Allodial ${other()}. ${at.app} gets its own part of it, and you don’t type it again.`),
@@ -336,7 +336,7 @@ function keyFor() {
   at.invited = true;
   const text = 'Take your time. The invitation waits here, also if you close the app.';
   if (at.found) return show('keyFor', NEW, h1('All you need now is a key'), p(text), ways(way('Use the key from Allodial Drive', 'It’s on this phone, and you don’t type it again', allow), way('Use another key', null, have)), actions(back(names)));
-  show('keyFor', NEW, h1('All you need now is a key'), p(text), ways(way('I’ve used an Allodial app before', 'On this or any other device. Use the same key', have), way('This is my first one', 'Get your Allodial Key. Have a pen and paper ready', account)), actions(back(names)));
+  show('keyFor', NEW, h1('All you need now is a key'), p(text), ways(way('I’ve used an Allodial app before', 'On this or any other device. Use the same key', have), way('This is my first one', 'Create your key', account)), actions(back(names)));
 }
 /** The server has an address book for this key already, so there is or was another phone. */
 function before() {

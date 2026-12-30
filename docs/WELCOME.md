@@ -55,10 +55,9 @@ the pages to click through all read that file, so a change there is a change in 
 > **Private file storage**
 > No account needed. You sign in to every Allodial app with one key that only you have.
 > - **I've used an Allodial app before.** Sign in with the same key
-> - **I'm new.** Create your Allodial Key. Have a pen and paper ready
+> - **I'm new.** Create your key
 >
-> This is an early version that hasn't had an outside review, so keep another copy of your files. You can also look around with test words
-> that everybody knows.
+> This is an early version that hasn't had an outside review, so keep another copy of your files. You can also try a demo.
 
 The first button used to be "Create an Allodial Key". Somebody who opens their second app sees a word they don't know, takes the big button, and has two
 keys. People know whether they've used an app before. They may not know whether they "have an Allodial Key".
@@ -134,7 +133,7 @@ Built.
 > If you lose the paper and your devices, you lose everything the key opens. We can't recover it for you.
 >
 > Where do you want to create it?
-> - **On this phone.** Quick start, with a pen and paper
+> - **On this phone.** Quick start. You'll need a pen and paper
 > - **On a signing device.** A separate device that's never online
 >
 > For long-term security, use a signing device.

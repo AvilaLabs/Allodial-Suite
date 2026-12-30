@@ -90,7 +90,7 @@ await live('start', 7414, async (w) => {
   await type(o, 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'); await choose(o, 'a fourth password'); await w.until('it says that nothing is there', async () => await h1(o) === 'Your Allodial Key opens this too'); await o.shot('start-nothing'); w.check('with the drawing of these words, as Allodial Key has them', await o.js(`(()=>{const e=document.createElement('span');e.innerHTML=KeyMark.small(KeyMark.read('2e34986266b3855a7b297d6c5bfb2763'));return e.isEqualNode($('.opened .mark'))||e.innerHTML===$('.opened .mark').innerHTML})()`)); w.check('which isn’t the one of the other key', small && small !== await o.js(`$('.opened .mark').innerHTML`));
   await o.unwatched(() => o.click(o.text('Try another key', 'dialog'), { wait: 900 })); if (!(await w.until('and one can try others', async () => await h1(o) === 'Private file storage'))) w.check('it says something else', false, await state(o));
   // somebody with the test words sees none of it
-  const T = await w.browser(), test = await T.window(); await test.ready(); w.check('test words show nothing of it', (await test.names()).length === 0 && (await test.js(`$('.low p').textContent`)).includes('test words'));
+  const T = await w.browser(), test = await T.window(); await test.ready(); w.check('test words show nothing of it', (await test.names()).length === 0 && (await test.js(`$('.low p').textContent`)).includes('This is a demo'));
   // stolen, which takes the words, since the stolen one may have the password
   await a.js(`go('computers')`); await sleep(600); w.check('the settings say what kind of key it is', /Hot seed, made on this computer/.test(await a.js(`$('.kind').textContent`)) && !(await a.js(`!!$('.kind .quiet')`)), await a.js(`$('.kind')?.textContent`)); const other = await a.js(`S.computers.find(c=>!c.here).id`);
   await a.js(`stolen(S.computers.find(c=>c.id===${other}))`); await sleep(500); await a.click(a.text('Put nothing back', 'dialog')); await a.shot('start-again');
@@ -101,7 +101,7 @@ await live('start', 7414, async (w) => {
   await sleep(2000); await a.load(); await w.until('the password goes along with the new key', async () => await h1() === 'Welcome back'); await fill(a, pass); await a.click(a.text('Open', 'dialog')); await w.until('and opens it', async () => await opened(a)() && await a.js('S.generation===1'));
   // forgetting. Without a server nothing speaks of one.
   const asks = (p, x) => p.js(`(()=>{const was=S.safe;S.safe=false;forgetHere(${x});S.safe=was;const d=[...document.querySelectorAll('dialog')].pop(),t=d.innerText;d.shut();return t})()`);
-  for (const x of [false, true]) { const t = await asks(b, x); w.check('it says that something isn’t saved yet', /They will be lost/.test(t) && !/server/.test(t), t); }
+  for (const x of [false, true]) { const t = await asks(b, x); w.check('it says that something isn’t saved yet', /will be lost/.test(t) && !/server/.test(t), t); }
   await sleep(500);
   await b.js(`go('computers')`); await sleep(400); await b.js(`${b.text('Forget everything here', '#page')}.scrollIntoView()`); await b.shot('start-forget'); await b.click(b.text('Forget everything here', '#page')); await b.unwatched(() => b.click(b.text('Sign out', 'dialog'), { wait: 900 }));
   await w.until('it asks again', async () => await h1(b) === 'Private file storage');
