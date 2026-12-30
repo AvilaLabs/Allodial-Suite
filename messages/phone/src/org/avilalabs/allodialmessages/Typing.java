@@ -52,8 +52,9 @@ final class Typing extends LinearLayout {
         for (int i = 0; i < 3; i++) {
             TextView t = offers[i] = Look.pill(on, Look.SOFT, "", () -> { });
             t.setPadding(0, 0, 0, 0);
+            t.setSingleLine();
             t.setOnClickListener(v -> take(((TextView) v).getText().toString()));
-            Look.add(r, t, 0, 0, 1);
+            Look.add(r, t, 0, 0, 1).getLayoutParams().height = LayoutParams.MATCH_PARENT; // as high as the others, also with smaller letters
             if (i > 0) ((LayoutParams) t.getLayoutParams()).leftMargin = Look.dp(on, 6);
         }
         Look.add(this, r, 16);
@@ -184,6 +185,8 @@ final class Typing extends LinearLayout {
         for (int i = 0; i < 3; i++) {
             boolean there = !now.isEmpty() && i < can.size() && can.size() <= 60;
             offers[i].setText(there ? can.get(i) : "");
+            offers[i].setTextSize(16);
+            fit(third(on, this) - Look.dp(on, 16), offers[i]);
             offers[i].setVisibility(there ? VISIBLE : INVISIBLE);
         }
         boolean[] next = new boolean[26];
@@ -196,6 +199,19 @@ final class Typing extends LinearLayout {
         int[] at = new int[asked != null ? most() : more() ? 24 : 12];
         for (int i = 0; i < at.length; i++) at[i] = asked == null ? i + 1 : asked[i];
         fill(on, grid, at, i -> i < w.length ? w[i] : i == w.length ? now : "", w.length);
+    }
+
+    /** How wide each of three things in a row is. */
+    private static float third(Context on, View row) {
+        int all = row.getWidth() > 0 ? row.getWidth() : on.getResources().getDisplayMetrics().widthPixels - Look.dp(on, 44);
+        return (all - 2 * Look.dp(on, 6)) / 3f;
+    }
+
+    /** A long word in large letters gets as small as its place needs, and its number with it. */
+    private static void fit(float room, TextView... in) {
+        float wide = 2;
+        for (TextView t : in) wide += t.getPaint().measureText(t.getText().toString());
+        if (wide > room) for (TextView t : in) t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, t.getTextSize() * room / wide);
     }
 
     interface Cells { String at(int i); }
@@ -214,9 +230,11 @@ final class Typing extends LinearLayout {
             shape.setStroke(Look.dp(on, i == here ? 2 : 1), on.getColor(i == here ? R.color.accent : R.color.line));
             c.setBackground(shape);
             String w = words.at(i);
-            c.addView(Look.text(on, numbers[i] + " ", small ? 12 : 13, R.color.dim));
+            TextView n = Look.text(on, numbers[i] + " ", small ? 12 : 13, R.color.dim);
+            c.addView(n);
             TextView t = Look.weight(Look.text(on, w, small ? 14 : 16, R.color.ink), 500);
             t.setSingleLine();
+            fit(third(on, grid) - c.getPaddingLeft() - c.getPaddingRight(), n, t);
             c.addView(t);
             c.setContentDescription("Word " + numbers[i] + (w.isEmpty() ? i == here ? ", to be written now" : ", empty" : ", " + w));
             Look.add(r, c, 0, 0, 1);
