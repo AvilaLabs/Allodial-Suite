@@ -14,7 +14,7 @@ use crate::knock::{self, Knocks};
 use crate::pool::{day_of, Place, Pool, BACK, DAY};
 use crate::prove;
 use crate::ratchet::Tag;
-use crate::rows::{Both, BOTH, NAMES_MOST};
+use crate::rows::{Both, BOTH};
 use crate::seal::{hash, open, pad, seal, unpad, Key, Pair, Point, Random};
 use crate::talk::{Session, Waiting};
 use crate::tree::{renews, Branch, Owner as _, Renewal, Watch, CHAT, SEAL};
@@ -28,6 +28,8 @@ use suite_core::keys::WALLETS;
 use suite_core::wire::{Reader, Writer};
 
 const INVITATION_DAYS: u64 = 14;
+/// The most names that the key app takes for one approval.
+const NAMES_AT_ONCE: usize = 128;
 /// Tags for a first word, of which one is taken at random each time.
 const SLOTS: u8 = 8;
 /// Files of up to this many parts are announced, so that everybody fetches them.
@@ -3218,7 +3220,12 @@ impl Phone {
         let all: Vec<&Contact> = self.contacts.iter().filter(|c| c.needs_device).collect();
         let names = |some: &[&Contact]| some.iter().map(|c| c.context.clone()).collect();
         let q = |some| Request::Replace { names: names(some), generation: self.me.generation };
-        all.chunks(NAMES_MOST).map(|some| (some.iter().map(|c| c.n).collect(), q(some))).collect()
+        all.chunks(NAMES_AT_ONCE).map(|some| (some.iter().map(|c| c.n).collect(), q(some))).collect()
+    }
+
+    /// Our watch-only key for Messages.
+    pub fn watch(&self) -> &crate::tree::Watch {
+        &self.me.watches[0]
     }
 
     /// Whether this is the watch-only key that this phone was set up with.
