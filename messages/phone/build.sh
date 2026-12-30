@@ -77,7 +77,7 @@ printf %s "${LINK:-}" > apk/assets/link
 cp "$HERE/../../web/first.js" apk/assets/ # what the pages of the first start say
 find apk -exec touch -t 202001010000 {} +
 (cd apk && find lib assets/en_US.words -type f | sort | zip -q -X -0 ../raw.apk -@ \
-    && find classes.dex licenses assets/emoji.txt assets/first.js assets/server -type f | sort | zip -q -X -9 ../raw.apk -@)
+    && find classes.dex licenses assets/emoji.txt assets/first.js assets/server assets/link -type f | sort | zip -q -X -9 ../raw.apk -@)
 "$TOOLS/zipalign" -P 16 4 raw.apk aligned.apk
 key="$OUT/try-out.keystore"
 [ -e "$key" ] || keytool -genkeypair -keystore "$key" -storepass throwaway -alias try -keyalg EC -groupname secp256r1 \
