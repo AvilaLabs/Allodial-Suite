@@ -158,6 +158,8 @@ gives the birthdays and other dates that come next.
 - An import through Drive's own menu shows no preview of the columns. The one inside a book does.
 - The words in the window are English. Dates and sorting follow your browser.
 
+A book of 150 people opens in about 140 ms, a letter in the search shows after about 19 ms, and the page then holds 6 MB. `PROGRAMS.md` says how that was measured.
+
 
 ## Tests
 

@@ -238,3 +238,5 @@ What `open` gives back also has `show(uid)`, which goes to an event and opens it
 * Tasks.
 * Plain words in other languages than English. The names of days and months do follow your language.
 * Finding a time that suits several people.
+
+A calendar with 5,000 events opens in about 250 ms, a letter in the search shows after about 7 ms, and the page then holds 16 MB. `PROGRAMS.md` says how that was measured.

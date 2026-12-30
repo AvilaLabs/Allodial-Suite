@@ -86,6 +86,8 @@ and it says that only a part is shown. Work in the worker can be stopped at any 
 Links go to `http`, `https` and `mailto` only. The address is shown first, and it opens when you say so. Scripts, actions, and files inside
 of the file are never run or opened. If a field is worked out by a script, the program says that you have to fill it in yourself.
 
+A PDF of 10 pages opens in about 530 ms, a letter in the search shows after about 10 ms, and the page then holds 6 MB. `PROGRAMS.md` says how that was measured.
+
 
 ## Writing
 

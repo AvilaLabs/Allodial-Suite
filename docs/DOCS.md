@@ -168,3 +168,5 @@ In `web/docs/tests/`, each run with plain `node`. Those that need a browser star
 - In a document of 300 pages, a letter can take up to two pictures to show on a busy computer.
 - Text boxes from Word come after the paragraph they were next to.
 - It was never opened in Word itself, on a real phone, or with a screen reader.
+
+A document of 36 paragraphs opens in about 240 ms, a letter shows after about 2 ms, and the page then holds 7 MB. `PROGRAMS.md` says how that was measured.

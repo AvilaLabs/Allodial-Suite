@@ -297,10 +297,14 @@ download your files while it is still open somewhere.
 ## 10. In a browser
 
 The page is a computer without a folder. The same Rust code runs in it, compiled to WebAssembly. A file is sealed in the browser before it is
-sent, and it is only fetched when you open it or when its small picture comes into sight.
+sent, and it is only fetched when you open it or when its small picture is in sight and the list has slowed down. Nothing is fetched for files that only fly
+past.
 
 One worker does this for all the windows of a browser. It is the only part that can connect to anything, and only to the host the page came
 from. The page itself can't connect at all.
+
+The worker also makes the small pictures, so the page goes on moving while a large photo is read. Six are made at a time, those on the screen
+first, and the last 1,000 are kept. They stay in memory and are never stored.
 
 The worker keeps its notes in the storage of the browser. They are sealed, and nothing is said in the lane before it is written down there. If
 the browser is closed in the middle, it goes on where it was. A file that was still being sent has to be added again, and the page

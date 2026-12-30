@@ -139,6 +139,45 @@ In a browser the camera needs https or this computer's own address, and the pers
 that films a file.
 
 
+## How fast and how large
+
+`node web/tests/speed.mjs` opens every program inside of a real Drive with a real host, does the same with each, and prints a table. The files are made
+up. The first line of each program is about what somebody has after a week. Six of them also have a line with what somebody has after years.
+
+| | Opens the first time | Again | A letter shows | 95 % of them | Memory when open | After closing | Hidden, for each second |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Drive, a folder, 200 texts | 82 ms | 91 ms | 6 ms | 78 ms | 6 MB | 7 MB | 2.3 ms |
+| Drive, a folder, 10,000 pictures | 130 ms | 175 ms | 18 ms | 104 ms | 14 MB | 18 MB | 0.1 ms |
+| Docs, 36 paragraphs | 239 ms | 97 ms | 2 ms | 6 ms | 7 MB | 7 MB | 0.2 ms |
+| Sheets, 200 rows | 212 ms | 170 ms | 18 ms | 37 ms | 7 MB | 7 MB | 0.2 ms |
+| Sheets, 20,000 rows | 1,004 ms | 58 ms | 18 ms | 31 ms | 44 MB | 15 MB | 0.3 ms |
+| Slides, 12 slides | 118 ms | 66 ms | 2 ms | 6 ms | 6 MB | 6 MB | 0.2 ms |
+| Forms, 60 answers | 91 ms | 219 ms | 1 ms | 4 ms | 6 MB | 6 MB | 0.2 ms |
+| Notes, 60 notes | 256 ms | 198 ms | 12 ms | 32 ms | 7 MB | 7 MB | 1.4 ms |
+| Notes, 2,000 notes | 459 ms | 380 ms | 19 ms | 33 ms | 18 MB | 20 MB | 1.6 ms |
+| Contacts, 150 people | 137 ms | 79 ms | 19 ms | 51 ms | 6 MB | 7 MB | 0.5 ms |
+| Calendar, 200 events | 134 ms | 100 ms | 11 ms | 24 ms | 6 MB | 7 MB | 0.3 ms |
+| Calendar, 5,000 events | 253 ms | 133 ms | 7 ms | 25 ms | 16 MB | 17 MB | 0.9 ms |
+| PDF, 10 pages | 526 ms | 434 ms | 10 ms | 19 ms | 6 MB | 7 MB | 0.2 ms |
+| Photos, 60 pictures | 302 ms | 250 ms | 11 ms | 22 ms | 7 MB | 7 MB | 0.3 ms |
+| Photos, 10,000 pictures | 824 ms | 612 ms | 13 ms | 28 ms | 20 MB | 21 MB | 55.3 ms |
+| Mail, 400 mails | 144 ms | 35 ms | 14 ms | 23 ms | 7 MB | 8 MB | 0.1 ms |
+| Mail, 50,000 mails | 149 ms | 55 ms | 4 ms | 11 ms | 73 MB | 77 MB | 1.0 ms |
+
+All of this was measured with a headless browser on a laptop that had other work to do, so the times are longer than on one that has nothing else to do, and they
+differ from one round to the next. Each number is the middle one of its rounds. *Opens* is the time until the first thing can be used. *A letter shows* is the time from the
+key to the picture that has it, first the middle one and then what 95 of 100 stay under. In Contacts, Calendar, Photos, Mail and Drive that is a letter in the search, and
+what is found can come after it. *Memory* is what the page holds in objects of its scripts, with Drive in it, after everything that can go is gone. Drive alone has 6 MB
+of it, or 18 MB with 10,000 pictures and 50,000 mails in it. Pictures and the browser itself aren't in that. *Hidden* is how long the page works in each second
+while another tab is in front.
+
+In a folder with more than 300 files, only those within 900 pixels of the screen have elements. Where each of them stands is worked out from its number, so the
+others need none. A screen reader is told which file of how many it is at. The file that was picked last keeps its element, also when it is far away.
+Going into a folder with 10,000 pictures takes about 0.1 s. While somebody scrolls through it, a frame costs the page 6 ms of work, and most frames came within 33 ms on
+a busy laptop. After stopping, half of the pictures were there after 0.2 to 0.6 s.
+
+It wasn't measured on a phone, or with a host that is far away.
+
 ## Rules
 
 - A program can't connect to anything. The page forbids it, and everything it needs is in this repository.
@@ -147,3 +186,4 @@ that films a file.
 - All programs are in one page, so a style, an animation or a function at the top of a script has a name that no other program uses. Docs has `docs-`, Sheets `als-`,
   PDF `alpdf-`, and so on. `node web/tests/names.mjs` fails if a name is there twice.
 - It looks like the rest and uses the same style sheet, in light and in dark.
+- While nobody sees it, it does nothing that can wait. After it was closed, nothing of it goes on, and it has let go of what was in the file.

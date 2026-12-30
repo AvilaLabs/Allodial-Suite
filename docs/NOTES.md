@@ -82,6 +82,8 @@ A larger limit would cost you more than it gives. At 16 MB, Drive already saves 
 stores about 480 MB.
 Not read are files with more than 50,000 notes, or with a note of more than 20,000 lines or two million letters.
 
+A board of 2,000 notes opens in about 460 ms, a letter shows after about 19 ms, and the page then holds 18 MB. `PROGRAMS.md` says how that was measured.
+
 
 ## Merging
 

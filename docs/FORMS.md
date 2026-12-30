@@ -180,6 +180,8 @@ saved as `.alsheet`.
 A form can have 5000 questions, 2000 options in a question, 500 rows and 100 columns in a grid, and 100000 answers. Pictures are made at
 most 1600 pixels wide or high. They are drawn anew, so the place and the camera aren't in them any more.
 
+A form with 60 answers opens in about 90 ms, a letter shows after about 1 ms, and the page then holds 6 MB. `PROGRAMS.md` says how that was measured.
+
 
 ## What is missing
 

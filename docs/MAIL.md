@@ -197,6 +197,8 @@ the times.
 The mails of the second column are smaller, about 2.4 KB each. A new mail costs more as `New` grows, since the whole of it is written
 each time.
 
+Inside of Drive, a mailbox of 50,000 mails opens in about 150 ms, a letter in the search shows after about 4 ms, and the page then holds 73 MB. `PROGRAMS.md` says how that was measured.
+
 
 ## Putting it into a page
 

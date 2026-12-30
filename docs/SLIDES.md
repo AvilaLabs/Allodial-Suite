@@ -156,6 +156,10 @@ Not everything is noticed. Small differences in spacing, in the lines of tables 
 A PowerPoint file that you download has its own list, with what PowerPoint doesn't have.
 
 
+## Size
+
+A presentation of 12 slides opens in about 120 ms, a letter shows after about 2 ms, and the page then holds 6 MB. `PROGRAMS.md` says how that was measured.
+
 ## Tests
 
 `node web/slides/tests/run.mjs` runs all of them, two at a time, or only those you name.

@@ -233,6 +233,7 @@ which those of phones and cameras aren't. They would have to be written anew whi
 - HEIC pictures show only in a browser that can show them, and most can't. They are kept as they are, and their date and place are read.
 - There is no backup from a phone yet.
 - The first time, Photos has to fetch every picture once. That goes on while you see it, rests while another tab or app is in front, and continues where it was if you close it.
+- With 10,000 pictures that were all read before, it opens in about 820 ms, and the page holds 20 MB beside the small pictures. `PROGRAMS.md` says how that was measured.
 - Videos over 200 MB aren't fetched only to make a small picture. They have their name and the date of the file.
 - Files over 1 GB aren't compared when they come in, so such a file can come twice.
 - Copies are found if they have exactly the same content. A smaller or an edited copy isn't found.
