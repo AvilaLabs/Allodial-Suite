@@ -170,7 +170,7 @@ jobs:
           tests: clash killed device draft contacts/tests/live-files docs/tests/touch
         - shard: 7
           at-once: 2
-          tests: show pdf typing media sheets/tests/touch
+          tests: show pdf typing media sheets/tests/touch plan-note server-gone
         - shard: 8
           at-once: 2
           tests: forgood coin keep basic realapp mail later-keys contacts/tests/live-person pdf/tests/touch slides/tests/phone
