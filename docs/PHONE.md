@@ -6,13 +6,14 @@ code keeps the files. This is an early version. Most of the testing was in an em
 
 ## 1. How it's built
 
-The page, the engine and the host are all inside the app. There is no server and no open port.
+The page, the engine and the host are all inside the app. There is no open port, and a server only if you choose one.
 
 - **The page.** Android's WebView opens `https://allodial.invalid/`. Nobody can own a name that ends in `.invalid`. Each request that the page
   makes is answered inside the app, from the files that were built into it, and everything else gets a 404. The page has the same security rules
   as on the desktop.
 - **The host.** The page's worker sends its sealed blocks to the host in the app, which keeps them in the app's private storage. It gets to see
-  exactly what a server would. [STORAGE.md](STORAGE.md) says what that is.
+  exactly what a server would. [STORAGE.md](STORAGE.md) says what that is. If you save your files to a server, the app passes them on to that
+  one, as on the desktop (section 12 there).
 - **The bodies of requests.** WebView doesn't show an app what a request carries, so the worker puts it in a header (`web/phone/send.js`). Large
   files go through in pieces of 1 MB and never as one long text.
 - **What only an app can do.** The app gives the page one end of a message channel when it has loaded, and only to that address. Choosing where
@@ -30,9 +31,20 @@ The page, the engine and the host are all inside the app. There is no server and
 
 ## 2. The network
 
-Only Mail needs the internet. Android gives that permission to a whole app, but an app can take it away from some of its processes, and this one
-does. The process that shows the page has no network at all. A second, small process carries the encrypted bytes between Mail and your provider,
-and it only connects to the ports for mail.
+Mail needs the internet, and so do your files if they are on a server of yours. Android gives that permission to a whole app, but an app can take it
+away from some of its processes, and this one does. The process that shows the page can't make a connection. A second, small process does that.
+
+- **For Mail** it carries the encrypted bytes between Mail and your provider, and it only connects to the ports for mail.
+- **For your files** it opens a connection to the address in the code of your server and hands it over to the process that has the files. Everything that goes
+  through is encrypted there, so the small process only learns the address. It never has the code, the key or a file.
+
+So with a server the process with the page has connections after all, but each of them ends at the server whose key is in a code that somebody gave to Drive.
+If something in the page were able to make up a code, it could reach the server in that. The rules that the page has on the desktop are there to prevent that.
+
+**When you leave the app** Drive goes on for ten seconds at most, and only with what is waiting to be sent. That goes out at once then, and not with the
+next steady block. After that there is no connection, it doesn't try
+to make one, and the page stops sending its steady blocks. It holds nothing that keeps the phone awake. When you come back it connects at once and
+goes on with the rest. A large upload therefore needs the app to be open. The server can tell from this when you have Drive open on your phone, which it can't tell about a computer.
 
 WebView also connects to servers without being asked. When it sees fields to fill in, for example, it asks one of Google's about them. In this
 app it can't.
@@ -45,7 +57,7 @@ with test words that everybody knows. The Allodial Key app and a signing device 
 
 Signing in with another device takes no words. The two read a code from each other's screen, and [STORAGE.md](STORAGE.md) has the protocol in
 section 2. It works the other way round too, so a phone can add a laptop. Whoever holds the phone while Drive is open can do that, since the app doesn't
-ask for your fingerprint again. The key is the same on both then, and each still has its own files.
+ask for your fingerprint again. The key is the same on both then, and each still has its own files unless both use the same server.
 
 As on the desktop, the page keeps the key of Drive sealed, and the lock for that seal is 32 random bytes. They are in the app's storage,
 encrypted with ChaCha20-Poly1305. The key for that comes from HMAC-SHA256 with a secret in Android's key store, which the app can use but never
@@ -62,8 +74,9 @@ see what you type.
 
 ## 4. What is on the phone
 
-The files are only in this app. Android's backup and moving to a new phone leave them out. If you lose the phone or remove the app they are gone,
-so keep a copy of what matters somewhere else.
+Without a server the files are only in this app. Android's backup and moving to a new phone leave them out. If you lose the phone or remove the app they
+are gone, so keep a copy of what matters somewhere else. On a server they are still there, and your key opens them on any computer or phone that has the code of
+the server. The code is in the app's storage, and it doesn't open a file without your key.
 
 Everything Drive stores is encrypted. These are the exceptions.
 
@@ -114,7 +127,7 @@ nothing readable is in the storage, and that a backup gets nothing.
 
 ## 8. What it can't do yet
 
-- Reach the Drive on your computer
+- Send files while you use another app
 - Use the Allodial Key app or a signing device
 - Tell you about new mail or an event while it is closed
 - Print a mail

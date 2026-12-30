@@ -99,7 +99,7 @@ function* writes(b) {
 
 /** Nothing is said to the host before it is written down here. Otherwise a browser that is closed at the wrong
  *  moment would find things in its row that it knows nothing about. */
-let writing = Promise.resolve(), dirty = 0;
+let writing = Promise.resolve(), dirty = 0, counts = 0; // how many changes there were, and how many of them the last round knew
 function keep() {
   return (writing = writing.catch(() => {}).then(async () => {
     for (let b; (b = call('writes')).length || changed.size; ) {
@@ -236,13 +236,20 @@ function say(next) {
   all({ state });
 }
 
+/** Something new is in the notes. At a server it can take seconds until the next round, and it isn't safe there before that. */
+function unsent() {
+  dirty++;
+  if (AWAY.test(place.at) && state.safe) say({ ...state, safe: false });
+}
+
 function connect(port) {
   windows.add(port);
   // In the desktop app the port is the worker itself, so these can't have the name of a function in here.
   port.made = new Map();
   port.saves = new Map();
   port.onmessage = ({ data: m }) => {
-    if (m.hello) { windows.add(port); port.win = m.hello; }
+    if ('hidden' in m) sight(!m.hidden);
+    else if (m.hello) { windows.add(port); port.win = m.hello; }
     else if (m.bye) { windows.delete(port); endDrafts((k, d) => d.port === port); signStep(port, ['over']); }
     else if (m.draft) doDraft(port, m);
     else if (m.job) work(port, m);
@@ -259,6 +266,25 @@ function connect(port) {
 if ('onconnect' in self) self.onconnect = (e) => connect(e.ports[0]);
 else connect(self);
 
+// ---- out of sight ----------------------------------------------------------------------------------------------
+
+/** On a phone nothing goes on while it shows something else, except what is on its way already, and that for ten seconds. The server sees from
+ *  this when somebody has Drive open. A computer sends its blocks all the time, so there it can't tell. */
+const LEAVES = 10e3;
+let left = null, turning = null, turned = null;
+const turn = () => (turning ??= new Promise((ok) => { turned = ok; }));
+function sight(there) {
+  if (there === (left == null)) return;
+  left = there ? null : performance.now();
+  turned?.();
+  turning = turned = null;
+}
+const asleep = () => left != null && (state.safe && counts === dirty && !last.size && !moves || performance.now() - left > LEAVES);
+const awake = async () => { while (asleep()) await turn(); };
+/** The same as sleep, but it ends when somebody comes or goes. Whoever has just gone wants the last of it to be sent, so that doesn't wait for the
+ *  next beat. */
+const pause = (ms) => Promise.race([sleep(left == null ? ms : Math.min(ms, 500)), turn()]);
+
 // ---- changes ---------------------------------------------------------------------------------------------------
 
 /** A few at a time. */
@@ -274,6 +300,7 @@ const uploads = few(3), downloads = few(4);
 /** No connection, no room, or no place at the server for now. What was asked is all right, so it is asked again later. */
 const LATER = [401, 403, 421, 503, 507];
 async function post(b) {
+  if (AWAY.test(place.at) || moves) await awake(); // the host on this phone can be asked at any time
   const r = await fetch('/', { method: 'POST', body: b });
   const a = new Uint8Array(await r.arrayBuffer());
   if (LATER.includes(r.status)) throw new Refused(words(a.slice(0, 200)), true, r.status === 503 ? 5e3 : 30e3);
@@ -288,7 +315,8 @@ async function patiently(f, until) {
     try { return await f(); } catch (e) { if (e instanceof Refused && !e.later) throw e; why = e; }
     if (until?.()) throw new Refused(why.message, true);
     if (why.wait) { waiting.add(why); say({ ...state }); }
-    await sleep(why.wait ?? 2000);
+    await pause(why.wait ?? 2000);
+    await awake();
     waiting.delete(why);
   }
 }
@@ -344,7 +372,7 @@ async function doIt(port, job, changes, began) {
         if (from && side) b.byte(2).raw(unhex(from)).raw(unhex(side)); else if (from) b.byte(1).raw(unhex(from)); else b.byte(0);
         b.byte(goesOn ? 1 : 0);
       }
-      dirty++;
+      unsent();
       const made = told('change', b);
       landed(port, began, changes, made);
       return made;
@@ -379,7 +407,7 @@ async function removeForGood(port, { remove, files, gone }) {
     const b = new Bytes().byte(gone ? 1 : 0);
     for (const f of files) b.raw(unhex(f));
     const n = told('remove', b);
-    dirty++;
+    unsent();
     await keep();
     view = told('view');
     port.postMessage({ view });
@@ -392,7 +420,7 @@ async function removeForGood(port, { remove, files, gone }) {
 async function nextKey(port, { to, only }) {
   try {
     const n = told('next', to == null ? new Bytes().byte(0) : new Bytes().byte(only ? 2 : 1).num(Math.floor(to / 1000)));
-    dirty++;
+    unsent();
     await keep();
     say({ ...state, over: false, safe: false, notes: [] });
     port.postMessage({ moved: n });
@@ -637,22 +665,25 @@ async function main() {
       console.error(e);
       if (e instanceof Refused && !e.later) say({ online: true, safe: false, notes: [e.message], stopped: true });
       else say({ online: false, safe: false, notes: [] });
-      await sleep(2000);
+      await pause(2000);
+      await awake();
     }
   }
   look();
   if (place.new) askStorage('in').catch(console.warn);
   keepHere();
   for (;;) {
+    await awake();
     let more = false;
     try {
       await lookAtStorage();
       moveThere();
-      const r = told('round'), is = told('where');
+      const now = dirty, r = told('round'), is = told('where');
       place = { ...place, notes: is.at, trouble: is.trouble, why: is.why };
       await keep();
       if (r.new) look();
-      say({ online: r.online, safe: r.safe, over: r.over, newer: r.newer, generation: r.generation, number: r.number, who: r.who, notes: r.notes });
+      say({ online: r.online, safe: r.safe && now === dirty, over: r.over, newer: r.newer, generation: r.generation, number: r.number, who: r.who, notes: r.notes });
+      counts = now;
       if (r.online) {
         for (let n = -1; n !== dirty; ) { n = dirty; await keep(); }
         more = told('beat');
@@ -661,7 +692,7 @@ async function main() {
     } catch (e) {
       if (!e.later) { console.error(e); say({ online: true, safe: false, notes: [e.message], stopped: !!broken }); }
     }
-    await sleep(more ? 0 : AWAY.test(place.at) ? EVERY_AWAY : EVERY);
+    await pause(more ? 0 : AWAY.test(place.at) ? EVERY_AWAY : EVERY);
   }
 }
 main();

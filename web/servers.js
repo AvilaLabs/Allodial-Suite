@@ -5,8 +5,8 @@
 const Servers = (() => {
   const button = (text, onclick, kind = 'quiet edge') => h('button', { class: kind, onclick }, text);
   const is = () => S.place || {};
-  /** Whether this Drive can use a server at all. The demo and the app for phones can't so far. */
-  const can = () => !!(real && !Phone && is().can);
+  /** Whether this Drive can use a server at all. The demo can't. */
+  const can = () => !!(real && is().can), IT = Phone ? 'phone' : 'computer';
   const away = () => can() && !!is().server;
   const address = (s) => s.address.replace(/:7390$/, '');
   const ask = (what, value = '') => real.storage(what, value);
@@ -27,7 +27,7 @@ const Servers = (() => {
     const calm = S.online && S.safe && !waiting && !S.over && !S.trouble && S.ready;
     if (!can()) return Phone && real && calm ? ['safe', 'Saved on this phone'] : null;
     const p = is(), n = waiting && `${words.count(waiting, 'change')} ${waiting === 1 ? 'is' : 'are'} waiting here`;
-    if (!away()) return calm ? ['safe', p.next?.begun ? 'Saved on this computer, and on the way to your server' : 'Saved on this computer'] : null;
+    if (!away()) return calm ? ['safe', p.next?.begun ? `Saved on this ${IT}, and on the way to your server` : `Saved on this ${IT}`] : null;
     if (WHY[p.trouble]) return ['stuck', `${WHY[p.trouble][0]}. ${n ? n[0].toUpperCase() + n.slice(1) : 'You can go on working'}`];
     if (!S.online || p.waits && p.trouble) return ['stuck', `The server can’t be reached. ${n ? n[0].toUpperCase() + n.slice(1) : 'You can go on working'}`];
     return null;
@@ -59,21 +59,21 @@ const Servers = (() => {
     const p = is(), box = (title, text, act, ...more) => h('div', { class: 'holds' }, h('div', { class: 'holds-says' }, h('div', {}, h('h2', {}, title), [text].flat().filter(Boolean).map((t) => h('p', {}, t))), act), ...more.filter(Boolean));
     const parts = [['Files', sizes.files, 'files'], ['Old versions', sizes.old, 'old'], ['Deleted files', sizes.gone, 'gone']];
     if (p.next?.begun) return moving(p, box);
-    if (!p.server) return box('Your files are on this computer', 'On a server they’re still there if this computer breaks, and your other computers have them too.', button('Save to a server', () => sheet('storage')), bar(parts, p.free || 0));
+    if (!p.server) return box(`Your files are on this ${IT}`, `On a server they’re still there if this ${IT} breaks, and your ${Phone ? 'computers' : 'other computers'} have them too.`, button('Save to a server', () => sheet('storage')), bar(parts, p.free || 0));
     const why = WHY[p.trouble], known = full && !full.none;
     const says = why ? [why[1]]
       : !S.online ? ['It can’t be reached. You can go on working, and what you change is sent later.']
       : S.trouble ? [line(S.trouble)]
       : p.notes !== p.at ? ['The last of it is on its way.']
       : S.safe && !uploading().length ? ['Everything is on it, encrypted. It can’t read any of it.'] : ['The last changes are on their way.'];
-    if (p.copying) says.push(`Copying what isn’t on this computer yet, ${p.copying.done} of ${p.copying.all} pieces.`);
+    if (p.copying) says.push(`Copying what isn’t on this ${IT} yet, ${p.copying.done} of ${p.copying.all} pieces.`);
     if (known && full.leaving) parts.push(['Removed, gone within 30 days', full.leaving, 'leaving']);
     const free = known ? (full.limit == null ? full.free : Math.max(0, Math.min(full.limit - full.used, full.free ?? Infinity))) : null;
     return box(why ? why[0] : `Your files are on your server at ${address(p.server)}`, says,
       h('button', { class: 'quiet edge', onclick: (e) => menu(e.currentTarget, [
         ['Add another computer', another],
         ['Change its address', newAddress],
-        ['Keep everything on this computer too', () => near(!p.near), p.near],
+        [`Keep everything on this ${IT} too`, () => near(!p.near), p.near],
       ]) }, 'Change'),
       free != null && bar(parts, free, full.limit));
   }
@@ -91,7 +91,7 @@ const Servers = (() => {
     const go = () => said(ask('near', on));
     if (!on) return go();
     const box = dialog(), size = [...S.files.values()].reduce((n, f) => n + whole(f), 0);
-    box.append(h('h2', {}, 'Keep everything on this computer too?'), h('p', {}, `Then every file opens without a connection. It takes about ${words.size(size)} here${is().free ? `, where ${words.size(is().free)} are free` : ''}.`),
+    box.append(h('h2', {}, `Keep everything on this ${IT} too?`), h('p', {}, `Then every file opens without a connection. It takes about ${words.size(size)} here${is().free ? `, where ${words.size(is().free)} are free` : ''}.`),
       h('div', { class: 'actions end' }, button('Cancel', () => box.shut(), 'quiet'), button('Keep it here too', () => { box.shut(); go(); }, 'solid')));
     box.showModal();
   }
@@ -99,9 +99,9 @@ const Servers = (() => {
   // ---- the sheet -------------------------------------------------------------------------------------------------
 
   const SHEETS = {
-    storage: ['Keep your files on a server too', 'They’re only on this computer now. On a server, they’re still there if it breaks, and your other computers have them. They’re encrypted before they leave.'],
-    file: ['Save this to the cloud', 'It’s saved on this computer already. On a server it’s also there if this computer breaks. This turns it on for all your files.'],
-    photos: ['Back up your photos', 'New pictures go to a server by themselves, encrypted. Now they’re only on this computer.'],
+    storage: ['Keep your files on a server too', `They’re only on this ${IT} now. On a server, they’re still there if it breaks, and your ${Phone ? 'computers' : 'other computers'} have them. They’re encrypted before they leave.`],
+    file: ['Save this to the cloud', `It’s saved on this ${IT} already. On a server it’s also there if this ${IT} breaks. This turns it on for all your files.`],
+    photos: ['Back up your photos', `New pictures go to a server by themselves, encrypted. Now they’re only on this ${IT}.`],
     computers: ['The same files on two computers', 'They need a server that both can reach.'],
     others: ['The same on your other computers', 'What you add here is saved. A server between them takes it to the others.'],
   };
@@ -216,7 +216,7 @@ const Servers = (() => {
 
   /** What Computers says about the connection. */
   const connection = () => (away() ? `Your files are on your server at ${address(is().server)}. It gets everything encrypted, and never sees what your files are or what they are called. It can see the address that you connect from and when.`
-    : 'Nothing leaves this computer. A program here keeps everything encrypted.');
+    : `Nothing leaves this ${IT}. ${Phone ? 'Drive' : 'A program here'} keeps everything encrypted.`);
 
   return { can, away, status, section, sheet, entry, first, chosen, stranger, changed, connection, address };
 })();

@@ -1396,7 +1396,7 @@ function firstStart(how, number) {
     room(false);
     scene(KeyMark.opened(mark, APPS.drive.svg), h('h1', {}, 'Your Allodial Key opens this too'), h('p', {}, 'It’s the same key as in Messages. Drive got its own part of it, and you didn’t have to type it.'),
       h('p', {}, 'Your key is still only on your paper. We never ask you for it.'),
-      h('p', { class: 'note' }, 'For now your files are only on this phone. Your key doesn’t bring them back, so keep another copy of them.'),
+      h('p', { class: 'note' }, Servers.chosen() ? 'Your files are on your server, and your key opens them on every computer.' : 'For now your files are only on this phone. Your key doesn’t bring them back, so keep another copy of them.'),
       h('div', { class: 'actions' }, h('span', {}), h('button', { class: 'solid', autofocus: true, onclick: () => (ready() ? done() : opening()) }, 'Open Drive')));
   }
   /** One quiet line. Whoever doesn't press it has the part kept. */

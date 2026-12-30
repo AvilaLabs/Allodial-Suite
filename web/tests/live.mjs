@@ -83,7 +83,7 @@ async function browser(w, procs, port, old, more = []) {
         shot: async (f) => SHOTS && writeFileSync(`${SHOTS}/${f}.png`, Buffer.from((await c('Page.captureScreenshot', { format: 'png' })).data, 'base64')),
         pos: (q) => js(`(()=>{const e=${q.startsWith('(') ? q : `document.querySelector(${JSON.stringify(q)})`};if(!e)return null;const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`),
         add: (files) => js(`(async()=>{const l=${JSON.stringify(files)}.map(([n,x])=>new File([typeof x==='number'?new Uint8Array(x).map((_,i)=>i*7+(i>>8)):x],n));await addReal(l)})()`),
-        safe: (ms) => w.until('everything is safe', () => js(`/Everything is safe|Saved on this computer/.test($('#foot').textContent)`), ms),
+        safe: (ms) => w.until('everything is safe', () => js(`/Everything is safe|Saved on this (computer|phone)/.test($('#foot').textContent)`), ms),
   item: (name) => `([...document.querySelectorAll('.item')].find(e=>e.querySelector('.name')?.textContent===${JSON.stringify(name)}))`,
   text: (s, within = 'body') => `([...document.querySelectorAll('${within} button')].filter(e=>e.offsetParent!==null||e.closest('dialog,.popup,#toasts')).find(e=>e.textContent.trim().startsWith(${JSON.stringify(s)})))`,
   click: async (q, o = {}) => { const p = await t.pos(q); if (!p) throw new Error('not there: ' + q); await mouse('mouseMoved', ...p, { button: 'none' }); for (let i = 1; i <= (o.times || 1); i++) { await mouse('mousePressed', ...p, { ...o, clickCount: i }); await mouse('mouseReleased', ...p, { ...o, clickCount: i }); } await sleep(o.wait ?? 450); await odd(); },

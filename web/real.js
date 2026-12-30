@@ -145,6 +145,7 @@ function makeReal() {
     addEventListener('pagehide', () => port.postMessage({ bye: true }));
     addEventListener('pageshow', () => port.postMessage({ hello: WIN }));
     port.postMessage({ hello: WIN });
+    if (Phone) for (const e of ['visibilitychange', 'focus', 'pageshow']) addEventListener(e, () => port.postMessage({ hidden: document.hidden }), true);
     // For as long as this window is there it holds this, so that the worker can tell which drafts nobody writes on any more.
     navigator.locks?.request('allodial-window-' + WIN, () => new Promise(() => {})).catch(() => {});
     answered();
