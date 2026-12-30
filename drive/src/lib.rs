@@ -10,6 +10,7 @@ use suite_core::host::Host;
 use suite_core::{Fail, Result};
 use suite_host::disk::DiskHost;
 
+pub mod copy;
 pub mod page;
 pub mod pass;
 pub mod storage;

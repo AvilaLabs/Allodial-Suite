@@ -5,6 +5,8 @@ pub mod calls;
 #[cfg(unix)]
 pub mod client;
 #[cfg(unix)]
+pub mod copy;
+#[cfg(unix)]
 pub mod disk;
 #[cfg(unix)]
 pub mod guard;
@@ -20,7 +22,7 @@ pub mod till;
 use std::sync::Arc;
 use suite_core::crypto::Key;
 use suite_core::crypto::Proof;
-use suite_core::host::{Blocks, By, Have, Host, LaneIs, Name, Put, Room, Sheet, Shop};
+use suite_core::host::{Blocks, By, Filed, Have, Host, LaneIs, Name, Put, Room, Sheet, Shop};
 use suite_core::plan::Code;
 use suite_core::wire::{Reader, Writer};
 use suite_core::{Fail, Result};
@@ -94,6 +96,16 @@ pub enum Ask {
     /// For removing the copies on this computer. The second one is only for the program there, which asks the first one of the server.
     Shows([u8; 32], Vec<Name>),
     OnlyThere([u8; 32], Vec<Name>),
+    /// For the second copy of a server, which shows a secret of its own and only reads.
+    Tree {
+        secret: Key,
+        after: String,
+    },
+    Bytes {
+        secret: Key,
+        path: String,
+        from: u64,
+    },
 }
 
 impl Ask {
@@ -176,6 +188,17 @@ impl Ask {
                 w.byte(if matches!(self, Ask::Shows(..)) { 20 } else { 21 });
                 w.raw(salt);
                 names.iter().for_each(|n| w.raw(n));
+            }
+            Ask::Tree { secret, after } => {
+                w.byte(24);
+                w.raw(secret);
+                w.raw(after.as_bytes());
+            }
+            Ask::Bytes { secret, path, from } => {
+                w.byte(25);
+                w.raw(secret);
+                w.raw(&from.to_be_bytes());
+                w.raw(path.as_bytes());
             }
         }
         w.0
@@ -264,8 +287,66 @@ impl Ask {
                     Ask::OnlyThere(salt, names)
                 }
             }
+            24 => Ask::Tree { secret: r.array()?, after: read_path(r.0)? },
+            25 => Ask::Bytes { secret: r.array()?, from: u64::from_be_bytes(r.array()?), path: read_path(r.0)? },
             _ => return None,
         })
+    }
+}
+
+#[cfg(unix)]
+fn read_path(b: &[u8]) -> Option<String> {
+    String::from_utf8(b.to_vec()).ok().filter(|p| p.len() <= copy::PATH_MOST)
+}
+
+#[cfg(not(unix))]
+fn read_path(_: &[u8]) -> Option<String> {
+    None
+}
+
+pub fn write_tree((files, more): &(Vec<Filed>, bool)) -> Vec<u8> {
+    let mut w = Writer::default();
+    w.byte((*more).into());
+    for f in files {
+        w.bytes(f.path.as_bytes());
+        w.num(f.size);
+        w.num(f.time);
+    }
+    w.0
+}
+
+#[cfg(unix)]
+pub fn read_tree(b: &[u8]) -> Option<(Vec<Filed>, bool)> {
+    let mut r = Reader(b);
+    let more = r.byte()? == 1;
+    let mut files = Vec::new();
+    while !r.is_empty() {
+        if files.len() == copy::FILES_MOST {
+            return None;
+        }
+        let path = read_path(r.bytes()?)?;
+        files.push(Filed { path, size: r.num()?, time: r.num()? });
+    }
+    Some((files, more))
+}
+
+pub fn write_part(p: Option<(u64, Vec<u8>)>) -> Vec<u8> {
+    match p {
+        Some((size, b)) => [&[1][..], &size.to_be_bytes(), &b].concat(),
+        None => vec![0],
+    }
+}
+
+#[cfg(unix)]
+pub fn read_part(b: &[u8]) -> Option<Option<(u64, Vec<u8>)>> {
+    match b.split_first()? {
+        (0, []) => Some(None),
+        (1, rest) => {
+            let (size, data) = rest.split_at_checked(8)?;
+            (data.len() <= copy::PART)
+                .then(|| Some((u64::from_be_bytes(size.try_into().expect("eight")), data.to_vec())))
+        }
+        _ => None,
     }
 }
 
@@ -532,6 +613,16 @@ impl<C: Carry> Host for Far<C> {
 
     fn redeem(&self, code: &Code) -> Result<Room> {
         sense(read_room(&self.ask(&Ask::Redeem(*code))?))
+    }
+
+    #[cfg(unix)]
+    fn tree(&self, secret: &Key, after: &str) -> Result<(Vec<Filed>, bool)> {
+        sense(read_tree(&self.ask(&Ask::Tree { secret: *secret, after: after.into() })?))
+    }
+
+    #[cfg(unix)]
+    fn bytes(&self, secret: &Key, path: &str, from: u64) -> Result<Option<(u64, Vec<u8>)>> {
+        sense(read_part(&self.ask(&Ask::Bytes { secret: *secret, path: path.into(), from })?))
     }
 
     fn next_key(&self, id: &Name) -> Result<()> {

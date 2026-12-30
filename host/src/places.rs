@@ -10,6 +10,7 @@
 //!     places/<32 letters>/place     who may come in
 //!     plans                         where plans are sold, if they are (till.rs)
 //!     was/<id>                      how many plans a key had bought here whose place is gone
+//!     copy                          the secret of the second copy, if there is one (copy.rs)
 //! ```
 //!
 //! `place` is always replaced as a whole. It is the only list of ids, so there is no other one that could say something else.
@@ -21,8 +22,9 @@
 //! If plans are sold here, the code of one opens a place too, or gives more time to the one that is there. When the time is over, everything works
 //! as before for 14 days. For 90 more days no new pieces get in, and then the place is removed.
 
+use crate::copy;
 use crate::disk::DiskHost;
-use crate::guard::random;
+use crate::guard::{keep_secret, random};
 use crate::till::{Till, Worth};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -32,7 +34,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use suite_core::crypto::{sha256, th, Key, Proof};
 use suite_core::disk::{sync_folder, write_whole};
 use suite_core::drive::hex;
-use suite_core::host::{Blocks, By, Have, Host, LaneIs, Name, Plan, Put, Room, Sheet, Shop, LEAVING};
+use suite_core::host::{Blocks, By, Filed, Have, Host, LaneIs, Name, Plan, Put, Room, Sheet, Shop, LEAVING};
 use suite_core::letters::{from_letters, letters};
 use suite_core::plan::Code;
 use suite_core::tunnel::Way;
@@ -81,6 +83,39 @@ impl Invitation {
         }
         Some(Invitation { word: r.array()?, way: Way::from_bytes(r.0)? })
     }
+}
+
+/// What the second copy of a server is set up with: the way there, and a secret that only reads.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CopyCode {
+    pub way: Way,
+    pub secret: Key,
+}
+
+const COPY: &str = "allocopy";
+
+impl CopyCode {
+    pub fn letters(&self) -> String {
+        let w = &self.way;
+        letters(COPY, &[&[VERSION], &self.secret[..], &w.bytes()].concat())
+    }
+
+    pub fn read(s: &str) -> Option<CopyCode> {
+        let b = from_letters(COPY, s)?;
+        let mut r = Reader(&b);
+        if r.byte()? != VERSION {
+            return None;
+        }
+        Some(CopyCode { secret: r.array()?, way: Way::from_bytes(r.0)? })
+    }
+}
+
+/// Makes a new secret for the second copy, also while the host is running. The one before stops working at once.
+pub fn new_copy_secret(root: &Path) -> Result<Key> {
+    let mut secret = [0; 32];
+    random(&mut secret);
+    keep_secret(root, "copy", &secret)?;
+    Ok(secret)
 }
 
 pub struct Places(Arc<All>);
@@ -378,6 +413,16 @@ impl Places {
 impl All {
     fn many(&self) -> usize {
         lock(&self.open).places.len()
+    }
+
+    /// The file is read each time, so that a new secret counts at once.
+    fn may_copy(&self, secret: &Key) -> Result<()> {
+        let right = fs::read(self.root.join("copy")).ok().filter(|s| s.len() == 32);
+        if right.is_some_and(|s| sha256(&s) == sha256(secret)) {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        Err(Fail::Stranger("doesn't know this code for a copy".into()))
     }
 
     fn till(&self) -> Result<&Till> {
@@ -706,6 +751,14 @@ impl Host for Places {
 
     fn now(&self) -> Result<u64> {
         now()
+    }
+    fn tree(&self, secret: &Key, after: &str) -> Result<(Vec<Filed>, bool)> {
+        self.0.may_copy(secret)?;
+        copy::list(&self.0.root, after, copy::FILES_MOST)
+    }
+    fn bytes(&self, secret: &Key, path: &str, from: u64) -> Result<Option<(u64, Vec<u8>)>> {
+        self.0.may_copy(secret)?;
+        copy::part(&self.0.root, path, from)
     }
     fn put_block(&self, _: Name, _: By, _: u32, _: &[u8]) -> Result<Put> {
         nobody()

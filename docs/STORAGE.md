@@ -482,6 +482,33 @@ starts. If you go on, Drive fetches those as long as the server still gives them
 past the key that is over only with the later key that you have just given, and never with one that it has stored. After that you can save your files to another server, or to the
 same one with a new code. Your other computers go the same way.
 
+**A second copy.** A computer at another company can keep a copy of everything that the server has. It fetches it once an hour, and what
+disappears at the server stays there for 30 more days. It only ever reads, so whoever breaks into the server finds no way from there to the
+copy. It gets what is there, encrypted as it is, and it can't read any of it either.
+
+To set it up, run this on the server, and give the code that it prints to the other computer:
+
+    allodial-drive copy-code FOLDER
+
+On the other computer:
+
+    allodial-drive copy COPY CODE
+
+`COPY` is a folder for the copy. It goes on every hour until you stop it. With `--once` it makes one round and says by its status whether all
+went well, which is for running it from a timer. Other people on a computer can see a command line, so you can put the code into a file
+`code` in `COPY` that only you can read, and leave it out. A new `copy-code` makes the old one stop working at once.
+
+At the end of each round it says in one line what came, what waits to be removed and what was damaged, and writes that into `last`. If much
+is suddenly gone at the server, more than a tenth of all pieces, more than one place and a tenth of all places, or all places, it removes and
+marks nothing and says so. If it is right, run it once with `--yes`. Each day it reads a thirtieth of its pieces again and fetches a damaged one
+anew. A file that the server has only a part of any more is kept beside the new one as `FILE.before`. The 30 days are counted while it runs, at
+most one a day, so a clock that jumps removes nothing early.
+
+To put a server back, make a new folder, copy `places` and `was` from the copy into it, add `door` and `address`, and start `serve` there.
+`address` is one line with what your computers find the server under, like `home.example:7390`. `door` is the key of the server, and the copy
+never gets it. Keep a copy of it somewhere safe. Without it nobody could connect any more, and whoever has it can pose as your server.
+What changed in the last hour before the server was lost may not be in the copy.
+
 
 ## 13. What is missing
 
