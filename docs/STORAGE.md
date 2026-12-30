@@ -131,8 +131,8 @@ worker runs. Until you have said yes and Drive opens, the new device writes noth
 The key is then in two places, and each is as safe as the device it is on. If you lose one of them, that is the same as a stolen computer. Move to a new key, as section 9 has
 it. The device that was added this way needs the new key as well, from the app or from your words.
 
-**What comes with it.** The new device has the key and not the files. It shows them if it can reach the same host. So far only browsers on the same computer
-can. On a phone or another computer you have the same key and a separate Drive, and it says so. A device that has a Drive already can't sign in to another one,
+**What comes with it.** The new device has the key and not the files. It shows them if it can reach the same host. On another computer you give it the code of
+your server first, which section 12 is about. Without a server, and on a phone, you have the same key and a separate Drive, and it says so. A device that has a Drive already can't sign in to another one,
 since nothing is there yet that would bring two together.
 
 
@@ -274,6 +274,11 @@ file that you had in the folder there already when it heard of it, as in two cop
 hasn't followed yet says so, and calls nothing safe. As soon as it knows, it keeps what you change on it to itself, since the thief could read it under
 the old key. It is sent under the new one.
 
+A thief who finds Drive open on the page doesn't find a later key in the memory of its engine either. If you type the words, the engine works out the later
+keys for a moment and wipes them as soon as it has the one it uses. If a lock-out fails or you stop it halfway, they stay until it's done or Drive is
+closed, and so does a later key that the Allodial Key app gave. The page can't wipe what the browser itself remembers of the words that you typed.
+`web/tests/later-keys.mjs` searches that memory after Drive was opened and after each lock-out.
+
 After that the thief hears nothing new and nobody listens to them. What they could read before, they can still read. So can they read what another of
 your computers sends in the seconds before it hears of the new key.
 
@@ -340,14 +345,75 @@ It does learn these things today.
 - When a page opens a file, and roughly how large the file is. A folder on your computer has everything already and asks for nothing.
 - When each computer is on.
 - Which lanes and pieces belong to one person, since they are asked for over one connection. Your computers are also connected with each other this way.
-- Where you are, by your internet address, once this runs over the internet. Tor isn't in it yet.
+- Where you are, by your internet address, if the server is somewhere else. Tor isn't in it yet.
+- How many keys have a place there, and which pieces and lanes belong to which of them.
 
 A host that is dishonest can refuse to give things back, or act as if the newest blocks don't exist. It can't make up a file or change one.
 
 
-## 12. What is missing
+## 12. A server of your own
 
-- **It only runs on one computer.** The program refuses a host that isn't on the same machine, because the connection has no protection of its own yet.
+Without a server, your files are only on the computer in front of you. A server keeps them a second time, and every computer that can reach it
+has the same files. You run one with a single command.
+
+    allodial-drive serve FOLDER ADDRESS
+
+`FOLDER` is where everything goes, and `ADDRESS` is what your other computers find this one under, like `192.168.1.20` at home or `home.example`. It
+listens at port 7390 unless the address says another one. When it is new it prints a code, as text and as a picture for a camera. In Drive you go to Storage,
+press "Save to a server" and give it that code. On a second computer you do that at the first start, and then you open Drive with the same key.
+
+Drive connects first and shows you how many files would go there and how large they are. Nothing of them is sent before you say yes. What the server gets to
+know by then is a number that stands for your key at that server alone, since Drive asks whether it has files for you already.
+
+**The code** begins with `allodrive1`. It holds the address, the public key of the server, a pass that opens the connection, and a word that works once. Your
+connection goes through the tunnel that Messages uses too, so the server has to prove that it has the key in the code. If something else answers at that address,
+Drive stops and never offers to go on anyway. If the server moves, you give Drive the new address, and it checks that it is still the same server.
+
+**Places.** Each key has a place of its own on the server, and nobody can tell from one what is in another. Drive shows the server a secret with each
+request. It is a hash of your key and of the number of the server, so one server can't use what you show it at another. That number comes from the public key in the code
+and never from what a server says about itself. The word in the code opens a
+place for the first key that brings it. After that the word is used up, and the key gets in by itself. So the code is worth something to somebody else only until
+you have used it. For another person, or another key, this makes a new one, also while the server runs.
+
+    allodial-drive place FOLDER        a place without a limit
+    allodial-drive place FOLDER 200    one for 200 GB
+
+**How the files get there.** Drive copies every piece that the server doesn't have, old versions included. In the meantime everything goes on as before, on this
+computer. You can stop it, or close Drive, and it goes on at the next start. When all pieces are there, the program writes down that the server is the one in use
+from now on. That is a single step, so there is no moment with half of it.
+
+After that each part of Drive that has notes of its own goes over by itself, the page as well as the folder. It reads the host on this computer to its end, brings
+the pieces that were added meanwhile, reads what the server has under your key, joins the two, takes a free number there and says everything it knows. All of this
+becomes one entry in its journal. If it stops before that entry is written, it begins again, and nothing there minds hearing the same thing twice.
+
+This also works if both have files already, for example because you used the same key on two computers without a server. All files are there afterwards. If both have
+changed the same one, you get both versions, as always. The one thing that can be wrong is the name of the computer beside an old version, since both had
+a computer with the same number.
+
+If the host on this computer is damaged, Drive brings what it still can. A file that is in your folder is sent from there, and stays in the folder until the server has
+it. Drive tells you how many pieces it can't find. If one of your files isn't whole anywhere because of that, Drive names it and asks your other computers for
+it. It doesn't say that everything is safe until one of them has sent the rest, or until you delete that file.
+
+**What stays on this computer.** After files were moved from here, a copy of each piece stays, and what you add is kept here as well, so all of it opens without a
+connection. A piece only counts as stored when the server has it. On a computer that joins later nothing is kept, unless you turn it on under
+Storage. Then it copies everything.
+
+**If the server can't be reached,** you go on working. What you change waits on your computer and is sent later, and the line at the bottom says how much is
+waiting. The same goes for a server that is full or that doesn't take anything new from you. Drive never calls something safe that is only on
+your computer, unless there is no server at all. Then it says "Saved on this computer", or "Saved on this phone".
+
+**When there is little room.** A place with a limit takes no more pieces once it is full. The server also keeps 5 percent of its disk free, and at most 1 GB. Names,
+deletions and what your computers have to say still get through then, so you can always make room.
+
+**After a computer was stolen** the owner changes the key, as section 9 says. While Drive has your words in hand, it leaves a hash at the server that only the next key fits,
+and nobody can change that afterwards. When the next key comes in, the one before can only read there and say what is left to say, for 30 days. After that it is out.
+
+
+## 13. What is missing
+
+- **Moving back, or from one server to another,** isn't built yet. Neither is removing the copy that stays on this computer.
+- **The app for phones** can't use a server for files yet, and neither can a browser without a program on the same computer.
+- **A server at home** can be reached from outside only if you open a port in your router. Drive doesn't do that for you.
 - **The Allodial Key app has no release yet.** Until it has one, make your key in Drive. The program for the terminal only has the public test words.
 - **Drive notices a replaced key only when it asks the app.** In a browser that is at the next start. The desktop app with a keyring doesn't ask by itself.
 - **An Allodial Key app that is too old** shows its own error, and Drive goes on waiting.
@@ -355,7 +421,6 @@ A host that is dishonest can refuse to give things back, or act as if the newest
   leaves room for another way, and for the address of a host.
 - **The lanes are never cleaned up.** The host could delete one, and Drive doesn't ask for it yet. That is mostly filler, about 9 MB a day for a computer
   that is always on. The program's own notes grow too.
-- **There is no limit** on how much somebody stores, and no way to pay.
 - **If the only copy is damaged, it is gone.** An old version is only at the host. So is what a computer said shortly before it was stolen, if no
   other computer had heard it. If the host loses that, nobody can bring it back, and only some of it can be noticed.
 - **In a browser, the page comes from the host.** That is fine while the host is your own computer. A dishonest one could send a page that steals your files. The desktop
@@ -365,13 +430,13 @@ A host that is dishonest can refuse to give things back, or act as if the newest
 - Only the page can remove something for good. There is no command for a folder yet.
 - Search looks inside files made of text, and in no others yet. A browser has to get each of them from the host once for that, every time you open the page.
 - A browser may put a large file that you opened on your disk for a while, without sealing it.
-- What you can try now sends a block every second and not every ten, so that you don't have to wait.
+- Without a server, Drive sends a block every second and not every ten, so that you don't have to wait.
 - If the host's clock and yours are wrong together, by more than a few days, the program can't tell.
 - Links, and the finer rights of files, aren't kept. Only whether a file is a program is.
 - Everything has been tried on Linux only, and the page only in Brave, Firefox and the web view of GNOME.
 
 
-## 13. How it is tested
+## 14. How it is tested
 
 `core/tests/storm.rs` is a simulator. It has up to five computers and one host, and somebody who writes, edits, renames and deletes files on
 them. Programs are stopped in the middle of what they do, the network fails before or after the host did its part, the host throws away blocks it said it
@@ -402,7 +467,12 @@ the curve, and a code for somebody else. `web/tests/device.mjs` and the three be
 filmed and read as always. They also read the codes from pictures of the whole screen, light and dark. They say no on each side, close it in the middle, let the time run out, and then look for the secrets in the memory of the engine, in the notes and in what the page was told. One of them has the page as a phone shows it. No real camera
 and no real phone is used there.
 
-No power cut has been tried on a real disk, nor a full disk at the host, nor very large folders.
+Going to a server is tested in three places. `core/tests/move.rs` has folders and browsers at two hosts that know nothing of each other, with the same numbers in use at
+both. They go over and back while files are written, renamed and deleted and the network fails. They are stopped at every step, and in one test the first host is gone for good. `host/tests` kills a
+server while it writes, fills up a real disk, and tries what one key can do in the place of another. `drive/tests/storage.rs` and `web/tests/server.mjs` run the finished program with
+two computers and a server between them, and kill the server while files are on their way.
+
+No power cut has been tried on a real disk, nor very large folders.
 
     cargo test                                                     # about two minutes
     python3 core/tests/device.py                                   # the example for signing in, worked out a second time
@@ -410,7 +480,7 @@ No power cut has been tried on a real disk, nor a full disk at the host, nor ver
     node web/tests/run.mjs                                         # the page. It needs Brave, Chromium or Chrome
 
 
-## 14. Trying it
+## 15. Trying it
 
     rustup target add wasm32-unknown-unknown wasm32-wasip1
     web/build.sh

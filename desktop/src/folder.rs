@@ -2,6 +2,7 @@
 //! while nobody looks at the window.
 
 use allodial_drive::outside;
+pub use allodial_drive::quoted;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -15,6 +16,8 @@ use suite_core::{Fail, Result};
 
 /// Between two rounds.
 const EVERY: Duration = Duration::from_secs(2);
+/// The same with a server elsewhere.
+const EVERY_AWAY: Duration = Duration::from_secs(10);
 
 pub enum Order {
     /// Begin with a folder, under these keys. The last one is in use.
@@ -59,7 +62,7 @@ impl Folder {
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
-            wait = EVERY;
+            wait = if self.host.which() == [0; 32] { EVERY } else { EVERY_AWAY };
             let now = match self.at() {
                 None => self.none(trouble.as_deref()),
                 Some(at) if roots.is_empty() => self.how(&at, None, trouble.as_deref()),
@@ -181,19 +184,6 @@ fn suitable(at: &Path, home: &Path) -> Result<PathBuf> {
         return refuse("it is inside a folder that is kept already");
     }
     Ok(at)
-}
-
-pub fn quoted(s: &str) -> String {
-    let mut out = String::from('"');
-    for ch in s.chars() {
-        match ch {
-            '"' | '\\' => out.extend(['\\', ch]),
-            // The last two end a line in JavaScript.
-            ch if ch.is_control() || ch == '\u{2028}' || ch == '\u{2029}' => out += &format!("\\u{:04x}", ch as u32),
-            ch => out.push(ch),
-        }
-    }
-    out + "\""
 }
 
 #[cfg(test)]

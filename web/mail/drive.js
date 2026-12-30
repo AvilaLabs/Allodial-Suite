@@ -42,10 +42,14 @@ Mail.drive = (() => {
   const store = {
     get me() { return !real ? 'here' : number() === undefined ? other : `computer ${number()}`; },
     list: async () => mine().map((f) => ({ id: f.id, name: cur(f).name, size: cur(f).size, ver: verOf(f) })),
-    read: (id) => { const f = S.files.get(id); return f ? read(f) : Promise.reject(new Error('This file isn’t there.')); },
+    /** Mail says with `knows` when it has taken over what it read. Until then it goes on from the version before. While this window writes the file,
+     *  it reads what was there before. */
+    read: async (id) => { const f = S.files.get(id), v = f && (cur(f).gone ? null : f.v.findLast((v) => v.ver) ?? cur(f)); if (!v) throw new Error('This file isn’t there.'); return bytesOf(f, v); },
+    knows: (id, ver) => { seen.set(id, ver); },
     async write(name, bytes, id) { const f = id && S.files.get(id); if (f) { await save(f, bytes); return id; } return put('mail', name, bytes, folder()); },
     version: (id) => seen.get(id),
-    async remove(id) { const f = S.files.get(id); if (f && !cur(f).gone) await change([[f, { gone: true }]], 'deleted'); },
+    /** If another window has written it since, that isn't in the memory yet, so it stays and is read again. */
+    async remove(id) { const f = S.files.get(id); if (f && seen.has(id) && verOf(f) !== seen.get(id)) return void setTimeout(() => { for (const h of hears) h(); }); if (f && !cur(f).gone) await change([[f, { gone: true }]], 'deleted'); },
     fetch: async (id) => { const f = S.files.get(id); if (!f) throw new Error('This file isn’t in Drive any more.'); return bytesOf(f, cur(f)); },
     on: (f) => { hears.add(f); return () => hears.delete(f); },
   };

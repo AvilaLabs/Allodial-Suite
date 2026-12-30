@@ -3,26 +3,30 @@
 //! A request goes over it as it is, without HTTP, and the answer is a byte that says how it went and what `server::reply` gives.
 //! There are no pages here.
 
-use crate::calls::{Calls, Guest, Packets, STREAM};
+use crate::calls::{is_for_calls, Calls, Guest, Packets, STREAM};
 use crate::server::reply;
-use crate::{refusal, Carry, Far, LARGEST, PUT_COMMON};
+use crate::{from_within, is_piece, refused, Ask, Carry, Far, LARGEST, PUT_COMMON};
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
+use suite_core::crypto::sha256;
 use suite_core::host::Host;
 use suite_core::tunnel::{answer, knock, Door, Ends, Way, HEAD, HELLO};
 use suite_core::{Fail, Result};
 
 /// More than any answer can be, so a host can't fill the memory of a program.
 const LONGEST: usize = 8 << 20;
-/// Connections of those who have the pass, and of those who haven't shown it yet, in all and from one address.
+/// Connections of those who have the pass, and of those who haven't shown it yet, in all and from one address. The first number holds twice,
+/// for files and messages and for calls, so neither can take the room of the other.
 const AT_ONCE: usize = 512;
-const KNOCKING: usize = 64;
+const KNOCKING: usize = 512;
 const FROM_ONE: usize = 8;
+/// Connections that are about the place of one key.
+const FOR_ONE: usize = 16;
 const PATIENCE: Duration = Duration::from_secs(5);
 const QUIET: Duration = Duration::from_secs(60);
 /// Blocks a second for the common lane from one address, and how many can come at once. A program puts one a second at most, and large
@@ -60,23 +64,48 @@ pub fn door(folder: &Path) -> Result<Door> {
     }
 }
 
+/// Where to listen, for an address that other devices use. If it is one of this computer, only there. A name, or the address of a router
+/// that passes everything on, says nothing about where it comes in, so then it is everywhere.
+pub fn listen_at(address: &str) -> std::result::Result<IpAddr, String> {
+    let ip = address.parse().or_else(|_| address.parse().map(|a: std::net::SocketAddr| a.ip()));
+    let Ok(ip) = ip else {
+        let own = address.starts_with("localhost");
+        return Ok(IpAddr::from(if own { [127, 0, 0, 1] } else { [0; 4] }));
+    };
+    let near = match ip {
+        IpAddr::V4(v) => v.is_loopback() || v.is_private() || v.is_link_local(),
+        IpAddr::V6(v) => v.is_loopback(),
+    };
+    match std::net::UdpSocket::bind((ip, 0)) {
+        Ok(_) => Ok(ip),
+        Err(_) if near => Err(format!("This computer doesn't have the address {ip}.")),
+        Err(_) => Ok(IpAddr::from([0; 4])),
+    }
+}
+
 #[derive(Default)]
 struct Guests {
-    inside: usize,
+    /// For everything else, and for calls.
+    inside: [usize; 2],
     knocking: usize,
     from: HashMap<IpAddr, usize>,
+    /// By the id of a place.
+    places: HashMap<[u8; 32], usize>,
     /// What each address may still send at once, and when that was worked out.
     blocks: HashMap<IpAddr, (f64, Instant)>,
+}
+
+/// Somebody with IPv6 has a whole network of addresses, and it counts as one.
+fn network(from: IpAddr) -> IpAddr {
+    match from {
+        IpAddr::V6(a) if a.to_ipv4_mapped().is_none() => IpAddr::V6((u128::from(a) >> 64 << 64).into()),
+        a => a,
+    }
 }
 
 impl Guests {
     /// How long a block for the common lane from there has to wait.
     fn wait(&mut self, from: IpAddr, now: Instant) -> Duration {
-        // Somebody with IPv6 has a whole network of addresses.
-        let from = match from {
-            IpAddr::V6(a) if a.to_ipv4_mapped().is_none() => IpAddr::V6((u128::from(a) >> 64 << 64).into()),
-            a => a,
-        };
         let full = |(left, at): (f64, Instant)| (left + BLOCKS * now.duration_since(at).as_secs_f64()).min(BURST);
         if self.blocks.len() > 4096 {
             self.blocks.retain(|_, b| full(*b) < BURST);
@@ -91,18 +120,22 @@ impl Guests {
 struct Place {
     guests: Arc<Mutex<Guests>>,
     from: IpAddr,
-    inside: bool,
+    /// Which of the two it counts for, once it is inside.
+    inside: Option<usize>,
+    /// The place it is about, once it has asked for something in one.
+    about: Option<[u8; 32]>,
 }
 
 impl Place {
     fn new(guests: &Arc<Mutex<Guests>>, from: IpAddr) -> Option<Place> {
+        let from = network(from);
         let mut g = guests.lock().unwrap_or_else(|e| e.into_inner());
         if g.knocking >= KNOCKING || g.from.get(&from).is_some_and(|n| *n >= FROM_ONE) {
             return None;
         }
         g.knocking += 1;
         *g.from.entry(from).or_default() += 1;
-        Some(Place { guests: guests.clone(), from, inside: false })
+        Some(Place { guests: guests.clone(), from, inside: None, about: None })
     }
 
     fn leave_the_door(g: &mut Guests, from: &IpAddr) {
@@ -119,14 +152,35 @@ impl Place {
         self.guests.lock().unwrap_or_else(|e| e.into_inner()).wait(self.from, Instant::now())
     }
 
-    fn enter(&mut self) -> bool {
+    /// Whether there aren't too many connections yet for the place that this request is about.
+    fn asks(&mut self, body: &[u8]) -> bool {
+        let Some((_, secret, _)) = from_within(body).filter(|_| self.about.is_none()) else { return true };
+        let id = sha256(&secret);
         let mut g = self.guests.lock().unwrap_or_else(|e| e.into_inner());
-        if g.inside >= AT_ONCE {
+        let n = g.places.entry(id).or_default();
+        if *n >= FOR_ONE {
             return false;
         }
-        g.inside += 1;
-        Place::leave_the_door(&mut g, &self.from);
-        self.inside = true;
+        *n += 1;
+        self.about = Some(id);
+        true
+    }
+
+    /// Lets it in, or counts it for the other of the two from now on. It stays where it is if there is no room.
+    fn enter(&mut self, calls: bool) -> bool {
+        let to = usize::from(calls);
+        if self.inside == Some(to) {
+            return true;
+        }
+        let mut g = self.guests.lock().unwrap_or_else(|e| e.into_inner());
+        if g.inside[to] >= AT_ONCE {
+            return false;
+        }
+        g.inside[to] += 1;
+        match self.inside.replace(to) {
+            Some(was) => g.inside[was] -= 1,
+            None => Place::leave_the_door(&mut g, &self.from),
+        }
         true
     }
 }
@@ -134,10 +188,13 @@ impl Place {
 impl Drop for Place {
     fn drop(&mut self) {
         let mut g = self.guests.lock().unwrap_or_else(|e| e.into_inner());
-        if self.inside {
-            g.inside -= 1;
-        } else {
-            Place::leave_the_door(&mut g, &self.from);
+        if let Some(n) = self.about.and_then(|id| g.places.get_mut(&id)) {
+            *n -= 1;
+            g.places.retain(|_, n| *n > 0);
+        }
+        match self.inside {
+            Some(which) => g.inside[which] -= 1,
+            None => Place::leave_the_door(&mut g, &self.from),
         }
     }
 }
@@ -195,12 +252,15 @@ fn talk(
     // The first words can be repeated by somebody who recorded them. Whoever can write a message after the answer is a
     // real one.
     let mut first = read(&mut s, &mut ends, LARGEST)?;
-    if !place.enter() {
-        return Ok(());
-    }
     s.set_read_timeout(Some(QUIET))?;
     let mut guest = Guest::on(&s);
     while let Some(body) = first.take() {
+        // Calling takes a moment and can go over any connection. Waiting for a call and carrying one takes long.
+        let about = calls.and_then(|_| is_for_calls(&body)).unwrap_or(place.inside == Some(1));
+        if !place.enter(about) {
+            s.write_all(&ends.write(&[&[4], &b"has too many connections"[..]].concat()))?;
+            break;
+        }
         if let (Some(c), [STREAM]) = (calls, &body[..]) {
             s.write_all(&ends.write(&[0]))?;
             return c.stream(s, ends);
@@ -211,13 +271,15 @@ fn talk(
         let (how, body) = match calls.and_then(|c| c.reply(&mut guest, &body)) {
             Some(Ok(b)) => (0, b),
             Some(Err(e)) => (1, e.into()),
+            None if !place.asks(&body) => (4, b"has too many connections with this key".to_vec()),
             None => {
                 let (status, body) = reply(&body, host);
-                let how = match &status[..3] {
-                    "200" => 0,
-                    "409" => 1,
-                    "500" => 2,
-                    _ => 3,
+                let how = match status[..3].parse().unwrap_or(500) {
+                    200 => 0,
+                    409 => 1,
+                    500 => 2,
+                    400 => 3,
+                    kind => Fail::of_kind(kind, String::new()).and_then(|f| Some(f.kind()?.0)).unwrap_or(2),
                 };
                 (how, body)
             }
@@ -333,8 +395,109 @@ pub struct Line {
 /// question would wait in vain.
 const FRESH: Duration = Duration::from_secs(45);
 
+/// The same for the place of a key. Large pieces have connections of their own, so nothing else waits for them.
+pub fn places_at(way: Way) -> Far<Arc<dyn Carry>> {
+    let all = (0..CONNECTIONS).map(|_| Line::new(way.clone(), QUIET)).collect();
+    let next = AtomicUsize::new(0);
+    Far(Arc::new(Lines(Arc::new(Group { which: way.which(), all, next, down: Mutex::new(None) }))))
+}
+
+const CONNECTIONS: usize = 4;
+/// Between two tries to reach a server again.
+const TRIES: Duration = Duration::from_secs(4);
+/// They end if nobody has asked for anything for so long, and begin again with the next question.
+const ASKED: Duration = Duration::from_secs(60);
+
+struct Lines(Arc<Group>);
+
+struct Group {
+    which: [u8; 32],
+    /// The first one is for everything that is small.
+    all: Vec<Line>,
+    next: AtomicUsize,
+    down: Mutex<Option<Down>>,
+}
+
+/// The server can't be reached. Everybody who asks hears that at once, and in the meantime it is tried again and again. Otherwise each
+/// question could take as long as it takes to notice that nobody is there, and a page can do nothing else while it waits.
+struct Down {
+    why: Fail,
+    asked: Instant,
+    /// Somebody is trying.
+    tried: bool,
+}
+
+impl Group {
+    fn down(&self) -> std::sync::MutexGuard<'_, Option<Down>> {
+        self.down.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn until_it_answers(&self) {
+        loop {
+            std::thread::sleep(TRIES);
+            if let Some(d) = self.down().as_mut().filter(|d| d.asked.elapsed() > ASKED) {
+                d.tried = false;
+                return;
+            }
+            match self.all[0].carry(&Ask::Now.write()) {
+                Err(why @ Fail::Away(_)) => {
+                    if let Some(d) = self.down().as_mut() {
+                        d.why = why;
+                    }
+                }
+                // Whatever it says, it is there.
+                _ => return *self.down() = None,
+            }
+        }
+    }
+}
+
+impl Carry for Lines {
+    fn carry(&self, body: &[u8]) -> Result<Vec<u8>> {
+        let group = &self.0;
+        let request = match from_within(body) {
+            // What a key shows to one server would open its place there. This one has proven that it has the key in its code, and gets
+            // only what is meant for that one, whatever it says about itself.
+            Some((at, ..)) if at != group.which => {
+                return Err(Fail::Elsewhere("isn't the one that was meant".into()));
+            }
+            w => w.map_or(body, |w| w.2),
+        };
+        let try_it = |d: &mut Down| {
+            if !std::mem::replace(&mut d.tried, true) {
+                let group = group.clone();
+                std::thread::spawn(move || group.until_it_answers());
+            }
+        };
+        if let Some(d) = group.down().as_mut() {
+            d.asked = Instant::now();
+            try_it(d);
+            return Err(d.why.clone());
+        }
+        let line = match is_piece(request) {
+            false => &group.all[0],
+            true => {
+                let large = &group.all[1..];
+                let idle = large.iter().find(|l| l.open.try_lock().is_ok());
+                idle.unwrap_or_else(|| &large[group.next.fetch_add(1, Ordering::Relaxed) % large.len()])
+            }
+        };
+        let r = line.carry(body);
+        if let Err(why @ Fail::Away(_)) = &r {
+            let mut down = group.down();
+            let d = down.get_or_insert(Down { why: why.clone(), asked: Instant::now(), tried: false });
+            try_it(d);
+        }
+        r
+    }
+
+    fn which(&self) -> [u8; 32] {
+        self.0.which
+    }
+}
+
 fn trouble(e: std::io::Error) -> Fail {
-    Fail::Host(match e.kind() {
+    Fail::Away(match e.kind() {
         ErrorKind::TimedOut | ErrorKind::WouldBlock => "doesn't answer".into(),
         ErrorKind::ConnectionRefused => "isn't running at that address".into(),
         _ => e.to_string(),
@@ -438,7 +601,7 @@ impl Line {
 fn judge(a: Vec<u8>) -> Result<Vec<u8>> {
     match a.split_first() {
         Some((0, rest)) => Ok(rest.to_vec()),
-        Some((_, rest)) => Err(refusal(rest)),
+        Some((how, rest)) => Err(refused((*how).into(), rest)),
         None => Err(Fail::Host("gave an answer that makes no sense".into())),
     }
 }
@@ -465,6 +628,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn files_and_calls_leave_each_other_room() {
+        let guests = Arc::new(Mutex::new(Guests::default()));
+        let come = |n: usize, calls: bool| {
+            let mut p = Place::new(&guests, IpAddr::from([10, 0, (n >> 8) as u8, n as u8])).unwrap();
+            p.enter(calls).then_some(p)
+        };
+        let count = || guests.lock().unwrap().inside;
+        let mut files: Vec<_> = (0..AT_ONCE).map(|n| come(n, false).unwrap()).collect();
+        assert!(come(1, false).is_none());
+        // Every connection for files is taken, and all phones can still wait for calls.
+        let mut calls: Vec<_> = (0..AT_ONCE).map(|n| come(n, true).unwrap()).collect();
+        assert!(come(1, true).is_none());
+        assert_eq!(count(), [AT_ONCE; 2]);
+        // One that begins to wait for calls makes room for files, if there is room for it there.
+        assert!(!files[0].enter(true) && files[0].enter(false));
+        assert_eq!(count(), [AT_ONCE; 2]);
+        calls.pop();
+        assert!(files[0].enter(true) && files[0].enter(true));
+        assert_eq!(count(), [AT_ONCE - 1, AT_ONCE]);
+        assert!(come(1, false).is_some());
+        // Those for calls don't count for the key either.
+        let ask = |secret| crate::within(&[1; 32], &[secret; 32], &Ask::Now.write());
+        assert!(files[1..=FOR_ONE].iter_mut().all(|p| p.asks(&ask(5))));
+        assert!(!files[FOR_ONE + 1].asks(&ask(5)) && files[FOR_ONE + 1].asks(&ask(6)));
+        assert!(calls.iter_mut().all(|p| p.asks(&[crate::calls::STREAM])));
+        drop((files, calls));
+        let g = guests.lock().unwrap();
+        assert_eq!((g.inside, g.knocking, g.from.len(), g.places.len()), ([0; 2], 0, 0, 0));
+    }
+
+    #[test]
     fn a_phone_never_waits_and_who_fills_the_lane_does() {
         let (mut g, start) = (Guests::default(), Instant::now());
         let at = |ms: u64| start + Duration::from_millis(ms);
@@ -480,7 +674,7 @@ mod tests {
         assert_eq!(g.wait(other, end), Duration::ZERO);
         // The addresses of one network with IPv6 count as one.
         let six = |n: u128| IpAddr::V6(((0x2001_0db8 << 96) + n).into());
-        assert!((0..300).map(|n| g.wait(six(n), end)).last().unwrap() > Duration::ZERO);
+        assert!((0..300).map(|n| g.wait(network(six(n)), end)).last().unwrap() > Duration::ZERO);
         // What is full again needn't be remembered.
         for n in 0..5000 {
             g.wait(IpAddr::V6((n << 64).into()), at(9_000_000));

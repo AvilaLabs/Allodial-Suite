@@ -156,8 +156,15 @@ Rows are merged one by one. What only one side changed is taken. If both changed
 nobody's words are lost. Both sides get the same bytes, whichever side merges. The files of a draft never change, and packs are only ever put together
 from the same mails.
 
-If two computers fetched the same mails at the same time, there are two packs with them for a while. All computers prefer the same one of the two and delete the
-other.
+If two computers fetched the same mails at the same time, each has them in a pack of its own for a while. Each pack says which computer wrote it,
+and a mail stays with the computer whose name comes first in order. The packs of the others are written again without it, or deleted when nothing else
+is in them. The order is the same everywhere, so two computers that tidy up at the same moment can't each leave a mail to the other. A computer never
+counts on the small file `New` of another one, since that one may be putting it into a pack at that moment. If in doubt, a mail is stored twice.
+While a file can't be read, nothing is deleted.
+
+Versions before this rule could delete both copies when two computers tidied up at the same moment. They still can when both computers have such a
+version, or one of them. Mail finds mails that have their place in a folder and are in no file, or whose text is missing, and fetches them from the
+provider again after two minutes. What isn't at the provider any more can't come back that way, and Mail says so when you open such a mail.
 
 ### Deleting
 
@@ -201,6 +208,7 @@ each time.
 | `store.list()` | all files, as `{ id, name, size, ver }` |
 | `store.read(id)` `store.write(name, bytes, id)` `store.remove(id)` | one file. Without an `id`, `write` makes a new one, and it returns the `id` |
 | `store.version(id)` | the version that was read or written last |
+| `store.knows(id, ver)` | Mail has taken over this version, and the next `write` goes on from it. Optional, for a store whose files others write too. With it, `read` alone doesn't change what `write` goes on from |
 | `store.on(f)` | calls `f` when something has changed, and returns how to stop that |
 | `store.fetch(id)` | the bytes of any file that `files()` gave |
 | `files()` | files that can go into a mail. Optional |
@@ -210,6 +218,10 @@ each time.
 | `leave()` | goes back to where Mail was opened. Optional |
 
 `write` has to say which version it goes on from, and whoever keeps the files has to call `Mail.merge` if there are two. In Drive that is `drive.js`.
+`remove` leaves a file that somebody has written since Mail read it, and Mail reads it again.
+
+In one window, taking over what was read, storing and tidying up happen one after the other. None of them waits for the host while it has its
+turn, so a host that doesn't answer keeps nothing from being stored.
 
 Names are suggested from Allodial Contacts while you write an address, with `Contacts.lookup`, if it is there. Mail also knows everybody you
 have written to or heard from.
@@ -242,6 +254,7 @@ node web/mail/tests/files.mjs                  the files, merging and damage
 node web/mail/tests/signs.mjs                  warnings about senders, and connecting
 mail/build.sh tried                            what the tests below need
 node web/mail/tests/line.mjs                   IMAP and SMTP against a small provider with the habits of the large ones
+node web/mail/tests/order.mjs                  several computers that put away and tidy up at once, in many orders, with a stop after each step
 node web/mail/tests/sync.mjs                   staying in step, being offline, two computers
 node web/mail/tests/first.mjs                  the first page and connecting, in a browser
 node web/mail/tests/use.mjs                    everyday use, with real keys and the mouse

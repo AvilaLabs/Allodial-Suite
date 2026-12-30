@@ -1,10 +1,12 @@
 package org.avilalabs.allodialmessages;
 
 import android.content.Context;
+import android.graphics.Rect;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.Space;
 import android.widget.TextView;
 import java.util.ArrayList;
@@ -50,8 +52,9 @@ final class Typing extends LinearLayout {
         for (int i = 0; i < 3; i++) {
             TextView t = offers[i] = Look.pill(on, Look.SOFT, "", () -> { });
             t.setPadding(0, 0, 0, 0);
+            t.setSingleLine();
             t.setOnClickListener(v -> take(((TextView) v).getText().toString()));
-            Look.add(r, t, 0, 0, 1);
+            Look.add(r, t, 0, 0, 1).getLayoutParams().height = LayoutParams.MATCH_PARENT; // as high as the others, also with smaller letters
             if (i > 0) ((LayoutParams) t.getLayoutParams()).leftMargin = Look.dp(on, 6);
         }
         Look.add(this, r, 16);
@@ -110,6 +113,9 @@ final class Typing extends LinearLayout {
 
     List<String> words() { return words; }
 
+    /** Whether somebody goes on after 12 words. */
+    boolean more() { return asked == null && (words.size() > 12 || words.size() == 12 && !now.isEmpty()); }
+
     private int most() { return asked == null ? 24 : asked.length; }
 
     boolean full() { return words.size() >= most(); }
@@ -118,6 +124,7 @@ final class Typing extends LinearLayout {
         if (full() || from(now + c).isEmpty()) return;
         now += c;
         show();
+        if (more() && words.size() == 12 && now.length() == 1) changed.run();
     }
 
     private void back() {
@@ -145,6 +152,18 @@ final class Typing extends LinearLayout {
         show();
     }
 
+    /** Whatever comes or goes above, the letters stay under the fingers. So a page that doesn't fit moves at the top. */
+    void keep(LinearLayout page) {
+        page.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (ob > ot && b - t != ob - ot && page.getParent() instanceof ScrollView s) s.scrollTo(0, b - t);
+        });
+    }
+
+    /** The button that goes on can be below the edge by the time that all words are there. */
+    static void reach(View button) {
+        button.post(() -> button.requestRectangleOnScreen(new Rect(0, 0, button.getWidth(), button.getHeight() + Look.dp(button.getContext(), 18)), true));
+    }
+
     /** Begins again. */
     void clear() {
         words.clear();
@@ -165,6 +184,8 @@ final class Typing extends LinearLayout {
         for (int i = 0; i < 3; i++) {
             boolean there = !now.isEmpty() && i < can.size() && can.size() <= 60;
             offers[i].setText(there ? can.get(i) : "");
+            offers[i].setTextSize(16);
+            fit(third(on, this) - Look.dp(on, 16), offers[i]);
             offers[i].setVisibility(there ? VISIBLE : INVISIBLE);
         }
         boolean[] next = new boolean[26];
@@ -173,9 +194,23 @@ final class Typing extends LinearLayout {
             keys[i].setAlpha(next[i] ? 1 : .32f);
         }
         String[] w = words.toArray(new String[0]);
-        int[] at = new int[Math.min(most(), asked != null ? most() : w.length < 12 ? 12 : 24)];
+        // Most keys have 12 words. There are places for 24 once somebody goes on.
+        int[] at = new int[asked != null ? most() : more() ? 24 : 12];
         for (int i = 0; i < at.length; i++) at[i] = asked == null ? i + 1 : asked[i];
         fill(on, grid, at, i -> i < w.length ? w[i] : i == w.length ? now : "", w.length);
+    }
+
+    /** How wide each of three things in a row is. */
+    private static float third(Context on, View row) {
+        int all = row.getWidth() > 0 ? row.getWidth() : on.getResources().getDisplayMetrics().widthPixels - Look.dp(on, 44);
+        return (all - 2 * Look.dp(on, 6)) / 3f;
+    }
+
+    /** A long word in large letters gets as small as its place needs, and its number with it. */
+    private static void fit(float room, TextView... in) {
+        float wide = 2;
+        for (TextView t : in) wide += t.getPaint().measureText(t.getText().toString());
+        if (wide > room) for (TextView t : in) t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, t.getTextSize() * room / wide);
     }
 
     interface Cells { String at(int i); }
@@ -194,9 +229,11 @@ final class Typing extends LinearLayout {
             shape.setStroke(Look.dp(on, i == here ? 2 : 1), on.getColor(i == here ? R.color.accent : R.color.line));
             c.setBackground(shape);
             String w = words.at(i);
-            c.addView(Look.text(on, numbers[i] + " ", small ? 12 : 13, R.color.dim));
+            TextView n = Look.text(on, numbers[i] + " ", small ? 12 : 13, R.color.dim);
+            c.addView(n);
             TextView t = Look.weight(Look.text(on, w, small ? 14 : 16, R.color.ink), 500);
             t.setSingleLine();
+            fit(third(on, grid) - c.getPaddingLeft() - c.getPaddingRight(), n, t);
             c.addView(t);
             c.setContentDescription("Word " + numbers[i] + (w.isEmpty() ? i == here ? ", to be written now" : ", empty" : ", " + w));
             Look.add(r, c, 0, 0, 1);

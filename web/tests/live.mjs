@@ -36,7 +36,7 @@ export async function live(name, port, steps) {
 }
 async function browser(w, procs, port, old, more = []) {
   const prof = old || mkdtempSync(w.dir + '/prof-'), down = mkdtempSync(w.dir + '/down-');
-  const b = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + prof, '--no-first-run', '--disable-background-networking', '--password-store=basic', '--window-size=1360,860', ...more, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+  const b = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + prof, '--no-first-run', '--disable-background-networking', '--disable-component-update', '--password-store=basic', '--window-size=1360,860', ...more, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
   b.group = true; procs.push(b);
   const url = await new Promise((ok, no) => { let s = ''; b.stderr.on('data', (d) => { s += d; const m = /ws:\/\/\S+/.exec(s); if (m) ok(m[0]); }); setTimeout(() => no(new Error('no browser ' + s)), 15000); });
   const ws = new WebSocket(url); await new Promise((r) => (ws.onopen = r));
@@ -83,7 +83,7 @@ async function browser(w, procs, port, old, more = []) {
         shot: async (f) => SHOTS && writeFileSync(`${SHOTS}/${f}.png`, Buffer.from((await c('Page.captureScreenshot', { format: 'png' })).data, 'base64')),
         pos: (q) => js(`(()=>{const e=${q.startsWith('(') ? q : `document.querySelector(${JSON.stringify(q)})`};if(!e)return null;const r=e.getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`),
         add: (files) => js(`(async()=>{const l=${JSON.stringify(files)}.map(([n,x])=>new File([typeof x==='number'?new Uint8Array(x).map((_,i)=>i*7+(i>>8)):x],n));await addReal(l)})()`),
-        safe: (ms) => w.until('everything is safe', () => js(`$('#foot').textContent.includes('Everything is safe')`), ms),
+        safe: (ms) => w.until('everything is safe', () => js(`/Everything is safe|Saved on this computer/.test($('#foot').textContent)`), ms),
   item: (name) => `([...document.querySelectorAll('.item')].find(e=>e.querySelector('.name')?.textContent===${JSON.stringify(name)}))`,
   text: (s, within = 'body') => `([...document.querySelectorAll('${within} button')].filter(e=>e.offsetParent!==null||e.closest('dialog,.popup,#toasts')).find(e=>e.textContent.trim().startsWith(${JSON.stringify(s)})))`,
   click: async (q, o = {}) => { const p = await t.pos(q); if (!p) throw new Error('not there: ' + q); await mouse('mouseMoved', ...p, { button: 'none' }); for (let i = 1; i <= (o.times || 1); i++) { await mouse('mousePressed', ...p, { ...o, clickCount: i }); await mouse('mouseReleased', ...p, { ...o, clickCount: i }); } await sleep(o.wait ?? 450); await odd(); },
@@ -106,3 +106,51 @@ export const F = (n) => `[...S.files.values()].find(f=>!f.side&&cur(f)?.name===$
 export const lifeOf = (p, n) => p.js(`${F(n)}.v.map(v=>[v.act,v.name,v.size,v.gone].join(':'))`);
 export const textOf = (p, n) => p.js(`(async()=>{const f=${F(n)};return (await real.open(f,cur(f))).text})()`);
 export const setText = (p, n, x) => p.js(`(()=>{const f=${F(n)};change([[f,{body:words2body(${JSON.stringify(x)}),size:${x.length},ver:null}]],'edited');render()})()`);
+
+// ---- writing at the same moment -------------------------------------------------------------------------------------
+
+/** Several windows write contents of the same size into one file at once. Each has to have what the others wrote, and not its own in their place. */
+export async function atOnce(w, windows, name = 'Same.bin') {
+  const [a] = windows, abc = 'abcdef'; await a.add([[name, 'start']]); await a.safe(40000);
+  const id = await a.js(`${F(name)}.id`), same = `S.files.get('${id}')`; for (const t of windows) await w.until('the file is there', () => t.js(`!!${same}`), 40000);
+  for (let n = 0; n < 8; n++) await Promise.all(windows.map((t, i) => t.js(`(async()=>{const f=${same},s='${abc[i]}${n}..',o=real.withFile(new File([s],'x.bin')),m=await change([[f,{body:o,size:o.size,ver:null,on:cur(f).ver||'mine'}]],'edited');(window.wrote??=[]).push([m[f.id],s])})()`)));
+  const apart = `[...S.files.values()].filter((f)=>f.v.some((v)=>v.name.startsWith(${JSON.stringify(name.split('.')[0])})&&v.name.endsWith('.bin'))&&!cur(f).gone)`;
+  // A version that a window hasn't heard of yet would outlive deleting.
+  const known = `JSON.stringify(${apart}.map((f)=>f.v.map((v)=>v.ver).sort()).sort())`, wrote = new Map((await Promise.all(windows.map((t) => t.js('wrote')))).flat());
+  await sleep(1500); await w.until('all have heard of the same versions', async () => { const l = await Promise.all(windows.map((t) => t.js(known))); return new Set(l).size === 1 && !/null/.test(l[0]); }, 40000);
+  const wrong = []; for (const [i, t] of windows.entries()) for (const [ver, says] of await t.js(`Promise.all(${same}.v.map(async(v)=>[v.ver,await(await real.blob(v)).text()]))`)) if (wrote.has(ver) && wrote.get(ver) !== says) wrong.push(`${abc[i]} reads ${says} and not ${wrote.get(ver)}`);
+  w.check('each window reads what the others wrote', wrote.size === 8 * windows.length && !wrong.length, [wrote.size, wrong]);
+  for (const [i, t] of windows.entries()) await w.until(`the other versions aren’t files of their own in window ${i + 1}`, () => t.js(`${apart}.length>1&&${apart}.filter((f)=>!f.side).length===1`));
+  await a.js(`remove(${apart}.map((f)=>f.id))`); for (const t of windows) await w.until('they are deleted', () => t.js(`!${apart}.length`), 40000);
+}
+
+const paragraph = (i) => `[...document.querySelectorAll('dialog.viewer .docs-edit p')][${i}]`;
+/** How a program is tried by that: a new file, when it is open, what a window changes in the round `n`, what is in it, and what has to be. */
+const PROGRAM = {
+  doc: (many) => ({ name: 'Same.aldoc', ready: `document.querySelectorAll('dialog.viewer .docs-edit p').length>=${many}`,
+    make: `(async()=>{const b=await Docs.imports.txt(new TextEncoder().encode(${JSON.stringify([...'abcdef'.slice(0, many)].map((x) => x.repeat(12)).join('\n'))}));add('doc','Same.aldoc',holding(Docs,b),b.length);render()})()`,
+    async change(t, i, n) { await t.js(`(()=>{$('dialog.viewer .docs-edit').focus();const l=document.createTreeWalker(${paragraph(i)},4);let at=${n},e;while((e=l.nextNode())&&at>=e.length)at-=e.length;getSelection().setBaseAndExtent(e,at,e,at+1)})()`); await sleep(30); await t.type('ABCDEF'[i]); },
+    all: `[...document.querySelectorAll('dialog.viewer .docs-edit p')].slice(0,${many}).map((p)=>p.textContent).join()`, right: (s) => s === [...'ABCDEF'.slice(0, many)].map((x) => x.repeat(12)).join() }),
+  sheet: (many) => ({ name: 'Same.alsheet', ready: `document.activeElement?.closest('dialog.viewer .als')!=null`,
+    make: `(async()=>{const b=await Sheets.readCsv(new TextEncoder().encode(${JSON.stringify((Array(many).fill(0).join() + '\n').repeat(12))}),'Same');add('sheet','Same.alsheet',holding(Sheets,b),b.length);render()})()`,
+    async change(t, i, n) { if (!n) for (let k = 0; k < i; k++) await t.key('ArrowRight'); await t.type(String(i + 1)); await t.key('Enter'); },
+    all: `(()=>{const f=${F('Same.alsheet')};return bytesOf(f,cur(f)).then((b)=>Sheets.text(b))})()`, right: (s) => '123456'.slice(0, many).split('').every((x) => s.split(x).length === 13) && !s.includes('0') }),
+};
+/** The same with a program that is open in all of them: each changes one letter, again and again. In the end all changes are there. */
+export async function lettersAtOnce(w, windows, kind) {
+  const { name, ready, make, change, all, right } = PROGRAM[kind](windows.length), [a] = windows;
+  await a.js(make); await a.safe(40000);
+  for (const t of windows) { await w.until(`${name} is there`, () => t.js(`!!${F(name)}`), 40000); await t.js(`${t.item(name)}.scrollIntoView({block:'center'})`); await sleep(200); await t.click(t.item(name), { times: 2, wait: 500 }); await w.until('it opens', () => t.js(ready)); }
+  let alike = 0;
+  for (let n = 0; n < 12; n++) {
+    for (const [i, t] of windows.entries()) await change(t, i, n);
+    const sizes = await Promise.all(windows.map((t) => t.js(`(async()=>{const p=$('dialog.viewer').program,done=p.save();const s=cur(${F(name)}).size;await done;return s})()`)));
+    if (new Set(sizes).size < sizes.length) alike++;
+    if (n % 3 === 2) await sleep(400); // sometimes they hear of each other before they go on
+  }
+  w.check('many of the contents had the same size', alike >= 4, alike);
+  for (const t of windows) await w.until(`every change is in ${name}`, () => t.js(all).then(right), 40000);
+  for (const t of windows) { await t.click('.viewbar [aria-label=Close]'); await w.until('it closes', () => t.js(`!$('dialog.viewer')`)); }
+  await w.until('one file, without a conflict', async () => (await Promise.all(windows.map((t) => t.js(`!${F(name)}.clash&&![...S.files.values()].some((f)=>f.side&&!cur(f).gone)`)))).every(Boolean), 40000);
+  let said; await w.until('the same version for all, with the same in it', async () => (said = await Promise.all(windows.map((t) => t.js(`(async()=>{const f=${F(name)};return cur(f).ver+' '+programOf(f).text(await bytesOf(f,cur(f)))})()`)))) && new Set(said).size === 1, 60000);
+}

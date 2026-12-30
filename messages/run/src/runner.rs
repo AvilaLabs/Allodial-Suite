@@ -166,7 +166,7 @@ impl Shared {
                 Ok(_) => wait = Duration::from_secs(1),
                 Err(e) => {
                     l.trouble = match &e {
-                        Fail::Host(s) => s.clone(),
+                        Fail::Host(s) | Fail::Away(s) => s.clone(),
                         e => e.to_string(),
                     };
                     next = wait;

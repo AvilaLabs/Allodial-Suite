@@ -305,7 +305,7 @@ impl World {
         let mut fill = |b: &mut [u8]| dice.fill(b);
         let once = [Once::new(&mut fill), Once::new(&mut fill)];
         let ring = Ring::new(&once[0], &mut fill);
-        let mut relay = Relay::new(200e6);
+        let mut relay = Relay::new(60e6);
         let can: Vec<Can> = plan.codecs.iter().map(|c| Can { codec: *c, encode: 1080, decode: 2160 }).collect();
         let mut side = 0;
         let phones = once.map(|o| {

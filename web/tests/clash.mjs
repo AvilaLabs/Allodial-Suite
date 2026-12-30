@@ -1,4 +1,4 @@
-import { live, sleep, F, textOf, setText } from './live.mjs';
+import { live, sleep, F, textOf, setText, atOnce, lettersAtOnce } from './live.mjs';
 await live('clash', 7403, async (w) => {
   const A = await w.browser(), B = await w.browser(), a = await A.window(), b = await B.window(); await a.ready(); await b.ready();
   await a.add([['Letter.txt', 'Dear Ana,\nhello'], ['Pic.bin', 'v1']]); await a.safe(); await w.until('there', async () => (await b.names()).length === 2);
@@ -36,4 +36,18 @@ await live('clash', 7403, async (w) => {
   await b.js(`remove([${F('Letter.txt')}.id])`); await sleep(4500);
   await w.until('what is written outlives deleting', async () => (await b.names()).includes('Letter.txt') && (await textOf(b, 'Letter.txt')).includes('!!'));
   await a.safe(); await b.safe();
+  // Two windows of one computer and another computer at once.
+  await a.key('Escape'); const c = await A.window(); await c.ready(); await w.until('the text is closed', () => a.js(`!$('dialog.viewer')`)); const windows = [a, b, c];
+  await atOnce(w, windows); await lettersAtOnce(w, windows, 'doc'); await lettersAtOnce(w, windows, 'sheet');
+  // What somebody is called, and which programs they put first, are in one file, and one doesn't undo the other.
+  const NAMES = [['doc', 'sheet'], ['deck', 'mail']], field = '.mine input[type=text]', asks = (t) => w.until('one can say who one is', async () => (await t.js(`!!$('${field}')`)) || (await t.click('button.me', { wait: 300 }), false));
+  const called = async (t, name) => { await asks(t); await t.js(`$('${field}').value=''`); await t.click(field); await t.type(name); await t.key('Enter'); };
+  await called(a, 'Ana'); await w.until('the name is there', async () => (await Promise.all(windows.map((t) => t.js('Me.name()')))).every((x) => x === 'Ana'));
+  for (let n = 0; n < 6; n++) { await Promise.all([called(a, `Ana ${n}`), (async () => { for (let i = 0; i < 4; i++) { await b.js(`void Me.setApps(${JSON.stringify(NAMES[i % 2])})`); await sleep(40); } })()]); await sleep(n % 2 ? 0 : 500); }
+  await w.until('name and programs are both kept', async () => (await Promise.all(windows.map((t) => t.js(`Me.name()+' '+Me.apps()`)))).every((x) => x === 'Ana 5 deck,mail'));
+  await sleep(1500); w.check('and stay', (await Promise.all(windows.map((t) => t.js(`Me.name()+' '+Me.apps()`)))).every((x) => x === 'Ana 5 deck,mail'), await Promise.all(windows.map((t) => t.js(`Me.name()+' '+Me.apps()`))));
+  // One is changed while the other one is still being saved.
+  await sleep(500); await asks(a);
+  await a.js(`(async()=>{const e=$('${field}');for(let n=0;n<6;n++){Me.setApps(n%2?['deck','mail']:['doc','sheet']);await Promise.resolve();e.value='Bea '+n;e.dispatchEvent(new Event('change'));await new Promise((r)=>setTimeout(r,n*5))}})()`);
+  await w.until('both are kept from one window too', async () => (await Promise.all(windows.map((t) => t.js(`Me.name()+' '+Me.apps()`)))).every((x) => x === 'Bea 5 deck,mail'), 10000);
 });

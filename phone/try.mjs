@@ -103,9 +103,12 @@ try {
   await until('the first question is there', async () => { if (!page) await attach(); return js(`!!document.querySelector('dialog.start[open] h1')`); }, 40000);
   const first = await js(`document.querySelector('dialog.start').innerText`);
   check('it offers no app with keys, since there is none on a phone', !/Allodial Key app|on this computer/i.test(first), first);
+  check('and no server, as the app can’t use one yet', !/server/i.test(first), first);
   // Somebody makes a key, with a finger. The words that come here are thrown away afterwards. Android would take no pictures of them, but it
   // does in this build, since a test has to see.
   const PICS = process.env.SHOTS, shot = (n) => { if (PICS) writeFileSync(join(PICS, `phone-${n}.png`), raw('exec-out', 'screencap', '-p')); };
+  // Android draws the bars, and the page says which color they have. At the edge nothing else is drawn.
+  const plain = () => { const b = raw('exec-out', 'screencap'), [w, high] = [b.readUInt32LE(0), b.readUInt32LE(4)], from = b.length - w * high * 4, at = (y) => b.subarray(from + (y * w + 2) * 4).subarray(0, 3).toString('hex'); plain.saw = [at(4), at(high >> 1), at(high - 4)]; return new Set(plain.saw).size === 1; };
   const title = () => js(`document.querySelector('dialog.start h1')?.textContent`), touch = async (e) => { const name = await js(`(${e})?.textContent?.slice(0, 40)`) || e; const at = await js(`(() => { const r = (${e}).getBoundingClientRect(); return [(r.left + r.width / 2) * devicePixelRatio, (r.top + r.height / 2) * devicePixelRatio]; })()`); await js(`window.clicks === undefined && (window.clicks = 0, addEventListener('click', () => window.clicks++, true)), window.clicks = 0`);
     // On a busy computer the finger comes up so late that Android takes it for a long press. Then it taps again, as anybody would.
     let i = 0;
@@ -116,7 +119,7 @@ try {
   const button = (t) => `[...document.querySelectorAll('dialog.start button')].find((b) => b.textContent.startsWith(${JSON.stringify(t)}))`, keyboard = () => /mInputShown=true/.test(sh('dumpsys input_method'));
   const fits = () => js(`(() => { const d = document.querySelector('dialog.start'); return d.scrollHeight <= d.clientHeight + 1 && [...d.querySelectorAll('button')].every((b) => { const r = b.getBoundingClientRect(); return !r.width || r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }); })()`);
   await sleep(800); shot('start');
-  await touch(button('This is my first one')); await until('it says what a key is', async () => await title() === 'An account you own'); await sleep(4500); shot('one'); check('it fits', await fits());
+  await touch(button('This is my first one')); await until('it says what a key is', async () => await title() === 'An account you own'); await sleep(4500); shot('one'); check('it fits', await fits()); check('the bars are as dark as the page', plain(), plain.saw);
   await touch(button('Next')); await until('and that any website can accept it', async () => await title() === 'One key for any website'); await sleep(4500); shot('sites'); check('it fits', await fits());
   await touch(button('Next')); await until('it says that nobody can reset it', async () => await title() === 'Your key is 12 words'); await sleep(1500); shot('where'); check('it fits', await fits(), await js(`(() => { const d = document.querySelector('dialog.start'); return [d.scrollHeight, d.clientHeight, innerHeight, ...[...d.querySelectorAll('button')].map((b) => [b.textContent.slice(0, 12), Math.round(b.getBoundingClientRect().bottom)])]; })()`));
   await touch(button('On this phone')); await until('the points become the words', async () => await title() === 'These 12 words are your key' && await js(`!document.querySelector('.waits')`)); await sleep(1500); shot('words'); check('it fits', await fits());
@@ -131,7 +134,7 @@ try {
   const typed = await js(`document.querySelector('.pad')?.value.split(' ').length ?? document.querySelector('dialog.start h1')?.textContent`); check('three words came from the finger', typed === 3 || typed === 'This is a hot seed', typed);
   check('and the keyboard of the phone never came up', !keyboard()); shot('three');
   await until('it goes on by itself, and says what a hot seed is', async () => await title() === 'This is a hot seed'); await sleep(700); shot('hot'); check('it fits', await fits());
-  await touch(button('Continue')); await until('the key opens Drive', async () => await title() === 'Your key now opens Drive'); await sleep(3000); shot('opens'); check('the drawing of the key is there', await js(`document.querySelector('.opened .mark svg')?.getBoundingClientRect().width > 60`)); check('and no word any more', await js(`!document.querySelector('.words') && !document.querySelector('.pad')`)); check('it fits', await fits());
+  await touch(button('Continue')); await until('the key opens Drive', async () => await title() === 'Your key now opens Drive'); await sleep(3000); shot('opens'); check('the bars are as light as the page', plain(), plain.saw); check('the drawing of the key is there', await js(`document.querySelector('.opened .mark svg')?.getBoundingClientRect().width > 60`)); check('and no word any more', await js(`!document.querySelector('.words') && !document.querySelector('.pad')`)); check('it fits', await fits());
   await touch(button('Open Drive')); await ready('Drive opens with the new key'); await until('and its first page is gone', () => js(`!document.querySelector('dialog.start')`));
   await js(`real.keys.leave()`); await sleep(1500); await until('that key is thrown away', async () => { await attach(); return await title() === 'Your files, and only yours'; });
   await js(`[...document.querySelectorAll('dialog button')].find((b) => /^I’ve used/.test(b.textContent)).click()`);
@@ -142,6 +145,10 @@ try {
   await until('it says that nothing is here yet', () => js(`/Your Allodial Key opens this too/.test(document.querySelector('dialog.start')?.innerText)`));
   await js(`[...document.querySelectorAll('dialog button')].find((b) => b.textContent === 'Open Drive').click()`);
   await ready('typed words open it');
+  const bottom = () => js(`document.querySelector('#foot .state').textContent`), shown = () => js(`document.body.innerText`), servers = /\bservers?\b|this computer|to the cloud/i;
+  await until('the line at the bottom says where the files are', async () => await bottom() === 'Saved on this phone');
+  for (const v of ['files', 'storage', 'computers']) { await js(`go('${v}')`); await sleep(900); shot(`page-${v}`); const t = await shown(); check(`nothing under ${v} speaks of a server or a computer`, !servers.test(t), servers.exec(t)?.[0]); }
+  await js(`go('files')`);
 
   console.log('\nA document');
   await js(`newFile('doc')`);

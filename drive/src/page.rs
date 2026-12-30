@@ -283,6 +283,7 @@ files! {
     "real.js" SCRIPT;
     "apps.js" SCRIPT;
     "device.js" SCRIPT;
+    "servers.js" SCRIPT;
     "device.css" "text/css; charset=utf-8";
     "app.js" SCRIPT;
 }

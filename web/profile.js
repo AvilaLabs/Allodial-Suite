@@ -48,7 +48,8 @@ function lettersOf(who) {
 }
 
 const Me = (() => {
-  let now = {}, seen = '', saving = Promise.resolve();
+  let now = {}, owed = {}, seen = '', saving = Promise.resolve(); // `owed` isn't saved yet
+  const from = new Map(); // the version of each file that `now` was made from
   const face = h('button', { class: 'me', 'aria-label': 'You', onclick: () => open() });
   const files = () => [...S.files.values()].filter((f) => f.type === 'profile' && !f.side && cur(f) && !cur(f).gone).sort((a, b) => (a.id < b.id ? -1 : 1));
   const string = () => (S.who ? lettersOf(S.who) : ''), short = () => { const s = string(); return s && `${s.slice(0, 6)}…${s.slice(-6)}`; };
@@ -71,14 +72,23 @@ const Me = (() => {
     const all = files(), key = `${S.who} ${all.map((f) => `${f.id} ${cur(f).ver || cur(f).t}`).join()}`;
     if (key === seen) return;
     seen = key;
-    try { const got = await Promise.all(all.map(async (f) => Profile.read(await bytesOf(f, cur(f))))); if (seen === key) { now = got.reduce(Profile.both, {}); draw(); } } catch { if (seen === key) seen = ''; }
+    try {
+      const got = await Promise.all(all.map(async (f) => { const v = cur(f); return [f.id, v.ver, Profile.read(await bytesOf(f, v))]; }));
+      if (seen !== key) return;
+      for (const [id, ver] of got) if (ver) from.set(id, ver);
+      now = got.map(([, , p]) => p).reduce(Profile.both, owed);
+      draw();
+    } catch { if (seen === key) seen = ''; }
   }
   function set(what, value) {
-    now = { ...now, [what]: [Math.max(Date.now(), (now[what]?.[0] || 0) + 1), value] };
+    const its = [Math.max(Date.now(), (now[what]?.[0] || 0) + 1), value];
+    now = { ...now, [what]: its };
+    owed = { ...owed, [what]: its };
     draw();
     saving = saving.catch(() => {}).then(async () => {
-      const f = files()[0], bytes = Profile.write(now);
-      if (f) await change([[f, { body: holding(Profile, bytes), size: bytes.length, ver: null, on: f.waiting ? 'mine' : cur(f).ver, goesOn: true }]], 'edited'); else await putBeside('profile', 'Profile.alprofile', bytes, null, true);
+      const f = files()[0], bytes = Profile.write(now), sent = owed;
+      if (f) await change([[f, { body: holding(Profile, bytes), size: bytes.length, ver: null, on: f.waiting ? 'mine' : from.get(f.id) ?? cur(f).ver, goesOn: true }]], 'edited'); else await putBeside('profile', 'Profile.alprofile', bytes, null, true);
+      if (owed === sent) owed = {};
       seen = ''; await look();
     }).catch((e) => toast(`Your profile isn’t saved. ${e.message}`));
     return saving;

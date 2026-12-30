@@ -18,8 +18,9 @@ use suite_core::tunnel::Ends;
 use suite_core::wire::{Reader, Writer};
 use suite_core::{Fail, Result};
 
-/// Bits per second that are passed on in all.
-const RATE: f64 = 200e6;
+/// Bits per second that are passed on in all. A side sends up to 4 Mbit/s over the server, so seven calls with the best picture on both sides
+/// fit, or about 200 with the voice alone. If there are more, packets of all of them are dropped, and each sends less until it fits.
+const RATE: f64 = 60e6;
 /// How long a block is kept for a phone whose connection was just gone, and how many there are at most. That is what can ring in this time.
 const KEPT: Duration = Duration::from_secs(45);
 const MOST_KEPT: usize = 2 * MINUTE;
@@ -51,6 +52,15 @@ pub(crate) const STREAM: u8 = 11;
 /// Connections that carry the packets of a call because UDP is blocked, and how many packets wait for one of them.
 const STREAMS: usize = 64;
 const WAITING: usize = 32;
+
+/// Whether a connection with this request belongs to the calls from then on. None if it can stay what it is.
+pub(crate) fn is_for_calls(body: &[u8]) -> Option<bool> {
+    match *body.first()? {
+        WAIT | STREAM => Some(true),
+        RING | MEET => None,
+        _ => Some(false),
+    }
+}
 
 #[derive(Default)]
 struct Bells {

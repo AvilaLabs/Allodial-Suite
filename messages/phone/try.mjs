@@ -3,8 +3,11 @@
 //   node messages/phone/try.mjs emulator-5554 messages.apk allodial-messages [FOLDER]
 //
 // The second file is the build for the emulator, the third the program from messages/run. With a folder it also puts a picture of
-// each page there, light and dark. With LOOKS=1 it leaves out what comes between writing and those pages. It wants an emulator that
-// `adb root` works in, and never touches anything else that is connected.
+// each page there, light and dark. With LOOKS=1 it leaves out what comes between writing and those pages, and with FIRST=1 it ends after
+// the first start. It wants an emulator that `adb root` works in, and never touches anything else that is connected.
+//
+// Which pages can't be in a picture is only seen in the build that nobody can look into, `build.sh closed`. With that one this also looks
+// if they really come out black, and if the others don't.
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -157,13 +160,26 @@ const last = async (f) => (await talk()).filter(f).pop();
 // ---- pictures of the pages
 
 const night = (on) => sh(`cmd uimode night ${on ? 'yes' : 'no'}`);
+let closed = false;
+/** The code of a server, the words, and those that are typed back. */
+const HIDDEN = /^1-(half|words|prove)$/;
+/** How much of a picture is black, without the bars of the phone. The dark pages of the app aren't as black as what Android puts there. */
+function black() {
+  const b = raw('exec-out', 'screencap'), wide = b.readUInt32LE(0), high = b.readUInt32LE(4), from = b.length - wide * high * 4;
+  let n = 0, all = 0;
+  for (let y = Math.round(high * .08); y < high * .92; y += 3) for (let x = 0; x < wide; x += 3, all++) if (!(b.readUInt32LE(from + (y * wide + x) * 4) & 0xffffff)) n++;
+  return n / all;
+}
 async function picture(name) {
-  if (!shots) return;
+  if (!shots && !closed) return;
   await sleep(500);
-  writeFileSync(join(shots, `${name}.png`), raw('exec-out', 'screencap', '-p'));
+  if (shots) writeFileSync(join(shots, `${name}.png`), raw('exec-out', 'screencap', '-p'));
+  if (!closed) return;
+  const n = black();
+  check(`a picture of ${name} ${HIDDEN.test(name) ? 'is black' : 'shows it'}`, HIDDEN.test(name) ? n > .999 : n < .5, n);
 }
 
-try {
+all: try {
   const port = await new Promise((ok) => { const s = createServer().listen(0, '127.0.0.1', () => { const { port: p } = s.address(); s.close(() => ok(p)); }); });
   if (shots) mkdirSync(shots, { recursive: true });
   let told = '';
@@ -184,7 +200,8 @@ try {
   adb('reverse', `tcp:${port}`, `tcp:${port}`);
   sh('settings put secure show_ime_with_hard_keyboard 1; settings put system font_scale 1.0; settings put system accelerometer_rotation 0; settings put system user_rotation 0; wm size reset; wm density reset');
   night(false);
-  const uid = /(?:appId|userId)=(\d+)/.exec(sh(`dumpsys package ${APP}`))[1];
+  const about = sh(`dumpsys package ${APP}`), uid = /(?:appId|userId)=(\d+)/.exec(about)[1];
+  closed = !/^\s*flags=\[.*\bDEBUGGABLE\b/m.test(about);
   // Everything of this app that tries to leave the phone is counted, and stays here.
   for (const t of ['iptables', 'ip6tables']) sh(`${t} -N chat; ${t} -F chat; ${t} -A chat -j REJECT; ${t} -D OUTPUT ! -o lo -m owner --uid-owner ${uid} -j chat; ${t} -I OUTPUT ! -o lo -m owner --uid-owner ${uid} -j chat`);
   const left = () => ['iptables', 'ip6tables'].map((t) => Number(/^\s*(\d+)\s/.exec(sh(`${t} -nvxL chat`).split('\n')[2])?.[1])).reduce((a, b) => a + b);
@@ -199,6 +216,7 @@ try {
   check('it asks for three of them', asked.length === 3 && new Set(asked).size === 3, asked.length);
   await sees('the list is empty and says what to do', /Add someone|invit/i);
   await picture('1-empty');
+  if (process.env.FIRST) break all;
 
   console.log('\nAn invitation');
   const letters = (await say('invite|Ann').then(() => say('state'))).contacts.pop().letters;
@@ -209,7 +227,7 @@ try {
   await press('Letters of the invitation'); await type(letters.slice(0, 90)); await noKeys();
   await press('Add', 1500);
   await sees('half an invitation is told as such', PART); await picture('3-half');
-  await press(letters.slice(0, 90)); await type(letters.slice(90)); await away('the rest of it takes that away', PART); await noKeys();
+  await press(letters.slice(0, 90)); sh('input keyevent MOVE_END'); await type(letters.slice(90)); await away('the rest of it takes that away', PART); await noKeys();
   await press('Add', 1500);
   await sees('answering leads into the conversation', /^Message$/);
   await sees('with an offer to compare the words', 'Compare');
@@ -265,7 +283,7 @@ try {
   await holdKey('$');
   await sees('₿ is behind it', '$$₿');
   await empty('$$₿'); await noKeys();
-  await keyboard(); await down('Show the key over the finger'); for (let i = 0; i < 4; i++) await press(/^Money sign/, 500);
+  await keyboard(); await down('Show the key over the finger'); for (let i = 0; i < 9 && !find(/^(Money sign\n)?₿/); i++) await press(/^Money sign/, 500);
   await sees('and it can be put back', /^(Money sign\n)?₿/);
   await ben1();
 

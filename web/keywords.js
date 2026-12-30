@@ -59,7 +59,7 @@ const KeyWords = (() => {
     const change = (i) => { now = ''; list[i] = ''; at = i; said(); };
     function draw() {
       const had = el.contains(document.activeElement); // what is pressed is made anew, and the keys of a keyboard still have to arrive
-      const many = asked ? asked.length : list.length + (now ? 1 : 0) > 12 ? 24 : 12;
+      const many = asked ? asked.length : list.length + (now ? 1 : 0) > 12 ? 24 : 12, grows = el.isConnected && shown.children.length !== many, top = () => keys.getBoundingClientRect().top, was = grows ? top() : 0;
       shown.replaceChildren(...Array.from({ length: many }, (_, i) => {
         const n = asked ? asked[i] : i + 1, here = i === at, w = here ? now : list[i] || '';
         return h('li', { class: here ? 'now' : '' }, h('i', {}, n), !here && w ? h('button', { 'aria-label': `Word ${n}, ${w}. Change it`, onclick: () => change(i) }, w) : h('b', {}, w));
@@ -68,6 +68,11 @@ const KeyWords = (() => {
       offers.replaceChildren(...[0, 1, 2].map((i) => h('button', { disabled: !all[i], onclick: () => take(all[i]) }, all[i] || '')));
       const after = new Set((now ? all : LIST).map((w) => w[now.length]));
       keys.replaceChildren(...['qwertyuiop', 'asdfghjkl', 'zxcvbnm'].map((row, y) => h('div', {}, [...row].map((c) => h('button', { disabled: full() || !after.has(c), onclick: () => press(c) }, c)), y === 2 ? h('button', { class: 'less', 'aria-label': 'Delete', onclick: less }, 'Del') : '')));
+      if (grows) { // the letters stay under the fingers when there are more places for words
+        el.style.marginTop = '';
+        const by = top() - was;
+        if (by > 0) el.closest('dialog')?.scrollBy(0, by); else if (by < 0) el.style.marginTop = `${parseFloat(getComputedStyle(el).marginTop) - by}px`;
+      }
       if (had) el.focus({ preventScroll: true });
     }
     el.addEventListener('keydown', (e) => {

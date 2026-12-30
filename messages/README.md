@@ -108,4 +108,7 @@ messages/phone/build.sh emulator
 node messages/phone/try.mjs emulator-5554 target/messages-phone/messages.apk target/release/allodial-messages FOLDER
 ```
 
+That build allows pictures of every page, since a test has to see them. `build.sh closed` makes one as people get it, and with that one the same program checks
+that the pages with the words or a server's code come out black. `FIRST=1` in front ends it after the first start.
+
 `messages/tests/allodial_key.py` compares keys and signatures with the Allodial Key repository.

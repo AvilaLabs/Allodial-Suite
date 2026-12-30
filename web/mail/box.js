@@ -32,6 +32,18 @@ Mail.Box = class {
 
   // ---- opening ----------------------------------------------------------------------------------------------------------------------------
 
+  /** What goes from the files into the memory or back happens in turns. Otherwise something that was read before this computer wrote would undo that in the
+   *  memory, and what is written after somebody else's news were read, but before they are in the memory, would undo them in the file.
+   *  Nothing in a turn waits for contents from the host, so a host that doesn't answer keeps nobody from storing. */
+  turn(f) { return (this.turns = (this.turns ?? Promise.resolve()).catch(() => {}).then(f)); }
+  /** A turn for something that needs letters and can begin again at any moment. They are fetched before it begins again. */
+  async turnWith(f) {
+    for (const brought = new Map(); ; ) {
+      try { return await this.turn(async () => { this.brought = brought; try { return await f(); } finally { this.brought = null; } }); } catch (e) { if (!e.needs || brought.has(e.needs)) throw e; brought.set(e.needs, await this.lettersOf(e.needs)); }
+      if (this.closed) return;
+    }
+  }
+
   async open() { await this.look(); this.ready = true; this.tell(); return this; }
   /** Reads what is new in the store, whoever wrote it. Asked again while it runs, it looks once more. */
   look() {
@@ -39,28 +51,44 @@ Mail.Box = class {
     return (this.looking = this.lookNow().finally(() => { this.looking = null; }));
   }
   async lookNow() {
-    const files = (await this.store.list()).filter((f) => f.name.endsWith('.almail')), F = Mail.files, there = new Set(files.map((f) => f.id));
-    this.files = files;
+    const F = Mail.files, list = async () => (this.files = (await this.store.list()).filter((f) => f.name.endsWith('.almail')));
+    const files = await list();
+    for (const [id, ver] of this.damaged ?? []) if (!files.some((f) => f.id === id && f.ver === ver)) this.damaged.delete(id);
     const known = (f) => Object.values(this.one).some((o) => o.id === f.id && o.ver === f.ver) || this.packs.get(f.id)?.ver === f.ver || [...this.letters.values()].some((l) => l.id === f.id) || this.parts?.has(f.id);
     const some = files.filter((f) => !known(f) && !(this.damaged?.get(f.id) === f.ver));
     const rank = (f) => (/^(Accounts|State|Changes|Drafts)/.test(f.name) ? 0 : /^New/.test(f.name) ? 1 : / list/.test(f.name) ? 2 : 3);
     some.sort((a, b) => rank(a) - rank(b) || (a.name < b.name ? 1 : -1));
-    const singles = [];
-    let shown = Date.now();
+    let shown = Date.now(), late = false;
     // A few at a time, so that the newest are on the screen before all of them are read.
     for (let i = 0; i < some.length; ) {
-      const now = [];
-      for (const r = rank(some[i]); i < some.length && now.length < 6 && rank(some[i]) === r; i++) now.push(some[i]);
-      if (rank(now[0]) === 3) { for (const f of now) this.lettersFile(f); continue; }
-      const got = await Promise.all(now.map(async (f) => { try { return [f, await F.readLater(await this.store.read(f.id))]; } catch (e) { (this.damaged ??= new Map()).set(f.id, f.ver); this.trouble(e); return null; } }));
-      for (const x of got) if (x) { if (this.one[x[1].kind]) singles.push(x); else if (x[1].kind === 'part') (this.parts ??= new Set()).add(x[0].id); else if (x[1].kind === 'letters') this.lettersFile(x[0], x[1].head.id); else this.pack(...x); }
-      if (rank(now[0]) === 0 && (i >= some.length || rank(some[i]) > 0)) { for (const k of ['accounts', 'state', 'changes', 'drafts']) this.takeSingles(singles.filter((x) => x[1].kind === k)); }
+      const now = [], r = rank(some[i]);
+      for (; i < some.length && (now.length < 6 || r === 0 || r === 3) && rank(some[i]) === r; i++) now.push(some[i]);
+      const got = await Promise.all(now.map(async (f) => { try { return [f, r === 3 ? null : await F.readLater(await this.store.read(f.id, { later: true }))]; } catch (e) { (this.damaged ??= new Map()).set(f.id, f.ver); this.trouble(e); return null; } }));
+      if (this.closed) return;
+      await this.turn(async () => {
+        const there = new Map((await list()).map((f) => [f.id, f.ver])), singles = [];
+        if (this.closed) return;
+        for (const x of got) {
+          if (!x) continue;
+          const [f, file] = x;
+          if (there.get(f.id) !== f.ver) { late ||= there.has(f.id); continue; } // somebody has written it since
+          if (r === 3) { this.lettersFile(f); continue; }
+          this.store.knows?.(f.id, f.ver);
+          if (this.one[file.kind]) singles.push(x); else if (file.kind === 'part') (this.parts ??= new Set()).add(f.id); else if (file.kind === 'letters') this.lettersFile(f, file.head.id); else this.pack(f, file);
+        }
+        for (const k of ['accounts', 'state', 'changes', 'drafts']) this.takeSingles(singles.filter((x) => x[1].kind === k));
+      });
       if (Date.now() - shown > 150) { shown = Date.now(); this.tell(); await new Promise((r) => setTimeout(r)); }
     }
-    for (const [id, p] of this.packs) if (!there.has(id)) this.unpack(p);
-    for (const [n, l] of this.letters) if (!there.has(l.id)) this.letters.delete(n);
-    for (const id of this.parts ?? []) if (!there.has(id)) this.parts.delete(id);
+    await this.turn(async () => {
+      const there = new Set((await list()).map((f) => f.id));
+      if (this.closed) return;
+      for (const [id, p] of this.packs) if (!there.has(id)) this.unpack(p);
+      for (const [n, l] of this.letters) if (!there.has(l.id)) this.letters.delete(n);
+      for (const id of this.parts ?? []) if (!there.has(id)) this.parts.delete(id);
+    });
     this.tell();
+    if (late && !this.closed) { await new Promise((r) => setTimeout(r, 20)); return this.lookNow(); }
   }
   lettersFile(f, id = /^Mail (\S+) letters/.exec(f.name)?.[1]) { if (id) { this.letters.set(id, { id: f.id, size: f.size }); this.held?.delete(id); } }
 
@@ -287,10 +315,13 @@ Mail.Box = class {
   // ---- what came from the provider ----------------------------------------------------------------------------------------------------------------
 
   place(a, f, uid, key, flags, labels, o) { this.set(`p:${a}/${f}/${uid}`, key == null ? null : labels ? [key, flags, [...labels].sort()] : [key, flags], o); }
-  /** A mail that wasn't here. It is in the memory until it is written. */
+  /** If a mail is here with its text. One can be in a list whose letters are gone, and then it only looks as if it were. */
+  whole(id) { return this.fresh.has(id) || !!this.mails.get(id)?.packs.some((p) => p.kind === 'fresh' || this.letters.has(p.id)); }
+  /** A mail that wasn't here, or not with its text. It is in the memory until it is written. */
   add(a, { key, about, words, letter, parts }) {
     const id = `${a}/${key}`;
-    if (this.mails.has(id)) return this.mails.get(id);
+    if (this.whole(id)) return this.mails.get(id);
+    this.never?.delete(id);
     this.fresh.set(id, { about, words, letter, parts, t: this.now() });
     this.unsaved = (this.unsaved || 0) + letter.length;
     const m = this.mail(id, about, null, parts ? { m: parts } : null);
@@ -308,7 +339,9 @@ Mail.Box = class {
         return { raw: await this.open_(f.more[0].subarray(x.b[0], x.b[0] + x.b[1])), parts: x.m };
       } catch (e) { this.lost = e; }
     }
-    throw F.bad('This mail isn’t on your computer yet. It comes as soon as Drive has it.');
+    throw F.bad(this.whole(m.id) ? 'This mail isn’t on your computer yet. It comes as soon as Drive has it.'
+      : this.never?.has(m.id) || !m.at.length ? 'The text of this mail is missing in Drive, and your provider doesn’t have the mail any more either.'
+        : 'The text of this mail is missing in Drive. Mail fetches it from your provider again, unless it still comes from another computer.');
   }
   async open_(b) { return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()); }
   /** The last few files with letters stay in the memory. */
@@ -331,7 +364,7 @@ Mail.Box = class {
   /** Writes everything that isn't in a file yet. `mails` says if new mails too, which wait for a moment since another computer may have them. */
   save(mails = false) {
     const run = async () => { try { await this.saveNow(mails); this.problem = null; this.failed = 0; } catch (e) { this.failed = (this.failed || 0) + 1; this.trouble(e); this.later(Math.min(60e3, 4000 * 2 ** this.failed)); throw e; } finally { this.tell('saved'); } };
-    return (this.saving = (this.saving ?? Promise.resolve()).catch(() => {}).then(run));
+    return this.turn(run);
   }
   async saveNow(mails) {
     const F = Mail.files, { state, changes } = this.one;
@@ -356,14 +389,15 @@ Mail.Box = class {
   id() { return Date.now().toString(36) + [...crypto.getRandomValues(new Uint8Array(5))].map((b) => (b % 36).toString(36)).join(''); }
   /** New mails go into the small file of this computer, or into a pack of their own if they are many. */
   async saveMails() {
-    const F = Mail.files, some = [...this.fresh].filter(([id]) => { const m = this.mails.get(id); return m && !m.packs.length; });
+    const F = Mail.files, some = [...this.fresh].filter(([id]) => { return this.mails.has(id) && !this.mails.get(id).packs.some((p) => p.kind === 'fresh' || this.letters.has(p.id)); });
     for (const [id] of this.fresh) if (!some.some((x) => x[0] === id)) this.fresh.delete(id);
     if (!some.length) return;
     const mine = [...this.packs.values()].find((p) => p.kind === 'fresh' && p.by === this.me), size = some.reduce((n, [, x]) => n + x.letter.length, 0);
     const old = mine ? await this.takeOut(mine) : [];
     if (size + (mine?.size || 0) > Mail.Box.FRESH || some.length + old.length > 200) {
-      // Another computer may have them by now.
-      const all = [...old.filter(([id]) => !this.mails.get(id)?.packs.some((p) => p !== mine)), ...some];
+      // Those that are in a pack by now stay out. That they are in the small file of another computer isn't enough, since that one may leave them
+      // out at this moment for the same reason, and then nobody has them. What is stored twice after this is tidied up later.
+      const all = [...old.filter(([id]) => !this.mails.get(id)?.packs.some((p) => p.kind === 'list' && this.letters.has(p.id))), ...some];
       for (const part of this.portions(all)) await this.writePack(part);
       if (mine) { this.unpack(mine); await this.store.remove(mine.file); }
     } else {
@@ -377,12 +411,13 @@ Mail.Box = class {
     this.unsaved = 0;
   }
   *portions(all) { let part = [], n = 0; for (const x of all) { if (part.length && (part.length >= Mail.Box.MOST || n + x[1].letter.length > Mail.Box.PACK)) { yield part; part = []; n = 0; } part.push(x); n += x[1].letter.length; } if (part.length) yield part; }
-  async writePack(all) {
+  /** `by` is the computer that it counts as, which stays the same when another one takes something out of its pack. */
+  async writePack(all, by = this.me) {
     const F = Mail.files, id = this.id(), rows = new Map(), list = new Map(), bodies = [];
     all.sort((a, b) => (a[0] < b[0] ? -1 : 1));
     let at = 0;
     for (const [k, x] of all) { rows.set(k, [0, JSON.stringify({ b: [at, x.letter.length], ...(x.parts ? { m: x.parts } : {}) })]); list.set(k, [0, JSON.stringify(x.about)]); bodies.push(x.letter); at += x.letter.length; }
-    const tier = at > 4 << 20 || all.length >= Mail.Box.MOST ? 3 : at > 1 << 20 ? 2 : 1, head = { id, tier, by: this.me, made: this.now() };
+    const tier = at > 4 << 20 || all.length >= Mail.Box.MOST ? 3 : at > 1 << 20 ? 2 : 1, head = { id, tier, by, made: this.now() };
     const letters = await F.writeSmall(F.make('letters', rows, [F.join(bodies)], head)), l = F.make('list', list, F.index(all.map(([, x]) => x.words)), head), lb = await F.writeSmall(l);
     const lid = await this.store.write(`Mail ${id} letters.almail`, letters);
     this.letters.set(id, { id: lid, size: letters.length });
@@ -391,7 +426,8 @@ Mail.Box = class {
   }
   /** The mails of a pack again, for writing them into another. */
   async takeOut(p) {
-    const f = p.kind === 'fresh' ? null : await this.lettersOf(p.id), words = p.kind === 'fresh' ? null : Mail.files.wordsBack(p.words, p.keys.length), out = [];
+    if (p.kind !== 'fresh' && this.brought && !this.brought.has(p.id)) throw Object.assign(new Error('These letters have to be there first.'), { needs: p.id });
+    const f = p.kind === 'fresh' ? null : this.brought?.get(p.id) ?? await this.lettersOf(p.id), words = p.kind === 'fresh' ? null : Mail.files.wordsBack(p.words, p.keys.length), out = [];
     p.keys.forEach((k, i) => {
       const x = JSON.parse((f ? f.rows : p.rows).get(k)?.[1] ?? 'null'), m = this.mails.get(k);
       if (x && m) out.push([k, { about: m.about, words: words ? words[i] : x.w, letter: (f ? f.more[0] : p.body).slice(x.b[0], x.b[0] + x.b[1]), parts: x.m }]);
@@ -399,18 +435,30 @@ Mail.Box = class {
     return out;
   }
 
-  /** Small packs become larger ones, and nothing stays twice. Called now and then by the window that talks to the providers. */
-  async tidy() {
-    const lists = () => [...this.packs.values()].filter((p) => p.kind === 'list');
-    // Of two that have the same mail, one is preferred, and it is the same one on every computer.
-    const better = (a, b) => a.tier - b.tier || (a.id < b.id ? 1 : -1);
+  /** Small packs become larger ones, and what is stored twice becomes one. Called now and then by the window that talks to the providers.
+   *
+   *  Several computers do this at the same time, and each sees what the others did a while later. So a mail only leaves a pack for one of a computer
+   *  whose name comes earlier, or for another one of the same computer, and that only the computer itself decides. The first of all that have a mail
+   *  never lets go of it for somebody else, however old the news are that the others go by. In doubt a mail stays twice. */
+  tidy() { return this.turnWith(() => this.tidyNow()); }
+  async tidyNow() {
+    const lists = () => [...this.packs.values()].filter((p) => p.kind === 'list' && this.letters.has(p.id)), better = (a, b) => a.tier - b.tier || (a.id < b.id ? 1 : -1);
     let did = false;
-    for (const p of lists().sort(better)) {
-      if (!this.letters.has(p.id)) continue;
-      if (p.keys.every((k) => this.mails.get(k)?.packs.some((o) => o !== p && o.kind === 'list' && this.letters.has(o.id) && better(o, p) > 0))) { did = true; await this.drop(p); }
+    // What looks deleted or left behind may only look so because of a file that can't be read, so then everything stays.
+    if (this.damaged?.size) return did;
+    // A list without its letters only goes when all of its mails are somewhere else with their text.
+    for (const p of [...this.packs.values()].filter((x) => x.kind === 'list').sort(better)) {
+      const mine = p.by === this.me, bare = !this.letters.has(p.id), twice = (k) => this.mails.get(k)?.packs.some((o) => o !== p && o.kind === 'list' && this.letters.has(o.id) && (o.by < p.by || (mine && o.by === p.by && (bare || better(o, p) > 0))));
+      if (!p.keys.some(twice)) continue;
+      if (!p.keys.every(twice)) {
+        if (!mine || bare) continue;
+        for (const part of this.portions((await this.takeOut(p)).filter(([k]) => !twice(k)))) await this.writePack(part);
+      }
+      await this.drop(p);
+      did = true;
     }
     for (const [tier, many] of [[1, 8], [2, 5]]) {
-      const some = lists().filter((p) => p.tier === tier && p.by === this.me && this.letters.has(p.id));
+      const some = lists().filter((p) => p.tier === tier && p.by === this.me);
       if (some.length < many) continue;
       const all = [], seen = new Set(), old = this.now() - 30 * 864e5;
       // What has been nowhere for a month was deleted for good.
@@ -421,27 +469,28 @@ Mail.Box = class {
     }
     // What was deleted for good has to go out of the large packs too. One at a time, and only once something in it is gone for a month.
     const past = this.now() - 30 * 864e5, gone = (k) => { const m = this.mails.get(k); return !m || !m.at.length; };
-    const worn = did || this.mails.size === 0 ? null : lists().find((p) => p.made < past && (p.by === this.me || p.made < past - 30 * 864e5) && this.letters.has(p.id) && p.keys.some(gone));
+    const worn = did || this.mails.size === 0 ? null : lists().find((p) => p.made < past && (p.by === this.me || p.made < past - 30 * 864e5) && p.keys.some(gone));
     if (worn) {
       const rest = (await this.takeOut(worn)).filter(([k]) => !gone(k));
-      for (const part of this.portions(rest)) await this.writePack(part);
+      for (const part of this.portions(rest)) await this.writePack(part, worn.by);
       await this.drop(worn);
       did = true;
     }
     // Letters whose list never came were left by a computer that was stopped in between.
-    const have = new Set(lists().map((p) => p.id));
+    const have = new Set([...this.packs.values()].filter((p) => p.kind === 'list').map((p) => p.id));
     for (const [id, l] of this.letters) if (!have.has(id) && parseInt(id.slice(0, 8), 36) < this.now() - 2 * 864e5) { this.letters.delete(id); await this.store.remove(l.id); }
     return did;
   }
   async drop(p) { const l = this.letters.get(p.id); this.unpack(p); this.letters.delete(p.id); this.held?.delete(p.id); await this.store.remove(p.file); if (l) await this.store.remove(l.id); }
   /** Takes everything of an account out of the files. */
-  async clear(a) {
+  clear(a) { return this.turnWith(() => this.clearNow(a)); }
+  async clearNow(a) {
     for (const [id] of this.fresh) if (id.startsWith(`${a}/`)) { this.fresh.delete(id); const m = this.mails.get(id); if (m) this.forget(m); }
     for (const p of [...this.packs.values()]) {
       const mine = p.keys.filter((k) => k.startsWith(`${a}/`)).length;
       if (!mine) continue;
       const rest = mine === p.keys.length ? [] : (await this.takeOut(p)).filter(([k]) => !k.startsWith(`${a}/`));
-      for (const part of this.portions(rest)) await this.writePack(part);
+      for (const part of this.portions(rest)) await this.writePack(part, p.by);
       if (p.kind === 'list') await this.drop(p); else { this.unpack(p); await this.store.remove(p.file); }
     }
     this.tell();

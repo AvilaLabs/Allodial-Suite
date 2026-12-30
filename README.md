@@ -19,8 +19,8 @@ The key isn't only for this suite. Any website could accept it in place of an em
 does yet, and that's a reason for the suite. It gives you somewhere to use your key today.
 
 > [!WARNING]
-> The suite is new, and nobody outside the project has reviewed it. Don't keep your only copy of anything in it. The server only runs
-> on your own computer for now.
+> The suite is new, and nobody outside the project has reviewed it. Don't keep your only copy of anything in it. So far
+> you run the server yourself.
 
 
 ## The programs
@@ -73,12 +73,17 @@ For the desktop app you also need the developer packages of GTK 3 and WebKitGTK 
 
     desktop/linux/install.sh
 
+To have the same files on two computers, run a server on one that is always on. It prints a code, and Drive asks for that under Storage.
+[Storage](docs/STORAGE.md#12-a-server-of-your-own) says how it works.
+
+    cargo run --release -p allodial-drive -- serve ~/allodial-server 192.168.1.20
+
 There's an early [app for Android](docs/PHONE.md) too. It keeps its files on the phone for now.
 
 
 ## What's missing
 
-- A server on another computer, which is what most people would want
+- A server that we run, for those who don't want one of their own
 - Sharing with other people. [Sharing](docs/SHARING.md) has the plan
 - The desktop app for macOS and Windows
 - Searching inside pictures and scanned pages

@@ -41,7 +41,7 @@ export async function live(name, port, steps, more = []) {
   process.exit(bad ? 1 : 0);
 }
 async function browser(w, dir, more) {
-  const p = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + dir + '/profile', '--no-first-run', '--disable-background-networking', '--password-store=basic', '--window-size=1360,860', ...more, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+  const p = spawn(BROWSER, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + dir + '/profile', '--no-first-run', '--disable-background-networking', '--disable-component-update', '--password-store=basic', '--window-size=1360,860', ...more, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
   const url = await new Promise((ok, no) => { let s = ''; p.stderr.on('data', (d) => { s += d; const m = /ws:\/\/\S+/.exec(s); if (m) ok(m[0]); }); setTimeout(() => no(new Error('no browser ' + s)), 20000).unref(); });
   const ws = new WebSocket(url);
   await new Promise((r) => (ws.onopen = r));

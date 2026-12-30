@@ -206,7 +206,10 @@ calling and hanging up.
 **Where UDP is blocked** the same packets go through the protected connection to the host. That works everywhere the messenger works, and it is worse when packets are lost, since TCP holds everything back until the lost one was sent
 again.
 
-**The relay is bounded.** 256 rooms with two places each, 8 Mbit/s in each direction of a room with a short burst above it, and a limit for all of them together. It keeps no packet: each goes on at once or is dropped. A ticket is given only over the
+**The relay is bounded.** 256 rooms with two places each, 8 Mbit/s in each direction of a room with a short burst above it, and 60 Mbit/s for all of them together. It counts what comes in, and sends the same amount out again, so the
+server's line needs 60 Mbit/s each way. A side of a call sends up to 4 Mbit/s over the server, so a call that both sides hold with the best picture takes 8, and seven of them fit. With the voice alone it is at most 0.3 Mbit/s for a call, so about 200 fit.
+With more than that, packets of all calls are dropped, voice included, until each sends less. Calls that go directly take nothing of it. The lines that wait for calls or carry one are counted apart from those for files and messages, 512 of each, so neither
+can take the room of the other. The relay keeps no packet: each goes on at once or is dropped. A ticket is given only over the
 protected connection, so nobody without the host's pass gets one, and a packet from an address without a ticket gets no answer. The answer to a ticket is never longer than the question, so it can't be used to flood somebody. A room that nobody
 uses for a minute is closed, unless its call went on directly.
 

@@ -1,0 +1,222 @@
+// Where the files are: on this computer, or on a server of somebody's own. The app keeps the code of the server and carries the
+// requests. This is what the page shows of it, and nothing goes to a server before somebody has said yes to it here.
+'use strict';
+
+const Servers = (() => {
+  const button = (text, onclick, kind = 'quiet edge') => h('button', { class: kind, onclick }, text);
+  const is = () => S.place || {};
+  /** Whether this Drive can use a server at all. The demo and the app for phones can't so far. */
+  const can = () => !!(real && !Phone && is().can);
+  const away = () => can() && !!is().server;
+  const address = (s) => s.address.replace(/:7390$/, '');
+  const ask = (what, value = '') => real.storage(what, value);
+  const line = (t) => t && t[0].toUpperCase() + t.slice(1).replace(/\.$/, '') + '.';
+
+  // ---- how it is -------------------------------------------------------------------------------------------------
+
+  /** Why the server doesn't take what is new, from the number that the engine gives. */
+  const WHY = {
+    5: ['The server is full', 'What you add now is kept here and waits until there is room. Remove something for good, or ask whoever runs the server for more.'],
+    6: ['The server takes nothing new', 'You can still open everything on it. What you add now is kept here and waits.'],
+    7: ['The server doesn’t know your key any more', 'Your files here stay as they are. Whoever runs the server can give you a new code.'],
+    8: ['Another server answers at that address', 'Drive sends nothing to it. Check the address.'],
+  };
+
+  /** What the line at the bottom says, or nothing if it is the same as without a server. */
+  function status(waiting) {
+    const calm = S.online && S.safe && !waiting && !S.over && !S.trouble && S.ready;
+    if (!can()) return Phone && real && calm ? ['safe', 'Saved on this phone'] : null;
+    const p = is(), n = waiting && `${words.count(waiting, 'change')} ${waiting === 1 ? 'is' : 'are'} waiting here`;
+    if (!away()) return calm ? ['safe', p.next?.begun ? 'Saved on this computer, and on the way to your server' : 'Saved on this computer'] : null;
+    if (WHY[p.trouble]) return ['stuck', `${WHY[p.trouble][0]}. ${n ? n[0].toUpperCase() + n.slice(1) : 'You can go on working'}`];
+    if (!S.online || p.waits && p.trouble) return ['stuck', `The server can’t be reached. ${n ? n[0].toUpperCase() + n.slice(1) : 'You can go on working'}`];
+    return null;
+  }
+
+  // ---- under Storage ---------------------------------------------------------------------------------------------
+
+  let full = null, asked = 0, before = '';
+  /** How much there is at the server. It is asked when somebody looks, and every ten seconds after that. */
+  function look() {
+    if (!away() || performance.now() - asked < 9e3) return;
+    asked = performance.now();
+    ask('full').then((r) => { full = r; if (S.view === 'storage') render(); }).catch(() => {});
+  }
+
+  /** What takes how much of what there is. `parts` are [what, size, class]. */
+  function bar(parts, free, limit) {
+    const used = parts.reduce((n, p) => n + p[1], 0), all = Math.max(1, used + free);
+    return h('div', { class: 'room' },
+      h('div', { class: 'room-says' }, h('span', {}, limit ? `${words.size(used)} of ${words.size(limit)} used` : `${words.size(used)} used`), h('span', {}, `${words.size(free)} free`)),
+      h('div', { class: 'room-bar', role: 'img', 'aria-label': `${words.size(used)} used, ${words.size(free)} free` }, parts.filter((p) => p[1]).map((p) => h('i', { class: p[2], style: `width:${p[1] / all * 100}%` }))),
+      h('ul', {}, parts.filter((p) => p[1] || p[2] === 'files').map((p) => h('li', {}, h('i', { class: p[2] }), `${p[0]} ${words.size(p[1])}`))));
+  }
+
+  /** The box at the top of Storage. `sizes` is what the files, the old versions and the deleted files take. */
+  function section(sizes) {
+    if (!can()) return null;
+    look();
+    const p = is(), box = (title, text, act, ...more) => h('div', { class: 'holds' }, h('div', { class: 'holds-says' }, h('div', {}, h('h2', {}, title), [text].flat().filter(Boolean).map((t) => h('p', {}, t))), act), ...more.filter(Boolean));
+    const parts = [['Files', sizes.files, 'files'], ['Old versions', sizes.old, 'old'], ['Deleted files', sizes.gone, 'gone']];
+    if (p.next?.begun) return moving(p, box);
+    if (!p.server) return box('Your files are on this computer', 'On a server they’re still there if this computer breaks, and your other computers have them too.', button('Save to a server', () => sheet('storage')), bar(parts, p.free || 0));
+    const why = WHY[p.trouble], known = full && !full.none;
+    const says = why ? [why[1]]
+      : !S.online ? ['It can’t be reached. You can go on working, and what you change is sent later.']
+      : S.trouble ? [line(S.trouble)]
+      : p.notes !== p.at ? ['The last of it is on its way.']
+      : S.safe && !uploading().length ? ['Everything is on it, encrypted. It can’t read any of it.'] : ['The last changes are on their way.'];
+    if (p.copying) says.push(`Copying what isn’t on this computer yet, ${p.copying.done} of ${p.copying.all} pieces.`);
+    if (known && full.leaving) parts.push(['Removed, gone within 30 days', full.leaving, 'leaving']);
+    const free = known ? (full.limit == null ? full.free : Math.max(0, Math.min(full.limit - full.used, full.free ?? Infinity))) : null;
+    return box(why ? why[0] : `Your files are on your server at ${address(p.server)}`, says,
+      h('button', { class: 'quiet edge', onclick: (e) => menu(e.currentTarget, [
+        ['Add another computer', another],
+        ['Change its address', newAddress],
+        ['Keep everything on this computer too', () => near(!p.near), p.near],
+      ]) }, 'Change'),
+      free != null && bar(parts, free, full.limit));
+  }
+
+  function moving(p, box) {
+    const m = p.moving, part = m ? m.done / Math.max(1, m.all) : 0;
+    const title = p.failed ? 'Your files aren’t on the server yet' : `Your files are on their way to ${address(p.next)}`;
+    return box(title, p.failed ? [line(p.failed), 'Everything here is as it was.'] : ['Until all of it is there, everything stays as it is. You can go on working, and you can close Drive. It goes on the next time.', p.waits && line(p.waits) + ' Drive tries again by itself.', m?.gone && `${words.count(m.gone, 'piece')} can’t be found here any more, so ${m.gone === 1 ? 'it' : 'they'} can’t be sent.`],
+      h('div', { class: 'both' }, p.failed && button('Try again', () => said(ask('yes'))), button('Stop moving', () => said(ask('stop')))),
+      !p.failed && h('div', { class: 'room' }, h('div', { class: 'room-bar', role: 'progressbar', 'aria-label': 'How much is there already', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.floor(part * 100) }, h('i', { class: 'files', style: `width:${part * 100}%` })), h('div', { class: 'room-says' }, h('span', {}, m ? `${Math.floor(part * 100)}% is there` : 'Connecting'))));
+  }
+
+  const said = (p) => p.catch((e) => toast(line(e.message)));
+  function near(on) {
+    const go = () => said(ask('near', on));
+    if (!on) return go();
+    const box = dialog(), size = [...S.files.values()].reduce((n, f) => n + whole(f), 0);
+    box.append(h('h2', {}, 'Keep everything on this computer too?'), h('p', {}, `Then every file opens without a connection. It takes about ${words.size(size)} here${is().free ? `, where ${words.size(is().free)} are free` : ''}.`),
+      h('div', { class: 'actions end' }, button('Cancel', () => box.shut(), 'quiet'), button('Keep it here too', () => { box.shut(); go(); }, 'solid')));
+    box.showModal();
+  }
+
+  // ---- the sheet -------------------------------------------------------------------------------------------------
+
+  const SHEETS = {
+    storage: ['Keep your files on a server too', 'They’re only on this computer now. On a server, they’re still there if it breaks, and your other computers have them. They’re encrypted before they leave.'],
+    file: ['Save this to the cloud', 'It’s saved on this computer already. On a server it’s also there if this computer breaks. This turns it on for all your files.'],
+    photos: ['Back up your photos', 'New pictures go to a server by themselves, encrypted. Now they’re only on this computer.'],
+    computers: ['The same files on two computers', 'They need a server that both can reach.'],
+    others: ['The same on your other computers', 'What you add here is saved. A server between them takes it to the others.'],
+  };
+  /** It only comes when somebody clicks on something that needs a server, and nothing is remembered of a no. */
+  function sheet(which) {
+    if (away()) return which === 'computers' ? another() : toast(S.online && S.safe ? 'It’s on your server' : 'It’s on its way to your server');
+    if (is().next?.begun) return which === 'computers' ? another() : toast('Your files are on their way to your server');
+    const [title, text] = SHEETS[which], box = dialog();
+    box.append(h('h2', {}, title), h('p', {}, text), h('div', { class: 'actions end' }, button('Not now', () => box.shut(), 'quiet'), button('Use my own server', () => { box.shut(); own(); }, 'solid')));
+    box.showModal();
+  }
+  /** A line for a menu, only where there is no server yet. */
+  const entry = (text, which) => can() && !away() && !is().next?.begun && [text, () => sheet(which)];
+
+  const HOW = () => [h('p', {}, 'On the computer that should keep your files, run this. It prints a code.'), h('pre', { class: 'command' }, 'allodial-drive serve FOLDER ADDRESS'), h('p', { class: 'note' }, 'FOLDER is where the files go, and ADDRESS is what this computer finds it under, like 192.168.1.20. For another person or another key, it makes a new code with allodial-drive place FOLDER.')];
+
+  /** The field for a code, and the camera if there is one. `take` gets what the server said, and throws if that isn't right. */
+  function codeField(take) {
+    const field = h('textarea', { class: 'server-code', rows: 4, placeholder: 'allodrive1…', 'aria-label': 'The code of the server', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off' }), hint = h('p', { class: 'hint', 'aria-live': 'polite' }, '\u00a0'), eyeAt = h('div', {});
+    let eye = null;
+    const shut = () => { eye?.stop(); eye = null; eyeAt.replaceChildren(); };
+    const ok = button('Connect', async () => {
+      const code = field.value.replace(/\s+/g, '');
+      if (!code) { hint.textContent = 'The code is needed first.'; return field.focus(); }
+      ok.disabled = true;
+      hint.textContent = 'Connecting';
+      try { const r = await ask('look', code); shut(); await take(r); } catch (e) { hint.textContent = line(e.message); } finally { ok.disabled = false; }
+    }, 'solid');
+    const scan = typeof Scan !== 'undefined' && navigator.mediaDevices && button('Scan it', () => {
+      if (eye) return shut();
+      eye = Scan.camera({ onread: (bytes) => { const t = new TextDecoder().decode(bytes); if (/^allodrive1/i.test(t)) { field.value = t.toLowerCase(); shut(); ok.click(); } else hint.textContent = 'That isn’t the code of a server.'; }, onfail: (why) => { shut(); hint.textContent = why || 'Drive found no camera here.'; } });
+      if (eye) eyeAt.replaceChildren(h('div', { class: 'device-eye' }, eye));
+    });
+    return { field, hint, ok, scan, eyeAt, shut };
+  }
+
+  /** Chooses a server while there are files here already. */
+  function own() {
+    const box = dialog('server');
+    const f = codeField((r) => (r.same ? (box.shut(), toast('This is the server that you use')) : agree(r)));
+    box.addEventListener('close', f.shut);
+    box.append(h('h2', {}, 'Use my own server'), ...HOW(), f.eyeAt, f.field, f.hint, h('div', { class: 'actions end' }, button('Cancel', () => box.shut(), 'quiet'), f.scan || '', f.ok));
+    box.showModal();
+    f.field.focus();
+    function agree({ server, knows }) {
+      let yes = false;
+      box.addEventListener('close', () => yes || ask('stop').catch(() => {}));
+      const there = knows?.limit != null ? knows.limit - knows.used : knows?.free, what = h('p', {}), tight = h('p', { class: 'hint', role: 'alert' });
+      const move = button('', () => { yes = true; box.shut(); said(ask('yes')); S.view === 'storage' ? toast('Your files are on their way to your server') : toast('Your files are on their way to your server', 'Look', () => go('storage')); }, 'solid');
+      // More can come in from the folder while this is open, and it has to be right when somebody says yes.
+      const count = () => {
+        const files = [...S.files.values()].filter((x) => !isFolder(x)), size = files.reduce((n, x) => n + whole(x), 0);
+        what.textContent = files.length ? `${words.count(files.length, 'file')}, ${words.size(size)}, will be sent there, encrypted. Until all of it is there, everything stays as it is.` : 'There is nothing here to send yet. What you add from now on goes there, encrypted.';
+        tight.textContent = there != null && size > there ? `There is only room for ${words.size(there)}, so not all of it can be sent.` : '';
+        move.textContent = files.length ? 'Move them' : 'Use it';
+      }, again = setInterval(count, 500);
+      count();
+      box.addEventListener('close', () => clearInterval(again));
+      box.replaceChildren(h('h2', {}, `Connected to ${address(server)}`), h('p', {}, knows ? `Your key has a place on it already, with ${words.size(knows.used)}. What is there and what is here come together.` : 'This server has no files of yours yet.'),
+        what, tight, h('div', { class: 'actions end' }, button('Not now', () => box.shut(), 'quiet'), move));
+    }
+  }
+
+  function another() {
+    const box = dialog('server');
+    box.append(h('h2', {}, 'Add another computer'), h('p', {}, 'Install Drive there and choose “My files are on a server” when it starts. It asks for the code of your server, and then for the same Allodial Key as here.'),
+      h('p', { class: 'note' }, 'The code is the one that you used here, or a new one from the server. The key decides whose files open, and the code only finds the server.'), h('div', { class: 'actions end' }, button('Done', () => box.shut(), 'solid')));
+    box.showModal();
+  }
+
+  function newAddress() {
+    const box = dialog(), field = h('input', { type: 'text', class: 'secret', value: is().server.address, 'aria-label': 'Address of the server', spellcheck: 'false' }), hint = h('p', { class: 'hint', 'aria-live': 'polite' }, '\u00a0');
+    const ok = button('Change it', async () => {
+      ok.disabled = true;
+      hint.textContent = 'Connecting';
+      try { await ask('address', field.value); box.shut(); toast('Drive finds your server there now'); } catch (e) { hint.textContent = line(e.message); } finally { ok.disabled = false; }
+    }, 'solid');
+    box.append(h('h2', {}, 'Change the address'), h('p', {}, 'Use this if the same server can be reached somewhere else now. Drive checks that it’s the same one, and changes nothing if it isn’t.'), field, hint, h('div', { class: 'actions end' }, button('Cancel', () => box.shut(), 'quiet'), ok));
+    box.showModal();
+    field.select();
+  }
+
+  // ---- the first start -------------------------------------------------------------------------------------------
+
+  /** `at` is the first start: how it shows something, where back leads, and what comes when the server is known. */
+  function first(at) {
+    const f = codeField(async (r) => { if (!r.same) await ask('first'); at.then(r.server); });
+    const back = button('Back', () => { f.shut(); at.back(); }, 'quiet');
+    at.step(h('h1', {}, 'Connect to your server'), h('p', {}, 'Type or paste its code. It’s the one that you used on your other computer, or a new one from whoever runs the server.'), f.eyeAt, f.field, f.hint, h('div', { class: 'actions' }, back, f.scan || '', f.ok));
+    f.field.focus();
+  }
+  const chosen = () => (can() && (is().chosen ? is().next : is().server)) || null;
+
+  /** The server is there, and it has nothing under the key that was given. */
+  function stranger(at) {
+    const p = is(), leave = button('Try another key', at.leave, 'quiet'), here = p.new && button('Without this server', async () => { await said(ask('stop')); at.opening(); said(ask('begin')); }, 'link');
+    if (p.failed) {
+      const f = codeField(async () => { at.opening(); await ask('begin'); });
+      return at.step(h('h1', {}, 'The server didn’t let you in'), h('p', {}, line(p.failed)), h('p', {}, 'Each code opens one place, for one key. Whoever runs the server makes a new one with allodial-drive place FOLDER.'), f.eyeAt, f.field, f.hint, here, h('div', { class: 'actions' }, leave, f.scan || '', f.ok));
+    }
+    at.step(h('h1', {}, 'Your key is new to this server'), h('p', {}, `${address(p.server)} has no files for this key yet. If you have files there, you used another key for them.`), here, h('div', { class: 'actions' }, leave, button('Begin here', () => { at.opening(); said(ask('begin')); }, 'solid')));
+  }
+
+  /** Whether something changed that the page shows. */
+  function changed(place) {
+    const now = JSON.stringify(place), was = before;
+    before = now;
+    if (place?.moved && !S.place?.moved) toast('Your files are on your server now');
+    if (place?.at !== S.place?.at) [full, asked] = [null, 0];
+    return now !== was;
+  }
+
+  /** What Computers says about the connection. */
+  const connection = () => (away() ? `Your files are on your server at ${address(is().server)}. It gets everything encrypted, and never sees what your files are or what they are called. It can see the address that you connect from and when.`
+    : 'Nothing leaves this computer. A program here keeps everything encrypted.');
+
+  return { can, away, status, section, sheet, entry, first, chosen, stranger, changed, connection, address };
+})();

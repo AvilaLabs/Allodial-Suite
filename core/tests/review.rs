@@ -13,6 +13,8 @@ use suite_core::host::{Blocks, By, Have, Host, MemoryHost, Name, Put, Sheet};
 use suite_core::{Fail, Result};
 
 const DAY: u64 = 86_400;
+/// The mark beside an old key that says a later one is in use.
+const OVER: u8 = 255;
 
 struct Place(PathBuf);
 
@@ -766,11 +768,14 @@ fn something_is_put_back_before_everything_is_told() {
     let (p, h) = (Place::new("told"), host());
     let (a, c) = (p.dir("a"), p.dir("c"));
     files(&a, 20);
-    let mark = th("allodial-suite/v0/mark-name", &[&[2; 32]]);
+    // What says that the new key is in use, and what says so beside the old one.
+    let marks =
+        [th("allodial-suite/v0/mark-name", &[&[2; 32]]), th("allodial-suite/v0/mark-name", &[&[1; 32], &[OVER]])];
     let bad = Arc::new(AtomicBool::new(false));
     let b = bad.clone();
     let hook = Hook::new(&h, move |what, name| {
-        (what == "put_piece" && *name != mark && b.load(Ordering::SeqCst)).then(|| Fail::Host("no connection".into()))
+        (what == "put_piece" && !marks.contains(name) && b.load(Ordering::SeqCst))
+            .then(|| Fail::Host("no connection".into()))
     });
     let mut da = Drive::create(&a, keys(1), with(&h, hook, 1)).unwrap().0;
     sync(&h, &mut [&mut da]);
@@ -1580,7 +1585,8 @@ fn a_thief_who_begins_the_lane_in_which_the_key_is_replaced() {
     assert_eq!((show(&a), show(&b).len()), (show(&b), 3));
 }
 
-/// Where Drive notes the keys from before there is something else already. Nobody could open the older files with the new key alone then.
+/// Where Drive notes the keys from before there is something else already. It takes the next place for that, and if there is none left,
+/// nobody could open the older files with the new key alone.
 #[test]
 fn nothing_goes_over_if_the_keys_from_before_cant_be_noted() {
     let (p, h) = (Place::new("planted"), host());
@@ -1588,12 +1594,17 @@ fn nothing_goes_over_if_the_keys_from_before_cant_be_noted() {
     files(&a, 2);
     let mut da = add(&h, &a, 1);
     sync(&h, &mut [&mut da]);
-    let name = th("allodial-suite/v0/mark-name", &[&[2; 32]]);
-    h.put_piece(name, b"something else").unwrap();
+    let name = |n: u8| {
+        let more = [n];
+        let what: &[&[u8]] = if n == 0 { &[&[2; 32]] } else { &[&[2; 32], &more] };
+        th("allodial-suite/v0/mark-name", what)
+    };
+    (0..OVER).for_each(|n| _ = h.put_piece(name(n), b"something else").unwrap());
     let e = da.next_generation(&keys(2)).unwrap_err();
     assert!(e.to_string().contains("keys from before"), "{e}");
     assert_eq!(da.roots(), &keys(1)[..], "it goes on under the old one");
-    h.pieces.lock().unwrap().remove(&name);
+    // Only the first one is taken now.
+    (1..OVER).for_each(|n| _ = h.pieces.lock().unwrap().remove(&name(n)));
     da.next_generation(&keys(2)).unwrap();
     sync(&h, &mut [&mut da]);
     let mut db = Drive::create(&b, vec![[2; 32]], outside(&h, 2)).unwrap().0;

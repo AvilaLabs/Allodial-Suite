@@ -117,7 +117,7 @@ function fileLines(f, { leave, history, retitle, more = [] }) {
     p.new && [p.new, away(() => newFile(f.type))], p.new && [`All of ${p.name}`, away(() => goApp(f.type))], '-',
     ['Rename', retitle], ['Make a copy', away(() => copyOf(f))], ['Move to a folder', away(() => chooseFolder([f.id]))], '-',
     ...more, more.length && '-',
-    ['History', history], ['Download', () => download(f, cur(f))], '-', ['Delete', away(() => remove([f.id]))],
+    ['History', history], ['Download', () => download(f, cur(f))], Servers.entry('Save to the cloud', 'file'), '-', ['Delete', away(() => remove([f.id]))],
   ];
 }
 async function copyOf(f) {

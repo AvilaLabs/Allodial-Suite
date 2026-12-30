@@ -12,7 +12,7 @@ pub mod old;
 pub mod phone;
 pub mod pool;
 pub mod prove;
-pub mod qr;
+pub use suite_core::qr;
 pub mod ratchet;
 pub mod seal;
 pub mod talk;
