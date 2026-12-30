@@ -209,7 +209,7 @@ try {
   await press('Letters of the invitation'); await type(letters.slice(0, 90)); await noKeys();
   await press('Add', 1500);
   await sees('half an invitation is told as such', PART); await picture('3-half');
-  await press(letters.slice(0, 90)); await type(letters.slice(90)); await away('the rest of it takes that away', PART); await noKeys();
+  await press(letters.slice(0, 90)); sh('input keyevent MOVE_END'); await type(letters.slice(90)); await away('the rest of it takes that away', PART); await noKeys();
   await press('Add', 1500);
   await sees('answering leads into the conversation', /^Message$/);
   await sees('with an offer to compare the words', 'Compare');
@@ -265,7 +265,7 @@ try {
   await holdKey('$');
   await sees('₿ is behind it', '$$₿');
   await empty('$$₿'); await noKeys();
-  await keyboard(); await down('Show the key over the finger'); for (let i = 0; i < 4; i++) await press(/^Money sign/, 500);
+  await keyboard(); await down('Show the key over the finger'); for (let i = 0; i < 9 && !find(/^(Money sign\n)?₿/); i++) await press(/^Money sign/, 500);
   await sees('and it can be put back', /^(Money sign\n)?₿/);
   await ben1();
 
