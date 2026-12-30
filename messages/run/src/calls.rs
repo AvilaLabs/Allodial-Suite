@@ -934,6 +934,20 @@ impl Calls {
                 self.moved(n, games);
                 out
             }
+            // The round of a photo of both, and the photo of this side. It goes once the count has been on both screens.
+            "call-photo-send" => {
+                let round = num(1)?.min(255) as u8;
+                let sent = self.live(|l, now| Ok(l.call.photo_send(round, bytes(2).to_vec(), now)))?;
+                self.work.notify_all();
+                Ok(object(|j| j.flag("sent", sent)).into_bytes())
+            }
+            // Theirs, once it is complete, and nothing before.
+            "call-photo-take" => self.live(|l, _| Ok(l.call.photo_take().unwrap_or_default())),
+            // How long they have talked. The count of a photo begins at a second of it.
+            "call-clock" => self.live(|l, _| {
+                let ms = l.call.talked().unwrap_or(0) / MS;
+                Ok(object(|j| j.num("ms", ms)).into_bytes())
+            }),
             "call-numbers" => self.live(|l, now| Ok(numbers(l, now).into_bytes())),
             // What this device can do in hardware: three numbers for each codec.
             "call-can" => {

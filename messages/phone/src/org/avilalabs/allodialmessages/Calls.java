@@ -176,6 +176,20 @@ final class Calls {
         });
     }
 
+    interface Question<T> { T ask() throws Core.Problem; }
+
+    /** Something that the engine knows, asked beside the screen. `not` runs if there is no call anymore. */
+    static <T> void ask(Question<T> what, java.util.function.Consumer<T> then, Runnable not) {
+        WORK.execute(() -> {
+            try {
+                T got = what.ask();
+                MAIN.post(() -> then.accept(got));
+            } catch (Core.Problem e) {
+                MAIN.post(not);
+            }
+        });
+    }
+
     /** Everything small that has come, for whoever shows it. Without the page it is gone. */
     private static void smalls() {
         try {

@@ -7,8 +7,10 @@ pub const REACTION: u8 = 1;
 /// A move in a game of the conversation. It is filled up to the longest, so that the host can't tell it from any other.
 pub const GAME: u8 = 2;
 pub const DRAWING: u8 = 3;
+/// What two say about a photo of both. `photo` has the bytes.
+pub const PHOTO: u8 = 4;
 /// The ones that this app knows.
-pub const KNOWN: [u8; 3] = [REACTION, GAME, DRAWING];
+pub const KNOWN: [u8; 4] = [REACTION, GAME, DRAWING, PHOTO];
 /// The most that a list of them holds, and the most bytes of one thing, with the byte for its kind.
 pub const KINDS: usize = 32;
 pub const MOST: usize = 300;
@@ -41,6 +43,7 @@ pub(crate) fn fits(what: u8, b: &[u8]) -> bool {
         GAME => b.len() == MOST - 1,
         // Whose picture, the line, the color, and points of two numbers with two bytes each. Without points, what became of a line.
         DRAWING => rubs(what, b) || b.len() >= 7 && b[0] <= 1 && b[2] <= 4 && (b.len() - 3).is_multiple_of(4),
+        PHOTO => crate::photo::fits(b),
         _ => true,
     }
 }

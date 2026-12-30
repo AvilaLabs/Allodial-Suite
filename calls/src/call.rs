@@ -6,6 +6,7 @@ use crate::keys::{Ends, Once, Ring, AROUND, JOIN};
 use crate::lag::Lag;
 use crate::mend;
 use crate::note::{is_fit, plain, Blank, Can, Codec, Note, ALL};
+use crate::photo::{self, Fit, In, Out, Photo};
 use crate::rate::{Came, Control, Rate};
 use crate::relay::{seen, show, Mood, Ticket, SEEN};
 use crate::small::{self, Allowance};
@@ -254,6 +255,9 @@ pub struct Call {
     gives: [Allowance; 2],
     takes: [Allowance; 2],
     smalls: VecDeque<(u8, Vec<u8>)>,
+    photo: Option<Photo>,
+    /// What still has to be said about a photo, if it couldn't be at once.
+    photo_says: Vec<Vec<u8>>,
     came: u32,
     // What was sent.
     sent: VecDeque<Sent>,
@@ -378,6 +382,8 @@ impl Call {
             gives: [Allowance::new(4.0, 1000.0), Allowance::new(10.0, 10.0 * small::MOST_DRAWN as f64)],
             takes: [Allowance::new(8.0, 2000.0), Allowance::new(20.0, 20.0 * small::MOST_DRAWN as f64)],
             smalls: VecDeque::new(),
+            photo: None,
+            photo_says: vec![],
             came: 0,
             sent: VecDeque::new(),
             sent_first: 0,
@@ -535,6 +541,7 @@ impl Call {
         self.again.clear();
         self.voices.clear();
         self.smalls.clear();
+        (self.photo, self.photo_says) = (None, vec![]);
     }
 
     /// How long they have talked, up to the end.
@@ -593,6 +600,7 @@ impl Call {
         self.again.clear();
         self.quality.clear();
         self.smalls.clear();
+        (self.photo, self.photo_says) = (None, vec![]);
         (self.whole, self.base) = (true, None);
     }
 
@@ -766,6 +774,38 @@ impl Call {
     /// Sends one to the other side. False if they aren't talking, the other app doesn't know this kind, it isn't as this kind has to be, or
     /// too many went just now.
     pub fn small(&mut self, what: u8, bytes: &[u8], now: Time) -> bool {
+        // About a photo the rest is only said from in here.
+        if what == small::PHOTO && !matches!(bytes.first(), Some(&(photo::ASK..=photo::SHOWN))) {
+            return false;
+        }
+        let sent = self.send_small(what, bytes, now);
+        if let (small::PHOTO, &[first, round, ..]) = (what, bytes) {
+            match first {
+                photo::ASK | photo::YES if sent => {
+                    self.photo = Some(Photo { round, ..Photo::default() });
+                }
+                // It is over here, whether they hear of it at once or not.
+                photo::STOP => {
+                    if self.photo.as_ref().is_some_and(|p| p.round == round) {
+                        self.photo = None;
+                    }
+                    if !sent && self.state == State::Talking {
+                        self.photo_says.push(bytes.to_vec());
+                        self.photo_says.truncate(4);
+                    }
+                }
+                photo::SHOWN if sent => {
+                    if let Some(p) = self.photo.as_mut().filter(|p| p.round == round) {
+                        p.shown.0 = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        sent
+    }
+
+    fn send_small(&mut self, what: u8, bytes: &[u8], now: Time) -> bool {
         let knows = self.other.knows.contains(&what);
         if self.state != State::Talking || self.rests() || !knows || self.notes.len() >= 100 {
             return false;
@@ -841,9 +881,143 @@ impl Call {
                 return;
             }
         }
+        if what == small::PHOTO {
+            self.photo_came(&bytes, now);
+        } else {
+            self.hand_on(what, bytes);
+        }
+    }
+
+    fn hand_on(&mut self, what: u8, bytes: Vec<u8>) {
         if self.smalls.len() < small::WAITING {
             self.smalls.push_back((what, bytes));
             self.came = self.came.wrapping_add(1);
+        }
+    }
+
+    // ---- a photo of both ------------------------------------------------------------------------------------
+
+    /// Sends the photo of this side. False unless the count of this round has been on both screens.
+    pub fn photo_send(&mut self, round: u8, bytes: Vec<u8>, now: Time) -> bool {
+        let may = |p: &Photo| p.round == round && p.shown == (true, true) && p.out.is_none();
+        if !self.photo.as_ref().is_some_and(may) {
+            return false;
+        }
+        let Some(out) = Out::new(bytes) else { return false };
+        let about = [&[photo::COMES, round][..], &out.about()].concat();
+        let sent = self.send_small(small::PHOTO, &about, now);
+        if sent {
+            let p = self.photo.as_mut().expect("looked at");
+            (p.out, p.sent) = (Some(out), now);
+        }
+        sent
+    }
+
+    /// Theirs, once it is complete.
+    pub fn photo_take(&mut self) -> Option<Vec<u8>> {
+        self.photo.as_mut()?.done.take()
+    }
+
+    fn photo_came(&mut self, b: &[u8], now: Time) {
+        let (first, round) = (b[0], b[1]);
+        let here = self.photo.as_mut().filter(|p| p.round == round);
+        match (first, here) {
+            // Somebody here decides.
+            (photo::ASK, _) => self.hand_on(small::PHOTO, b.to_vec()),
+            // Also without a round here: a question may still be on the screen.
+            (photo::STOP, here) => {
+                if here.is_some() {
+                    self.photo = None;
+                }
+                self.hand_on(small::PHOTO, b.to_vec());
+            }
+            (photo::YES, Some(_)) => self.hand_on(small::PHOTO, b.to_vec()),
+            (photo::SHOWN, Some(p)) => {
+                p.shown.1 = true;
+                self.hand_on(small::PHOTO, b.to_vec());
+            }
+            // The person here has said yes, and there is one at a time.
+            (photo::COMES, Some(p)) if p.shown.1 && p.inc.is_none() && !p.had => p.inc = In::new(&b[2..], now),
+            (photo::HERE, Some(p)) => p.out = None,
+            (photo::MISSING, Some(p)) => {
+                if let Some(out) = &mut p.out {
+                    p.sent = now;
+                    if !out.missing(&b[3..], now) {
+                        self.photo_fails();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn chunk_came(&mut self, round: u8, index: u16, bytes: &[u8], now: Time) {
+        let Some(p) = self.photo.as_mut().filter(|p| p.round == round) else { return };
+        match p.inc.as_mut().map_or(Fit::Not, |i| i.came(index, bytes, now)) {
+            Fit::All => {
+                (p.done, p.had) = (p.inc.take().map(In::take), true);
+                self.photo_says.push(vec![photo::HERE, round]);
+                self.hand_on(small::PHOTO, vec![photo::COMES, round]);
+            }
+            Fit::Wrong => self.photo_fails(),
+            _ => {}
+        }
+    }
+
+    /// Both are told that there is no photo of this round.
+    fn photo_fails(&mut self) {
+        let Some(p) = self.photo.take() else { return };
+        self.photo_says.push(vec![photo::STOP, p.round]);
+        self.hand_on(small::PHOTO, vec![photo::STOP, p.round]);
+    }
+
+    /// What is due for a photo, and the next of its chunks. Only while one is on its way.
+    fn photo_goes(&mut self, now: Time, out: &mut Vec<(Way, Vec<u8>)>) {
+        if let Some(says) = self.photo_says.first().cloned() {
+            if self.send_small(small::PHOTO, &says, now) {
+                self.photo_says.remove(0);
+            }
+        }
+        let Some(p) = &mut self.photo else { return };
+        let late = p.inc.as_ref().is_some_and(|i| now > i.new + photo::PATIENCE)
+            || p.out.as_ref().is_some_and(|o| !o.waits() && now > p.sent + photo::PATIENCE);
+        if late {
+            self.photo_fails();
+            return;
+        }
+        let round = p.round;
+        if let Some(i) = p.inc.as_mut().filter(|i| i.quiet(now)) {
+            match i.ask(now) {
+                Some(ranges) => {
+                    let b = [&[photo::MISSING, round][..], &ranges].concat();
+                    self.send_small(small::PHOTO, &b, now);
+                }
+                None => return self.photo_fails(),
+            }
+        }
+        // Sound and picture go first, and while a queue stands this waits.
+        if !self.fresh.is_empty() || !self.again.is_empty() || self.burst.is_some() || self.control.queue() > 100 * MS {
+            return;
+        }
+        // A quarter of what there is room for at most.
+        let rate = (self.control.rate() / 4.0).max(16_000.0);
+        let to = self.paths[self.path].to;
+        loop {
+            let Some(o) = self.photo.as_mut().and_then(|p| p.out.as_mut()) else { return };
+            o.at = o.at.max(now.saturating_sub(5 * MS));
+            if o.at > now {
+                return;
+            }
+            let Some((index, bytes)) = o.next() else { return };
+            let b = self.packet(&[Part::Chunk { photo: round, index, bytes }], None, 0, self.path, now);
+            let size = b.len() + OUTSIDE;
+            out.push((to, b));
+            if let Some(p) = &mut self.photo {
+                p.sent = now;
+                if let Some(o) = &mut p.out {
+                    o.at += (size as f64 * 8e6 / rate) as Time;
+                }
+            }
         }
     }
 
@@ -1110,6 +1284,9 @@ impl Call {
                 }
             }
             Part::Noted(n) => self.notes.retain(|x| x.0 >= n),
+            Part::Chunk { photo, index, bytes } if talking && !self.rests() => {
+                self.chunk_came(photo, index, &bytes, now)
+            }
             Part::Test { id, answer: false } => {
                 self.answers.push((from, id));
             }
@@ -1397,6 +1574,7 @@ impl Call {
             self.all_ways(&[p], now, &mut out);
         }
         self.paint(now, &mut out);
+        self.photo_goes(now, &mut out);
         out
     }
 
@@ -1449,8 +1627,11 @@ impl Call {
     /// When something is due again, if nothing comes before that.
     pub fn next(&self, now: Time) -> Time {
         let busy = self.burst.is_some() || !self.again.is_empty() || !self.fresh.is_empty();
+        let photo = self.photo.as_ref().and_then(|p| p.out.as_ref()).filter(|o| o.waits());
         if busy {
             self.paced.clamp(now + 200, now + 5 * MS)
+        } else if let Some(o) = photo {
+            o.at.clamp(now + 200, now + 10 * MS)
         } else {
             now + 10 * MS
         }

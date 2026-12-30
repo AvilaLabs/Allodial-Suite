@@ -464,7 +464,7 @@ The session above has the steps for measuring.
 
 ### Doing something together
 
-*React*, *Play* and *Draw* are built. The others aren't yet. One new button in the call opens all of it. Everything runs on the two phones and goes only over the call, sealed like the voice, and none of it needs a library. They come in this order:
+*React*, *Play*, *Draw* and the photo of both are built. The others aren't yet. One new button in the call opens all of it. Everything runs on the two phones and goes only over the call, sealed like the voice, and none of it needs a library. They come in this order:
 
 | | How it works | What it costs |
 |---|---|---|
@@ -513,6 +513,25 @@ says nothing, and then:
 - *Play* works. Moves go only through the conversation, and each takes some seconds, as it does without a call.
 - It is the same for whatever comes later, until both say that they know it.
 
+
+**A photo of both, on the wire.** What the two say about it is small thing 4. Its first byte says what, its second the round, a new one for each question. Numbers have the high byte first.
+
+| First byte | What | After the round |
+|---|---|---|
+| 1 | Ask | |
+| 2 | Yes | The second of the call at which the count begins, 2 bytes |
+| 3 | Stop, or no | |
+| 4 | The count has been on this screen | |
+| 5 | A photo comes | Its size, 4 bytes, and its SHA-256 |
+| 6 | It is here | |
+| 7 | These are missing | How many ranges, 1 byte, then for each the first chunk and how many, 2 bytes each |
+
+The photo itself goes in parts of number 10, each in a packet of its own: the round, which chunk (2 bytes), the length (2 bytes) and the bytes. Every chunk has 1024 bytes and the last one the rest, and a photo has at most 2 MB. Sound and picture go first, the chunks get at most a quarter of what the call has room for, and none go while a queue stands.
+
+- Nothing is taken unless both have shown the count, and no memory is taken for theirs unless the person here has said yes.
+- There is one photo at a time. What doesn't fit its round, its size or its chunks is ignored.
+- The one who waits asks for what is missing at most once a second, and gives up after 10 questions. Nothing new for 20 seconds, a stop, a hold or the end of the call drops all of it.
+- What comes is looked at for its size before it is decoded, and nothing of either photo is written anywhere until somebody taps *Save*.
 
 **What has to be shown by tests before this is used:**
 
@@ -563,7 +582,7 @@ The 95th of 100 sits where the 5 lost of 100 begin, so it falls on one side or t
 | The page for a computer finds out by itself which size it manages | built. Tried with headless Brave on a laptop without video hardware that was busy with other work. With one page and somebody who sends its pictures back, 23 to 29 pictures a second, longest gap 224 ms. With two pages at once and three to five times as many programs waiting as there are processors, 14 a second at 180 lines, and gaps of up to 0.5 s |
 | A part of the phone fails and begins again | built, tried in an emulator with failures made on purpose. Not seen on a phone |
 | Somebody who only sends back what comes | built, tried between two programs and with the emulator |
-| Doing something together | React, Play and Draw built, tried in the simulator or between two test phones in memory, and in an emulator. The rest is designed |
+| Doing something together | React, Play, Draw and the photo of both built, tried in the simulator or between two test phones in memory, and in an emulator. The rest is designed |
 | Going directly | built, tried in the simulator only |
 | Going over the protected connection where UDP is blocked | built, tried between two programs |
 

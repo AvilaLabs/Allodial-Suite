@@ -751,3 +751,39 @@ fn how_long_a_hang_up_takes_beside_drawings() {
     }
     assert!(bad.is_empty(), "{bad:?}");
 }
+
+/// Both send theirs while the pictures go on, on a good line and on one that is small and loses some.
+#[test]
+fn a_photo_of_both() {
+    for (rate, loss) in [(5e6, 0.0), (400e3, 0.03)] {
+        let mut w = World::new(Plan::new(rate, 80 * MS).lossy(loss, 1.0));
+        w.talk(5 * SECOND);
+        let say = |w: &mut World, i: usize, first: u8| {
+            let now = w.now;
+            let b = if first == 2 { vec![2, 1, 0, 9] } else { vec![first, 1] };
+            assert!(w.phones[i].call.small(4, &b, now), "{first}");
+            w.run(SECOND);
+        };
+        say(&mut w, 0, 1);
+        say(&mut w, 1, 2);
+        say(&mut w, 0, 4);
+        say(&mut w, 1, 4);
+        let photos = [vec![1; 200_000], vec![2; 150_000]];
+        for (i, p) in photos.iter().enumerate() {
+            let now = w.now;
+            assert!(w.phones[i].call.photo_send(1, p.clone(), now));
+        }
+        let (from, mut got) = (w.now, [None, None]);
+        while got.iter().any(Option::is_none) && w.now < from + 90 * SECOND {
+            w.run(100 * MS);
+            for i in 0..2 {
+                if let Some(b) = w.phones[1 - i].call.photo_take() {
+                    assert_eq!(b, photos[i]);
+                    got[i] = Some((w.now - from) / MS);
+                }
+            }
+        }
+        println!("{rate} bit/s: after {got:?} ms");
+        assert!(got.iter().all(Option::is_some), "{rate}");
+    }
+}

@@ -108,6 +108,12 @@ pub enum Part {
     },
     /// Everything after this picture is lost here, so a whole one is needed.
     Whole(u32),
+    /// A piece of a photo: its round, which of its chunks, and the bytes.
+    Chunk {
+        photo: u8,
+        index: u16,
+        bytes: Vec<u8>,
+    },
 }
 
 impl Part {
@@ -160,6 +166,13 @@ impl Part {
                 w.byte(9);
                 w.raw(&n.to_be_bytes());
             }
+            Part::Chunk { photo, index, bytes } => {
+                w.byte(10);
+                w.byte(*photo);
+                w.raw(&index.to_be_bytes());
+                w.raw(&(bytes.len() as u16).to_be_bytes());
+                w.raw(bytes);
+            }
         }
     }
 
@@ -207,6 +220,13 @@ impl Part {
             6 => Part::Noted(number(r)?),
             k @ (7 | 8) => Part::Test { id: r.array()?, answer: k == 8 },
             9 => Part::Whole(number(r)?),
+            10 => {
+                let (photo, index, bytes) = (r.byte()?, u16::from_be_bytes(r.array()?), long(r)?);
+                if bytes.is_empty() || bytes.len() > crate::photo::CHUNK {
+                    return None;
+                }
+                Part::Chunk { photo, index, bytes: bytes.to_vec() }
+            }
             _ => return None,
         })
     }
@@ -228,6 +248,7 @@ mod tests {
             Part::Test { id: [3; 8], answer: true },
             Part::Test { id: [4; 8], answer: false },
             Part::Whole(5),
+            Part::Chunk { photo: 7, index: 2047, bytes: vec![8; 1024] },
         ];
         let mut w = Writer::default();
         all.iter().for_each(|p| p.write(&mut w));
