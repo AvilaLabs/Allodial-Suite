@@ -82,7 +82,15 @@ try {
       sh(`am start -W -n ${APP}/.MainActivity`); await sleep(1500);
     }
     await press('Settings', 1500);
-    await until('there is a line for it', async () => { if (find('Recent calls')) return true; sh('input swipe 270 900 270 400 300'); await sleep(600); return false; });
+    // It is touched only once it stands still and is clear of the system's own buttons. Otherwise the touch may go to those, and home.
+    let was = -1;
+    await until('there is a line for it', async () => {
+      const n = find('Recent calls');
+      if (n && n.low < 1080 && n.top === was) return true;
+      was = n ? n.top : -1;
+      if (!n || n.low >= 1080) { sh('input swipe 270 800 270 500 400'); await sleep(600); }
+      return false;
+    });
     await press('Recent calls', 1500);
   };
   await list(); await picture('15-list'); check('the calls are in it', screen().filter((n) => /^(Voice call|Missed call|They|You|No answer)/.test(n.says)).length >= 3, screen().map((n) => n.says));
