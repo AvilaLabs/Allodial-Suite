@@ -37,6 +37,8 @@ const LATER_MOST: usize = 256;
 const SPARE: usize = 32;
 /// How long a new key of somebody may wait for its row, and how much of what it says is kept meanwhile.
 const COMING_DAYS: u64 = 14;
+/// The last byte of a hello to a key that isn't taken yet. Whoever hears it sends their row before anything else.
+const ASKS: u8 = 1;
 const EARLY_MOST: usize = 256 * 1024;
 /// So many pieces that couldn't be fetched are kept in mind, how long it takes at most until one of them is asked for again, and when
 /// that ends.
@@ -287,6 +289,8 @@ struct Coming {
     early: Vec<Vec<u8>>,
     /// They don't know our new key either, so we say hello to theirs. That takes turns with the old one, or a false one could keep us from it.
     turn: bool,
+    /// When something last came over the session.
+    heard: u64,
 }
 
 impl Coming {
@@ -294,7 +298,9 @@ impl Coming {
         let mut w = Writer::default();
         w.raw(&self.key);
         w.raw(&self.renewal);
-        [self.generation.into(), self.counter, self.got, self.since, self.turn.into()].iter().for_each(|n| w.num(*n));
+        [self.generation.into(), self.counter, self.got, self.since, self.turn.into(), self.heard]
+            .iter()
+            .for_each(|n| w.num(*n));
         w.num(self.queue.len() as u64);
         for q in &self.queue {
             w.bytes(&q.bytes);
@@ -311,12 +317,24 @@ impl Coming {
     fn read(b: &[u8]) -> Option<Coming> {
         let mut r = Reader(b);
         let (key, renewal, generation) = (r.array()?, r.array()?, r.num()?.try_into().ok()?);
-        let (counter, got, since, turn) = (r.num()?, r.num()?, r.num()?, r.num()? == 1);
+        let (counter, got, since, turn, heard) = (r.num()?, r.num()?, r.num()?, r.num()? == 1, r.num()?);
         let queue =
             (0..r.num()?).map(|_| Some(Waiting { no: 0, bytes: r.bytes()?.to_vec() })).collect::<Option<_>>()?;
         let early = (0..r.num()?).map(|_| Some(r.bytes()?.to_vec())).collect::<Option<_>>()?;
         let session = if r.byte()? == 1 { Some(Session::read(&mut r)?) } else { None };
-        r.is_empty().then_some(Coming { key, generation, renewal, counter, got, since, session, queue, early, turn })
+        r.is_empty().then_some(Coming {
+            key,
+            generation,
+            renewal,
+            counter,
+            got,
+            since,
+            session,
+            queue,
+            early,
+            turn,
+            heard,
+        })
     }
 
     /// Whether they have heard us, so that rows can go there.
@@ -2665,6 +2683,7 @@ impl Phone {
                 return None;
             }
             let renewal: Renewal = r.array()?;
+            let asks = r.byte() == Some(ASKS);
             let good = |o| !c.many && renews(&o, &c.their_context, generation, &h.from, &renewal);
             if generation <= c.their_generation || !c.owner.is_some_and(good) {
                 return None;
@@ -2672,12 +2691,22 @@ impl Phone {
             let session = (!by_old).then(|| Session::new(h.ratchet, true));
             let queue = VecDeque::from([aside(What::Got { no: 0 }), aside(What::Renewed(None))]);
             let (key, since, early) = (h.from, now, vec![]);
-            return self.comes(
+            let turn = true;
+            self.comes(
                 i,
-                Coming { key, generation, renewal, counter, got, since, session, queue, early, turn: true },
+                Coming { key, generation, renewal, counter, got, since, session, queue, early, turn, heard: now },
                 now,
-            );
+            )?;
+            if asks {
+                self.show_row(i);
+            }
+            return Some(());
         }
+        // The signature of theirs that can stand in between is of the key that is known here already.
+        let asks = match r.byte() {
+            Some(BOTH) => r.array::<96>().and_then(|_| r.byte()) == Some(ASKS),
+            b => b == Some(ASKS),
+        };
         let again = Some((now, self.me.pace * 30));
         let c = &mut self.contacts[i];
         let long_ago = now > c.said + self.me.pace * 30;
@@ -2704,6 +2733,9 @@ impl Phone {
         c.hello = None;
         c.queue.push_front(aside(What::Got { no: c.got_no }));
         c.session = Some(Session::new(h.ratchet, true));
+        if asks {
+            self.show_row(i);
+        }
         self.remind(i, now, random);
         self.touch(i);
         self.tell_wish(i, now, random);
@@ -2744,10 +2776,17 @@ impl Phone {
         let c = &mut self.contacts[i];
         let (Some(row), Some(list)) = (&c.moved, list) else { return };
         let what = aside(What::Renewed(Some(Box::new((list, row.write())))));
-        let queue = c.coming.as_mut().filter(|x| x.is_sure()).map_or(&mut c.queue, |x| &mut x.queue);
+        let (session, queue) = match c.coming.as_mut().filter(|x| x.is_sure()) {
+            Some(x) => (&x.session, &mut x.queue),
+            None => (&c.session, &mut c.queue),
+        };
         // As long as it is on its way, nobody gets it twice.
-        if !queue.iter().any(|w| w.no == 0 && w.bytes.len() == what.bytes.len()) {
-            queue.push_back(what);
+        if !queue.iter().any(Waiting::is_row) {
+            if session.as_ref().is_some_and(Session::is_fresh) {
+                queue.push_front(what);
+            } else {
+                queue.push_back(what);
+            }
         }
         self.touch(i);
     }
@@ -2758,6 +2797,7 @@ impl Phone {
         let Some(x) = &mut c.coming else { return };
         let Some(s) = &mut x.session else { return };
         let Some(b) = s.open(block, now, &mut x.queue, random) else { return };
+        x.heard = now;
         if b.split {
             // They say hello again.
             c.coming = None;
@@ -2827,7 +2867,9 @@ impl Phone {
     fn greet(&mut self, i: usize, now: u64, random: Random) -> Option<(Tag, Vec<u8>)> {
         let c = &self.contacts[i];
         let me = self.me.branch.at(&c.context);
-        let new = c.coming.as_ref().filter(|x| !x.is_sure() && c.answering.is_none());
+        let quiet = now > c.coming.as_ref().map_or(now, |x| x.heard) + self.me.pace * 30;
+        // If nothing comes from that phone any more, it may have been replaced too. The next one still understands what is said to it.
+        let new = c.coming.as_ref().filter(|x| (!x.is_sure() || quiet) && c.answering.is_none());
         let to_new = new.is_some_and(|x| x.turn);
         let known = if to_new { new?.key } else { c.theirs? };
         let mut slot = [0];
@@ -2849,6 +2891,9 @@ impl Phone {
                 w.byte(BOTH);
                 w.raw(&row.renewal());
             }
+            if to_new {
+                w.byte(ASKS);
+            }
             let tag = word_tag(&c.pair, c.first, day, slot);
             let (b, a, r) = say(tag, &c.pair, &[&known], &me, &To { once: None, known }, &w.0, random)?;
             (tag, b, a, r)
@@ -2862,10 +2907,10 @@ impl Phone {
         if c.answering.is_some() {
             (c.pair, c.words_key) = (agreed.pair, agreed.words);
         }
-        if let Some(x) = c.coming.as_mut().filter(|x| !x.is_sure()) {
+        if let Some(x) = c.coming.as_mut().filter(|x| !x.is_sure() || quiet) {
             x.turn = !to_new;
             if to_new {
-                x.queue = VecDeque::from([aside(What::Renewed(None))]);
+                x.queue.clear();
                 x.session = Some(Session::new(ratchet, false));
             } else {
                 c.queue.retain(|w| w.no > 0);

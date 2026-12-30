@@ -9,6 +9,7 @@ use crate::ratchet::{Ratchet, Tag, ROOM, WINDOW};
 use crate::seal::{hash, Random};
 use crate::what::RECORD_MOST;
 use std::collections::{BTreeMap, VecDeque};
+use suite_core::slhdsa;
 use suite_core::wire::{Reader, Writer};
 
 /// How many blocks may be on the way before the first of them is confirmed.
@@ -33,6 +34,11 @@ impl Waiting {
         let mut w = Writer::default();
         w.bytes(record);
         Waiting { no, bytes: w.0 }
+    }
+
+    /// Whether this is the row that says who has signed for our key. Nothing else that isn't numbered is as long.
+    pub fn is_row(&self) -> bool {
+        self.no == 0 && self.bytes.len() > slhdsa::SIGNATURE
     }
 }
 
@@ -113,8 +119,16 @@ impl Session {
         }
     }
 
+    /// Up to where it may be sent. What stands after our row waits until they have it. They don't take anything from a key that they can't check
+    /// yet, and would confirm it all the same.
     fn end(&self, queue: &VecDeque<Waiting>) -> u64 {
-        self.first + queue.iter().map(|w| w.bytes.len() as u64).sum::<u64>()
+        let upto = queue.iter().position(Waiting::is_row).map_or(queue.len(), |i| i + 1);
+        self.first + queue.iter().take(upto).map(|w| w.bytes.len() as u64).sum::<u64>()
+    }
+
+    /// Whether nothing was sent yet, so that something can still go in front.
+    pub fn is_fresh(&self) -> bool {
+        self.next == 0
     }
 
     /// Whether there is something to send, and whether more than a confirmation.
