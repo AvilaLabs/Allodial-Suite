@@ -1140,7 +1140,9 @@ impl App {
         let (mut found, mut generation) = (None, 0);
         for g in 0..GENERATIONS {
             let q = Request::Everyday { wallet: CHAT, generation: g };
-            let Answer::Everyday(old) = device.answer(&q, &mut random)? else { return Err("This isn’t a key.".into()) };
+            let Answer::Everyday(old) = device.answer(&q, &mut random)? else {
+                return Err("This isn’t a key.".into());
+            };
             match away::find(&old, i.settings.pace, &host, clock(), lost).map_err(|e| e.to_string())? {
                 Some(f) => (found, generation) = (Some(f), g),
                 // One that never wrote an address book may lie in between.
