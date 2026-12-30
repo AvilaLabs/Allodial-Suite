@@ -54,8 +54,11 @@ final class Web extends WebView {
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         s.setSupportMultipleWindows(true);
         s.setSupportZoom(false);
-        // Pages of documents are measured in points. Letters of another size would break their lines in other places.
+        // Pages of documents are measured in points. Letters of another size would break their lines in other places, so the whole
+        // page is enlarged instead, by the width that it asks for.
         s.setTextZoom(100);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
         setImportantForAutofill(IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         setOverScrollMode(OVER_SCROLL_NEVER);
         setDefaultFocusHighlightEnabled(false);
@@ -65,6 +68,14 @@ final class Web extends WebView {
         });
         setWebViewClient(new Client());
         setWebChromeClient(new Chrome());
+    }
+
+    /** The viewport of the page. With large letters it is narrower than the screen and scaled up to fill it, as a browser does when it
+     *  zooms. The layouts hold down to 320, so it isn't narrower than that. */
+    String viewport() {
+        android.content.res.Configuration c = on.getResources().getConfiguration();
+        int w = Math.max(320, Math.round(c.screenWidthDp / Math.max(1, Math.min(2, c.fontScale))));
+        return (w < c.screenWidthDp ? "width=" + w : "width=device-width, initial-scale=1") + ", interactive-widget=resizes-content";
     }
 
     /** The words of a key are being typed. The keyboard treats them as a password then, and suggests and keeps nothing. */
@@ -160,7 +171,14 @@ final class Web extends WebView {
         byte[] f = Core.good(Core.FILE, Core.bytes(path), Core.NONE);
         if (f == null) return nothing();
         int a = zero(f, 0), b = zero(f, a + 1);
-        return give(200, new String(f, 0, a), new String(f, a + 1, b - a - 1), new ByteArrayInputStream(f, b + 1, f.length - b - 1));
+        InputStream body = new ByteArrayInputStream(f, b + 1, f.length - b - 1);
+        // The page has its width before anything is drawn.
+        if (path.equals("/")) {
+            String page = new String(f, b + 1, f.length - b - 1, java.nio.charset.StandardCharsets.UTF_8);
+            body = new ByteArrayInputStream(page.replace("width=device-width, initial-scale=1, interactive-widget=resizes-content", viewport())
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        return give(200, new String(f, 0, a), new String(f, a + 1, b - a - 1), body);
     }
 
     private static int zero(byte[] b, int from) {

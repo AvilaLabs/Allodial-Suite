@@ -16,6 +16,7 @@ The page, the engine and the host are all inside the app. There is no open port,
   one, as on the desktop (section 12 there).
 - **The bodies of requests.** WebView doesn't show an app what a request carries, so the worker puts it in a header (`web/phone/send.js`). Large
   files go through in pieces of 1 MB and never as one long text.
+- **Large letters.** If letters are set larger in Android, the whole page is enlarged, as far as it can be while it stays at least 320 wide.
 - **What only an app can do.** The app gives the page one end of a message channel when it has loaded, and only to that address. Choosing where
   to save, the camera, printing, the lock and the icons go through it as short messages, which `MainActivity.heard` lists. There is no
   JavaScript interface that a page could look for.

@@ -19,7 +19,8 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
   });
   function hear(m) {
     if (m.n) { const w = waits.get(m.n); waits.delete(m.n); if (m.why != null) w?.[0]({ why: m.why }); else w?.[0](m); return; }
-    if (m.what === 'hello') { hello = m; if (popped?.phone) popped.phone(); }
+    if (m.what === 'letters') document.querySelector('meta[name=viewport]').content = m.viewport;
+    else if (m.what === 'hello') { hello = m; if (popped?.phone) popped.phone(); }
     else if (m.what === 'back') back();
     else if (m.what === 'go') go_(m.kind);
     else if (m.what === 'given') given(m);
