@@ -25,6 +25,7 @@ fn main() {
             "html" => "text/html; charset=utf-8",
             "js" => "text/javascript",
             "css" => "text/css",
+            "svg" => "image/svg+xml",
             "wasm" => "application/wasm",
             _ => "application/octet-stream",
         };

@@ -3,6 +3,9 @@
 const Meet = {};
 Meet.here = document.currentScript.src;
 
+/** What stands behind the # of a link. */
+Meet.readLink = (s) => { try { const b = Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0)); return b.length === 33 && b[0] < 2 ? b : null; } catch { return null; } };
+
 /** What this browser lacks, in words, or nothing. */
 Meet.lacks = () => {
   if (!window.isSecureContext || !navigator.mediaDevices) return 'A browser gives out the camera and the microphone only on a page with https.';
@@ -39,11 +42,11 @@ Meet.Media = class {
       if (this.joined) kind === 'camera' ? this.film(t, 'camera') : this.listen(t);
     }
   }
-  async join({ engine, url, link, lead, name, least }) {
+  async join({ url, link, lead, name, least }) {
     this.sound ??= new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
     await this.sound.resume();
     await this.sound.audioWorklet.addModule(new URL('card.js', Meet.here));
-    this.put({ start: { engine, url, link, lead, name, least } });
+    this.put({ start: { url, link, lead, name, least } });
     const ear = new AudioWorkletNode(this.sound, 'ear', { numberOfInputs: 0, outputChannelCount: [1] }), a = new MessageChannel();
     ear.port.postMessage(a.port1, [a.port1]); this.put({ ear: a.port2 }, [a.port2]); ear.connect(this.sound.destination);
     this.mouth = new AudioWorkletNode(this.sound, 'mouth', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });

@@ -137,8 +137,8 @@ function tell() {
   postMessage({ state: { seat: line.seat, number: line.number, open: line.open, leads: line.leads, free: line.free, thin: !!line.thin, lost: !!line.lost, name: line.name, ...line.mine, people, waiting: [...line.waiting].filter(([, w]) => !w.in).map(([n, w]) => ({ n, name: w.name })) } });
 }
 const does = {
-  async start({ engine, url, link, lead, name, least }) {
-    const ask = await Meet.engine(engine);
+  async start({ url, link, lead, name, least }) {
+    const ask = await Meet.engine(await (await fetch(new URL('engine.wasm', location.href))).arrayBuffer());
     chip = await VideoEncoder.isConfigSupported({ codec: NAMES[2], width: 1280, height: 720, bitrate: 1.5e6, framerate: 30, hardwareAcceleration: 'prefer-hardware' }).then((r) => r.supported, () => false);
     const reads = await VideoDecoder.isConfigSupported({ codec: NAMES[2] }).then((r) => r.supported, () => false);
     line = new Meet.Line({ ask, url, link, lead, name, least, kept: (n) => postMessage({ kept: n }), on: {
@@ -150,11 +150,13 @@ const does = {
   },
   mouth, ear: (port) => { ear = port; port.onmessage = ({ data }) => postMessage(data); },
   camera: (r) => reads(r, camera), screen: (r) => reads(r, screen), cameraFrame: camera, screenFrame: screen,
-  mute: (yes) => { muted = yes; line.set({ mic: !yes }); },
-  set: (what) => line.set(what),
+  mute: (yes) => { muted = yes; line?.set({ mic: !yes }); },
+  set: (what) => line?.set(what),
   canvas: ([seat, stream, canvas]) => { const k = key(seat, stream); eyes.get(k)?.end(); if (canvas) eyes.set(k, new Eye(seat, stream, canvas)); else eyes.delete(k); },
-  want: (pairs) => line.want(pairs),
+  want: (pairs) => line?.want(pairs),
   call: ([what, ...args]) => line?.[what](...args),
   numbers: () => postMessage({ numbers: [...eyes.values()].map((e) => { const r = [e.seat, e.stream, e.count, Math.round(e.longest), e.canvas.width]; e.count = 1; e.longest = 0; return r; }), sends: [...films.values()].map((f) => [f.stream, f.on, Math.round(f.bits)]) }),
 };
-onmessage = ({ data }) => { for (const [k, v] of Object.entries(data)) Promise.resolve(does[k](v)).catch((e) => postMessage({ failed: `${k}: ${e.message}` })); };
+// What the page wants before the keys are there waits for them.
+let begun = null;
+onmessage = ({ data }) => { for (const [k, v] of Object.entries(data)) (k === 'start' ? (begun = does.start(v)) : /mute|set|call|want|numbers/.test(k) ? Promise.resolve(begun).then(() => does[k](v)) : Promise.resolve(does[k](v))).catch((e) => postMessage({ failed: `${k}: ${e.message}` })); };

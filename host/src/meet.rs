@@ -3,26 +3,30 @@
 //!
 //! What each message is, the number in its first byte. From a browser:
 //!
-//!     0 hello      room (16), a number of its own that it comes back with (16), the leader's word (32) if it has it
-//!     1 to one     seat, bytes
-//!     2 to all     stream, flags, 1 if this is the last part, bytes
-//!     3 I want     seat and stream, as often as needed. Voice and words always come
-//!     4 a place    who, and the seat for them, or 255 to send them away. Only for who leads
-//!     5 arrived    how many bytes have come in all (8)
-//!     6 whole      seat, stream: I need a whole picture
-//!     7 goodbye
-//!     8 I lead     the leader's word (32)
-//!     10 voice     the hello of a connection for voice alone: room (16), the same number of its own (16)
+//! ```text
+//! 0 hello      room (16), a number of its own that it comes back with (16), the leader's word (32) if it has it
+//! 1 to one     seat, bytes
+//! 2 to all     stream, flags, 1 if this is the last part, bytes
+//! 3 I want     seat and stream, as often as needed. Voice and words always come
+//! 4 a place    who, and the seat for them, or 255 to send them away. Only for who leads
+//! 5 arrived    how many bytes have come in all (8)
+//! 6 whole      seat, stream: I need a whole picture
+//! 7 goodbye
+//! 8 I lead     the leader's word (32)
+//! 10 voice     the hello of a connection for voice alone: room (16), the same number of its own (16)
+//! ```
 //!
 //! To a browser:
 //!
-//!     0 here       your number, and for each of the others the number and 1 if they are away
-//!     1 from one   who, bytes
-//!     2 to all     who, stream, flags, 1 for the first part + 2 for the last one, bytes
-//!     3 send       stream, and 0 nobody wants it, 1 somebody does, 2 send a whole picture
-//!     4 somebody   who, and 0 went, 1 came, 2 is away, 3 is back, 4 has another number now, which follows
-//!     5 notice     1 only voice for the rest of the month, 2 you were sent away, 3 it is full, 4 there is no such meeting, 5 pictures again
-//!     6 arrived    how many bytes have come in all since the hello (8), so that a browser knows how late its own line is
+//! ```text
+//! 0 here       your number, and for each of the others the number and 1 if they are away
+//! 1 from one   who, bytes
+//! 2 to all     who, stream, flags, 1 for the first part + 2 for the last one, bytes
+//! 3 send       stream, and 0 nobody wants it, 1 somebody does, 2 send a whole picture
+//! 4 somebody   who, and 0 went, 1 came, 2 is away, 3 is back, 4 has another number now, which follows
+//! 5 notice     1 only voice for the rest of the month, 2 you were sent away, 3 it is full, 4 there is no such meeting, 5 pictures again
+//! 6 arrived    how many bytes have come in all since the hello (8), so that a browser knows how late its own line is
+//! ```
 //!
 //! A connection stands still for a moment when a packet of it is lost. So everybody has two more for voice alone, and each voice goes over both.
 //! What comes first counts. A voice begins with twelve bytes that only ever rise (`Meeting::seal`), so the second one is known by them.
