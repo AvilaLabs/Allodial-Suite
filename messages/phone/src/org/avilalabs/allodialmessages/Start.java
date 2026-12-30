@@ -59,6 +59,8 @@ final class Start extends Page {
     private static boolean fresh, seen;
     /** What Drive gave instead of words, or null. */
     private static byte[] given;
+    /** The key is on a signing device, so there are no words. */
+    private static boolean device;
 
     Start(MainActivity on) {
         super(on);
@@ -682,6 +684,7 @@ final class Start extends Page {
     private void create() {
         if (busy) return;
         given = null;
+        device = false;
         if (fresh && !words.isEmpty()) {
             go(this::written);
             return;
@@ -815,6 +818,7 @@ final class Start extends Page {
 
     private void typed() {
         given = null;
+        device = false;
         Typing.ready(on, () -> go(this::type));
     }
 
@@ -904,6 +908,10 @@ final class Start extends Page {
             go(draft.code.isEmpty() ? this::connect : this::names);
             return;
         }
+        if (device) {
+            signer(null);
+            return;
+        }
         busy = true;
         String w = words;
         byte[] part = given;
@@ -971,16 +979,16 @@ final class Start extends Page {
             if (busy) return;
             String w = words, d = days.getText().toString().trim();
             Draft x = draft;
+            if (device) {
+                signer(d.isEmpty() ? "0" : d);
+                return;
+            }
             busy = true;
             on.hideKeys();
             on(go[0], false);
             on.act(() -> attempt(() -> {
                 var r = Core.json("back", w, x.code, pace(), "", d.isEmpty() ? "0" : d);
-                JSONArray out = r.optJSONArray("left_out");
-                int k = r.optInt("contacts");
-                left = (k == 0 ? "Your contact list is empty." : k == 1 ? "1 contact restored." : k + " contacts restored.")
-                    + (out == null || out.length() == 0 ? "" : " " + out.length()
-                    + " more were left out because their details changed after you added them.");
+                left = restored(r.optInt("contacts"), r.optJSONArray("left_out"));
                 ForApp.keep(on, w);
                 return x.invitation ? Core.json("accept", x.code, x.them, x.scanned && x.met ? 1 : 0).optInt("n") : 0;
             }), r -> ended(r, () -> {
@@ -992,6 +1000,19 @@ final class Start extends Page {
     }
 
     private String left = "";
+
+    private static String restored(int k, JSONArray out) {
+        return (k == 0 ? "Your contact list is empty." : k == 1 ? "1 contact restored." : k + " contacts restored.")
+            + (out == null || out.length() == 0 ? "" : " " + out.length() + " more were left out because their details changed after you added them.");
+    }
+
+    private void signer(String days) {
+        Signer.start(on, draft, days, (n, wrong, s) -> {
+            if (s.has("restored")) left = restored(s.optInt("restored"), s.optJSONArray("restored_left_out"));
+            if (n == BEFORE) go(this::before);
+            else ended(new Result(n, wrong), () -> go(() -> failed(wrong)));
+        });
+    }
 
     private static final int BEFORE = -1;
 
@@ -1019,6 +1040,7 @@ final class Start extends Page {
             boolean made = fresh, from = given != null;
             words = drawing = "";
             given = null;
+            device = false;
             fresh = seen = false;
             Draft.drop(on);
             draft = new Draft();

@@ -843,7 +843,7 @@ final class People extends Page {
 
         @Override View make() {
             LinearLayout c = plain("Good to know");
-            boolean own = on.state().optBoolean("own");
+            boolean own = on.state().optBoolean("own"), signer = on.state().optBoolean("signer");
             for (String s : new String[] {
                 Stay.mode(on) == Stay.OFF
                     ? "You only get messages while the app is open. The server can see when you\'re online."
@@ -851,7 +851,7 @@ final class People extends Page {
                         + "connected."
                     : "You get messages while the app is closed. The server can see when your phone is connected and when you send "
                         + "something.",
-                own ? "If your phone is hacked, the attacker can read your messages. If you enter your key on it, they can get that too."
+                own && !signer ? "If your phone is hacked, the attacker can read your messages. If you enter your key on it, they can get that too."
                     : "If your phone is hacked, the attacker can read your messages. They can\'t get the key on your signing device.",
                 "The other person can share your messages or take screenshots, even of disappearing ones.",
                 own ? "Anyone who has your key can act as you. The app doesn’t store it."
