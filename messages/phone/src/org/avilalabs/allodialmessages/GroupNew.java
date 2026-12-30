@@ -343,4 +343,80 @@ final class GroupNew extends Page {
             });
         }
     }
+
+    // -- the invitation
+
+    /** Somebody asks us into their group. */
+    static final class Invitation extends Page {
+        private final int from;
+        private final String id;
+        private LinearLayout c;
+        private boolean done;
+
+        Invitation(MainActivity on, int from, String id) {
+            super(on);
+            this.from = from;
+            this.id = id;
+        }
+
+        @Override View make() {
+            c = plain("");
+            c.removeViewAt(c.getChildCount() - 1);
+            JSONObject it = find(on.state());
+            if (it == null) return Look.scroll(c);
+            JSONObject p = Person.find(on.state(), from);
+            String title = it.optString("title"), who = it.optString("from");
+            JSONArray names = it.optJSONArray("people");
+            List<JSONObject> all = new ArrayList<>();
+            for (int i = 0; names != null && i < names.length(); i++) {
+                try {
+                    all.add(new JSONObject().put("name", names.optString(i)));
+                } catch (JSONException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+            Face f = new Face(on);
+            f.set(several(title, all));
+            big(on, c, f);
+            TextView t = Look.title(on, title);
+            t.setGravity(Gravity.CENTER);
+            Look.add(c, t, 14);
+            say(c, who + " invites you to this group.", 6).setGravity(Gravity.CENTER);
+            Look.heading(c, "Who is in it", 24);
+            LinearLayout k = Look.card(c, 0);
+            for (JSONObject x : all) {
+                String name = x.optString("name");
+                boolean theirs = name.equals(who) && p != null, checked = theirs && (p.optBoolean("met") || p.optBoolean("compared"));
+                person(k, theirs ? p : x, name, theirs ? "Invites you. Your contact" : null, checked ? Look.text(on, "Checked", 13.5f, R.color.accent) : null, null);
+            }
+            String me = on.state().optString("name");
+            TextView note = say(c, "They will see the name you go by" + (me.isEmpty() ? "" : ", " + me + ",") + " and what you write there. You won't see what was written before you joined.", 18);
+            note.setTextSize(14.5f);
+            TextView join = Look.pill(on, Look.FULL, "Join", () -> {
+                if (done) return;
+                done = true;
+                on.act(() -> Core.json("group-yes", from, id, me).optInt("n"), n -> {
+                    on.only(new People(on));
+                    on.push(new Talk(on, n));
+                }, why -> {
+                    done = false;
+                    on.tell(why);
+                });
+            });
+            Look.add(c, join, 22);
+            Look.add(c, Look.pill(on, Look.PLAIN, "No, thanks", () -> {
+                if (done) return;
+                done = true;
+                on.act(() -> Core.run("group-no", from, id), r -> on.back());
+            }), 6);
+            return Look.scroll(c);
+        }
+
+        private JSONObject find(JSONObject s) {
+            JSONArray all = s.optJSONArray("invitations");
+            for (int i = 0; all != null && i < all.length(); i++)
+                if (all.optJSONObject(i).optString("id").equals(id)) return all.optJSONObject(i);
+            return null;
+        }
+    }
 }

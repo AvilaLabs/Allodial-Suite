@@ -757,8 +757,8 @@ final class People extends Page {
 
     static void open(MainActivity on, JSONObject p) {
         String s = p.optString("standing");
-        on.push(s.equals("invited") || s.equals("expired") || s.equals("used") ? new Person(on, p.optInt("n"))
-            : new Talk(on, p.optInt("n")));
+        on.push(p.has("invite") ? new GroupNew.Invitation(on, p.optInt("n"), p.optString("invite"))
+            : s.equals("invited") || s.equals("expired") || s.equals("used") ? new Person(on, p.optInt("n")) : new Talk(on, p.optInt("n")));
     }
 
     /** The server, with its code for others and for the piece of paper with the words. */
