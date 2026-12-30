@@ -520,6 +520,7 @@ for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => { clea
 
 function status() {
   if (S.tape) return;
+  Servers.says();
   const all = [...S.files.values()], n = uploading().length;
   const wrong = all.filter((f) => cur(f) && !cur(f).gone && f.sync.state === 'stuck'), two = all.filter((f) => f.clash && !cur(f).gone);
   const key = S.over && h('button', { class: 'alert stuck', onclick: () => { newer = null; newKeyThere(true); } }, 'Use it');

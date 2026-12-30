@@ -57,6 +57,7 @@ const Servers = (() => {
   function section(sizes) {
     if (!can()) return null;
     look();
+    last = sizes;
     const p = is(), box = (title, text, act, ...more) => h('div', { class: 'holds' }, h('div', { class: 'holds-says' }, h('div', {}, h('h2', {}, title), [text].flat().filter(Boolean).map((t) => h('p', {}, t))), act), ...more.filter(Boolean));
     const parts = [['Files', sizes.files, 'files'], ['Old versions', sizes.old, 'old'], ['Deleted files', sizes.gone, 'gone']];
     if (p.next?.begun) return moving(p, box);
@@ -80,6 +81,13 @@ const Servers = (() => {
         [`Keep everything on this ${IT} too`, () => near(!p.near), p.near],
       ]) }, 'Change')),
       free != null && bar(parts, free, full.limit));
+  }
+
+  let last = null;
+  /** What the box says is made anew whenever the line at the bottom is, so that both say the same. Its buttons stay, as a menu may be open. */
+  function says() {
+    const old = S.view === 'storage' && $('.holds-says > div'), now = old && last && section(last)?.querySelector('.holds-says > div');
+    if (now && now.textContent !== old.textContent) old.replaceWith(now);
   }
 
   function moving(p, box) {
@@ -247,5 +255,5 @@ const Servers = (() => {
   const connection = () => (away() ? `Your files are on your server at ${address(is().server)}. It gets everything encrypted, and never sees what your files are or what they are called. It can see the address that you connect from and when.`
     : `Nothing leaves this ${IT}. ${Phone ? 'Drive' : 'A program here'} keeps everything encrypted.`);
 
-  return { can, away, status, section, sheet, entry, first, chosen, stranger, changed, connection, address };
+  return { can, away, status, says, section, sheet, entry, first, chosen, stranger, changed, connection, address };
 })();
