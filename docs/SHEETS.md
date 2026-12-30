@@ -241,7 +241,7 @@ Everything that comes from a file or is pasted is shown as text and never as mar
 there is a limit on how much a formula may work out, on how far apart cells may lie, and on how large an Excel file may become when it
 is unpacked. Such a file gives a message.
 
-A sheet with 20,000 rows of five cells, three of them formulas, opens in about 1.0 s, what you type shows after about 18 ms, and the page then holds 44 MB. `PROGRAMS.md` says how that was measured.
+A sheet with 20,000 rows of five cells, three of them formulas, opens in about 0.4 s the first time and 0.15 s after that. What you type shows after about 18 ms, and the page then holds 44 MB. The table in `PROGRAMS.md` is from before a formula that goes down a column was read only once, so it has 1.0 s for the first opening.
 
 
 ## Edits while a filter is on
