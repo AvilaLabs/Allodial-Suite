@@ -13,7 +13,7 @@ const S = {
   view: 'files', folder: null, kind: null, layout: 'pictures', sort: 'name', sortApp: 'when', down: false, query: '',
   picked: new Set(), last: null,
   time: Infinity, tape: null, keep: 30, who: real ? null : '7a1f30c95be2486d11f07ac3942e6b58d0c7e19f',
-  online: true, ready: !real, safe: true, trouble: null,
+  online: true, ready: !real, safe: !real, trouble: null,
 };
 
 const now = () => Date.now();

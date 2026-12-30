@@ -65,5 +65,9 @@ await live('server-taken', 7485, async (w) => {
     await b.js(`go('files')`); await a.js(`go('files')`); await w.until('both have the same', async () => (await a.names()).length === 4 && (await b.names()).length === 4, 90000); w.check('the texts', await textOf(a, 'From two.txt') === 'two' && await textOf(b, 'Later.txt') === 'later' && await b.js(`(async()=>{const f=[...S.files.values()].find((f)=>cur(f).name==='Large.bin');return (await real.blob(cur(f))).size})()`) === 3000000);
     await locked(a); await w.until('there the lock-out works', async () => /is locked out/.test(await box(a)), 60000); await press(a, 'Done'); await w.until('under the third key', () => a.js('S.number===2')); const again = await names(A, 2, THIEF); w.check('and the one after it is named already', again[0] === 403, again);
 
+    // nothing is called safe before that is known
+    await a.c('Page.addScriptToEvaluateOnNewDocument', { source: `window.feet=new Set();setInterval(()=>{const f=document.querySelector('#foot');if(f)feet.add(f.textContent)},5)` });
+    two.p.kill('SIGSTOP'); await a.load(); await eyes(a); await is(a, 'Welcome back', 40000); await a.js(`(()=>{const f=$('dialog .secret');f.value='four quiet hedgehogs';f.dispatchEvent(new Event('input'))})()`); await press(a, 'Open'); await sleep(6000);
+    const feet = await a.js(`[...feet]`); two.p.kill('SIGCONT'); w.check('without an answer it says nothing about safe', feet.length > 1 && !feet.some((x) => /is safe|Saved/.test(x)), feet); await w.until('and says it when it knows', async () => /Everything is safe/.test(await foot(a)), 60000);
   } finally { for (const { pid } of others) try { process.kill(pid, 'SIGKILL'); } catch {} }
 });
