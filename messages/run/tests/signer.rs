@@ -179,7 +179,8 @@ fn set_up_and_restored_with_a_device() {
     let s = call(&new, &["back-signer", &at, "1", "", "0"]).unwrap();
     let (all, s) = walk(&new, s);
     assert_eq!(all, ["everyday 67726584 1", "everyday 67726584 2", "everyday 83696576 1"], "{s}");
-    assert!(s.contains("\"ready\":true") && s.contains("\"restored\":"), "{s}");
+    // A book with him in it is written only in the next six minutes, too long to wait here, so there is nobody to tell of the new key.
+    assert!(s.contains("\"ready\":true") && s.contains("\"restored\":0,"), "{s}");
     new.stop();
 
     // Somebody who goes straight to restoring is asked for every generation.
