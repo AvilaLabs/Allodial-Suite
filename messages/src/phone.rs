@@ -2432,7 +2432,10 @@ impl Phone {
         let Some(b) = s.open(block, now, &mut c.queue, random) else { return };
         if !was_sure {
             c.hello = None;
-            c.answering = None;
+            if c.answering.take().is_some() {
+                // From now on their hellos have to be known here, like the one from a new phone of theirs.
+                self.tags_for = None;
+            }
         }
         if b.split && c.hello.is_none() {
             c.hello = Some((now, self.me.pace * 30));
@@ -2486,6 +2489,7 @@ impl Phone {
             What::Used => {
                 if c.owner.is_none() && !c.first {
                     (c.used, c.hello, c.session, c.answering) = (true, None, None, None);
+                    self.tags_for = None;
                 }
                 return;
             }

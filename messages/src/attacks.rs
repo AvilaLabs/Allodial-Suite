@@ -278,6 +278,26 @@ fn a_second_new_phone_finds_everybody_and_is_heard() {
     }
 }
 
+/// Somebody else writes just when Ben's answer is on its way, as it happens all the time on a host with a few people.
+#[test]
+fn a_new_phone_is_heard_though_somebody_else_wrote_while_they_met() {
+    let h = host();
+    let (mut a, mut b, mut c) = (One::new(1, &h), One::new(2, &h), One::new(3, &h));
+    let (_, k) = meet(&mut a, &mut b);
+    b.turn();
+    turns(&mut [&mut c, &mut b], 2);
+    turns(&mut [&mut a, &mut b, &mut c], 20);
+    for _ in 0..3 {
+        *h.time.lock().unwrap() += 600;
+        turns(&mut [&mut a, &mut b, &mut c], 4);
+    }
+    a = new_phone(&a, 1);
+    let n = a.phone.lock().unwrap().contacts[0].n;
+    a.say(n, "from the new phone");
+    turns(&mut [&mut a, &mut b, &mut c], 60);
+    assert!(b.texts(k).contains(&(false, "from the new phone".into())), "{:?}", b.texts(k));
+}
+
 #[test]
 fn a_book_of_somebody_else_isnt_taken_for_ours() {
     let h = host();
