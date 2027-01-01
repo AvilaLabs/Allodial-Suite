@@ -215,8 +215,11 @@ impl Phone {
     }
 
     pub(crate) fn took_back(&mut self, i: usize, to: &Id, clock: u64) {
-        let good = |e: &&Entry| {
-            !e.mine && matches!(e.what(), Some(What::Text { .. } | What::File { .. })) && in_time(e, clock, TAKE_TIME)
+        let good = |e: &&Entry| match e.what() {
+            Some(What::Text { .. } | What::File { .. }) => !e.mine && in_time(e, clock, TAKE_TIME),
+            // An invitation to a group can be taken back for as long as it isn't answered.
+            Some(What::Invite { .. }) => !e.mine,
+            _ => false,
         };
         if self.contacts[i].entry(to).filter(good).is_some() {
             self.empty(i, to);

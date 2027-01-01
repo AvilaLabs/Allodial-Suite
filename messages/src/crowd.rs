@@ -635,7 +635,7 @@ impl Crowd {
         g.state().members.iter().filter(there).map(|m| m.id).collect()
     }
 
-    fn all_have(&self, e: &Entry) -> bool {
+    pub(crate) fn all_have(&self, e: &Entry) -> bool {
         e.among.as_ref().is_some_and(|a| self.meant(e).iter().all(|m| a.had.contains_key(m)))
     }
 
@@ -647,7 +647,8 @@ impl Crowd {
     pub(crate) fn state(&self, e: &Entry) -> State {
         if !self.at_host(e) {
             State::OnItsWay
-        } else if self.all_have(e) {
+        } else if self.all_have(e) && e.among.as_ref().is_some_and(|a| !a.had.is_empty()) {
+            // With nobody to go to, it isn't delivered to anybody.
             State::Arrived
         } else {
             State::AtHost
@@ -1566,6 +1567,12 @@ impl Phone {
         }
         let (id, clock) = (change_id(id), word.clock);
         if !c.find.contains_key(&id) {
+            // Whoever was in it and is out isn't invited any more, also if somebody else brought them in.
+            if let Some(k) = w.known.get(&who).filter(|_| matches!(kind, 2 | 5)) {
+                if w.asked.get(k).is_some_and(|m| m.is_none_or(|m| m == who)) {
+                    w.asked.remove(k);
+                }
+            }
             let what = What::Changed { by, kind, who, text };
             let r = Record { id, no: 0, before: 0, clock, at: (clock >> CLOCK_SECOND).min(now), what };
             let among = Some(Box::new(Among { by, ..Default::default() }));
@@ -1669,6 +1676,38 @@ impl Phone {
         let r = self.push(k, What::Invite { group, title, people }, now, random);
         self.insert(k, Entry::new(&r, true, now));
         Ok(r.id)
+    }
+
+    /// Those whom we invited and who aren't in it: not now, and not as whom they said yes. Only this phone knows it.
+    pub fn waiting(&self, n: u32) -> Vec<u32> {
+        let Some(w) = self.crowd(n).filter(|w| w.left.is_none()) else { return vec![] };
+        let Some(s) = w.group().filter(|g| g.is_member()).map(Group::state) else { return vec![] };
+        let there = |m: &Mid| s.member(m).is_some();
+        let came = |m: Mid| there(&m) || s.ended.iter().any(|e| e.id == m);
+        let brought = |k: u32| w.known.iter().any(|(m, x)| *x == k && there(m));
+        w.asked.iter().filter(|(k, m)| !m.is_some_and(came) && !brought(**k)).map(|a| *a.0).collect()
+    }
+
+    /// Forgets that they were asked, so that a yes that comes later doesn't count, and takes the invitation back.
+    pub fn cancel_invite(&mut self, n: u32, who: u32, now: u64, random: Random) -> Result<(), Problem> {
+        let i = self.here(n)?;
+        let w = self.contacts[i].crowd.as_mut().ok_or("This isn’t a group.")?;
+        let came = w.asked.remove(&who).flatten();
+        w.welcomes.remove(&who);
+        let Some(g) = w.group.as_mut() else { return Ok(()) };
+        // Their yes may be here already, and not said to the others yet.
+        g.unwish(|a| matches!(a, Act::Add(c) if Some(c.id()) == came));
+        let group = *g.id();
+        self.touch(i);
+        let Ok(k) = self.at(who) else { return Ok(()) };
+        let ours = |e: &&Entry| e.mine && matches!(e.what(), Some(What::Invite { group: g, .. }) if *g == group);
+        let all: Vec<Id> = self.contacts[k].log.values().filter(ours).map(|e| e.id).collect();
+        for id in all {
+            self.empty(k, &id);
+            let r = self.push(k, What::TakeBack { to: id }, now, random);
+            self.insert_change(k, &id, &r, now);
+        }
+        Ok(())
     }
 
     /// Says yes to an invitation. `name` is what the others see.

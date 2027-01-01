@@ -75,9 +75,8 @@ final class Group extends Page {
             else red(k, "Delete group and messages", () -> Person.remove(on, p));
             return in;
         }
-        int people = g.optInt("people");
         String about = g.optString("about");
-        say(in, (people == 1 ? "1 person" : people + " people") + (about.isEmpty() ? "" : ". " + about), 6).setGravity(Gravity.CENTER);
+        say(in, count(g) + (about.isEmpty() ? "" : ". " + about), 6).setGravity(Gravity.CENTER);
         tools(in, p);
         members(in, g);
         pinned(in, g);
@@ -154,6 +153,14 @@ final class Group extends Page {
         to.addView(b, q);
     }
 
+    /** How many are in it, and how many we invited who aren't. */
+    static String count(JSONObject g) {
+        int people = g.optInt("people");
+        JSONArray waiting = g.optJSONArray("waiting");
+        String in = people == 1 ? "Only you" : people + " people";
+        return waiting == null ? in : in + (people == 1 ? ". " : ", ") + waiting.length() + " invited";
+    }
+
     /** Their picture, as far as we know them. */
     static JSONObject face(MainActivity on, JSONObject member) {
         JSONObject known = member.has("contact") ? Person.find(on.state(), member.optInt("contact")) : null;
@@ -196,12 +203,35 @@ final class Group extends Page {
             GroupNew.person(k, face(on, m), me ? m.optString("name") + " (you)" : m.optString("name"), more, end,
                 me ? null : () -> on.push(new Member(on, n, m.optString("id"))));
         }
+        JSONArray waiting = g.optJSONArray("waiting");
+        HashSet<Integer> asked = new HashSet<>();
+        for (int i = 0; waiting != null && i < waiting.length(); i++) {
+            int who = waiting.optJSONObject(i).optInt("n");
+            JSONObject p = Person.find(on.state(), who);
+            if (p == null) continue;
+            asked.add(who);
+            GroupNew.person(k, p, People.name(p), "Invited", null, () -> invited(who, People.name(p)));
+        }
         if (g.optJSONObject("buttons").optBoolean("add"))
             Look.line(k, R.drawable.i_plus, "Add people", null, null, () -> {
-                HashSet<Integer> there = new HashSet<>();
+                HashSet<Integer> there = new HashSet<>(asked);
                 for (int i = 0; all != null && i < all.length(); i++) there.add(all.optJSONObject(i).optInt("contact"));
                 on.push(new GroupNew(on, n, there));
             });
+    }
+
+    /** Somebody who was invited and hasn't joined. */
+    private void invited(int who, String name) {
+        Sheet s = new Sheet(on, name);
+        Look.add(s.in, Look.text(on, "They haven’t joined yet.", 14.5f, R.color.mid), 8);
+        Look.add(s.in, Look.pill(on, Look.SOFT, "Invite again", () -> {
+            s.close();
+            on.act(() -> Core.run("group-invite", n, who), r -> on.tell("Invitation sent."), on::tell);
+        }), 14);
+        Look.add(s.in, Look.pill(on, Look.PLAIN, "Cancel invitation", () -> {
+            s.close();
+            on.command("group-uninvite", n, who);
+        }), 4);
     }
 
     private void picture(boolean has) {

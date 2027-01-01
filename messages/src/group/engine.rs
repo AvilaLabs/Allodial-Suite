@@ -1201,6 +1201,12 @@ impl Group {
         self.mark_dirty("main");
     }
 
+    /// Takes back what wasn't said yet.
+    pub fn unwish(&mut self, which: impl Fn(&Act) -> bool) {
+        self.wishes.retain(|w| !which(&w.act));
+        self.mark_dirty("main");
+    }
+
     /// Whether it is so already.
     fn is_so(&self, a: &Act) -> bool {
         let s = self.state();

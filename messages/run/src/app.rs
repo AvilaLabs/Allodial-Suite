@@ -980,6 +980,10 @@ impl App {
                 let id = change(&s, |p, now| p.invite_into(n, who, now, r))?;
                 Ok(object(|j| j.put("id", &hexed(&id))).into_bytes())
             }
+            "group-uninvite" => {
+                let (n, who) = (a.num()?, a.num()?);
+                change(&s, |p, now| p.cancel_invite(n, who, now, r)).map(ok)
+            }
             "group-yes" => {
                 let (from, id, name) = (a.num()?, a.id()?, a.text()?);
                 let n = change(&s, |p, now| {

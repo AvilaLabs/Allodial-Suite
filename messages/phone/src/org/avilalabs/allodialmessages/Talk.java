@@ -350,18 +350,19 @@ final class Talk extends Page {
         name.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, p.optBoolean("muted") ? small(R.drawable.i_mute) : null, null);
         name.setCompoundDrawablePadding(dp(5));
         int people = p.optInt("people");
-        under.setText(gone > 0 ? "Messages disappear after " + timeName(gone) : group() && people > 0 ? people == 1 ? "1 person" : people + " people" : People.standing(p));
+        under.setText(gone > 0 ? "Messages disappear after " + timeName(gone) : group() && people > 0 ? Group.count(p) : People.standing(p));
         String st = p.optString("standing");
+        boolean nobody = group() && people == 1 && p.has("waiting");
         String trouble = alone() ? "" : !s.optBoolean("online") && !s.optString("trouble").equals("not connected yet") ? "No connection. "
             + "Messages will send when you’re back online."
             : st.equals("copied") ? "Someone else is using your key. Tap the name." : p.optBoolean("second") && !p.optBoolean("compared")
             && !p.optBoolean("met") ? "Two people answered your invitation. Tap the name." : st.equals("waiting") ? p.optBoolean("asked") ? "Request sent. An admin has to let you "
                 + "in." : "Waiting for the person who invited you to come online."
             : st.equals("out") ? "You’re not in this group." : closed() ? "Only admins can write here." : Later.waits(n) ? "Your messages "
-                + "will send when it’s ready." : "";
+                + "will send when it’s ready." : nobody ? "No one has joined yet. They’ll only see what you write after they join." : "";
         if (!trouble.contentEquals(bar.getText())) bar.setText(trouble);
         // Red is for what is wrong, and to wait or to be out isn't.
-        bar.setTextColor(on.getColor(st.equals("waiting") || st.equals("out") || closed() ? R.color.dim : R.color.red));
+        bar.setTextColor(on.getColor(st.equals("waiting") || st.equals("out") || closed() || trouble.startsWith("No one") ? R.color.dim : R.color.red));
         bar.setVisibility(trouble.isEmpty() ? View.GONE : View.VISIBLE);
         offer(p, st);
         // Nobody can write who isn't in it.

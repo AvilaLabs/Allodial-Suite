@@ -7,7 +7,7 @@
 //! moves, and after a few messages it would know the two. The message also goes through the lane like any other, and is confirmed there.
 
 use crate::bell::MARK;
-use crate::phone::{Contact, Phone, Standing, State, SELF};
+use crate::phone::{Contact, Phone, Standing, SELF};
 use crate::seal::Random;
 use crate::talk::Session;
 use crate::what::What;
@@ -188,8 +188,8 @@ impl Phone {
     /// After a new start of the program. Whatever they haven't confirmed and isn't old may not have been rung for.
     pub fn wake_knocks(&mut self, now: u64) {
         for c in &self.contacts {
-            if c.crowd.is_some() {
-                let new = |e: &&crate::phone::Entry| e.mine && e.at + OLD > now && c.state(e) != State::Arrived;
+            if let Some(w) = &c.crowd {
+                let new = |e: &&crate::phone::Entry| e.mine && e.at + OLD > now && !(w.at_host(e) && w.all_have(e));
                 let own = c.log.values().filter(new).filter(|e| e.what().is_some_and(is_worth));
                 let all = || own.clone().filter_map(|e| Some(u64::from(e.among.as_ref()?.no))).filter(|no| *no > 0);
                 if let (Some(first), Some(want)) = (all().min(), all().max()) {
@@ -241,7 +241,9 @@ impl Phone {
     fn group_time(&self, c: &Contact, d: &Due) -> Option<u64> {
         let rung = d.want <= d.rung && d.kept.is_none();
         let own = |e: &&crate::phone::Entry| e.mine && e.among.as_ref().is_some_and(|a| u64::from(a.no) == d.want);
-        let there = || c.log.values().rev().take(200).find(own).is_some_and(|e| c.state(e) == State::Arrived);
+        // Also one that had nobody to go to, which doesn't count as delivered.
+        let had = |e| c.crowd.as_ref().is_some_and(|w| w.at_host(e) && w.all_have(e));
+        let there = || c.log.values().rev().take(200).find(own).is_some_and(had);
         if self.knocks.quiet || rung || c.standing() != Standing::Group || there() {
             return None;
         }

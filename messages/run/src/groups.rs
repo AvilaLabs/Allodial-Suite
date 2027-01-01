@@ -299,6 +299,7 @@ pub fn row(j: &mut Json, p: &Phone, c: &Contact) {
     // Somebody with the link waits to be let in, and we could do that.
     j.num("asking", g.filter(|g| g.state().may(&g.me, may::ADD)).map_or(0, |g| g.asking().len()));
     j.flag("asked", w.asks_at().is_some() && w.group().is_none());
+    waiting(j, p, c.n);
     picture(j, p, c.n);
     j.list("faces", |j| {
         // Ourselves only if there aren't three others.
@@ -362,6 +363,14 @@ pub fn counted_apart(c: &Contact) -> u32 {
     apart.filter(|e| matches!(e.what(), Some(What::Invite { .. }))).count() as u32
 }
 
+/// The contacts who are invited and aren't in it.
+fn waiting(j: &mut Json, p: &Phone, n: u32) {
+    let all = p.waiting(n);
+    if !all.is_empty() {
+        j.list("waiting", |j| all.iter().for_each(|k| j.object(|j| j.num("n", k))));
+    }
+}
+
 /// The group's picture, named by what is in it.
 fn picture(j: &mut Json, p: &Phone, n: u32) {
     let Some(g) = p.crowd(n).and_then(Crowd::group) else { return };
@@ -383,6 +392,7 @@ pub fn page(j: &mut Json, p: &Phone, c: &Contact) {
     let Some(g) = g else { return };
     let s = g.state();
     picture(j, p, n);
+    waiting(j, p, n);
     j.put("about", &s.about);
     j.put("me", &hexed(&g.me));
     j.num("people", s.members.len());

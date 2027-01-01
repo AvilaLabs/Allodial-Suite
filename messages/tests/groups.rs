@@ -44,6 +44,8 @@ struct Person {
     double: Option<Mid>,
     /// Since when they are in the group, by their own phone.
     since: u64,
+    /// They don't say yes by themselves.
+    shy: bool,
 }
 
 struct Sent {
@@ -108,6 +110,7 @@ impl World {
                 old: false,
                 double: None,
                 since: 0,
+                shy: false,
             }
         };
         let people = (0..people).map(one).collect();
@@ -161,6 +164,9 @@ impl World {
 
     /// Everybody says yes to every invitation into a group that is new.
     fn say_yes(&mut self, i: usize) {
+        if self.people[i].shy {
+            return;
+        }
         let now = self.now();
         let open: Vec<(u32, Id)> = {
             let p = self.people[i].phone.lock().unwrap();
@@ -737,6 +743,120 @@ fn whoever_says_yes_again_takes_their_own_place() {
     let id = w.write(2, None).unwrap();
     w.all_turn(30);
     w.see(0, &id, |e| assert_eq!(e.among.as_ref().unwrap().by, now));
+}
+
+/// The first one knows the others, and starts a group. Nobody says yes by themselves.
+fn shy_ones(seed: u64) -> (World, u32, Vec<u32>) {
+    let mut w = World::new(seed, 4);
+    (1..4).for_each(|i| w.meet(0, i));
+    w.meet(1, 2);
+    w.all_turn(60);
+    (0..4).for_each(|i| w.people[i].shy = true);
+    let n = w.with(0, |p, now, r| p.start_group("The group", "Person 0", now, r).unwrap());
+    let who = (0..4).map(|i| if i == 0 { 0 } else { w.people[0].who[&i] }).collect();
+    (w, n, who)
+}
+
+impl World {
+    fn waiting(&self, i: usize, n: u32) -> Vec<u32> {
+        self.people[i].phone.lock().unwrap().waiting(n)
+    }
+
+    /// The invitation to a group that `i` has from `from`, if it is still there.
+    fn invitation(&self, i: usize, from: usize) -> Option<(u32, Id)> {
+        let p = self.people[i].phone.lock().unwrap();
+        let n = self.people[i].who[&from];
+        let asks = |e: &&Entry| !e.mine && matches!(e.what(), Some(What::Invite { .. }));
+        p.contact(n).unwrap().log.values().rev().find(asks).map(|e| (n, e.id))
+    }
+
+    fn yes(&mut self, i: usize, from: usize) {
+        let (n, id) = self.invitation(i, from).expect("an invitation");
+        self.with(i, |p, now, r| p.accept_into(n, &id, "Somebody", now, r).unwrap());
+        self.all_turn(60);
+    }
+}
+
+/// Only the one who invited knows who hasn't come yet, and it is over once they came, also if they are out again.
+#[test]
+fn who_is_invited_and_not_there_yet() {
+    let (mut w, n, who) = shy_ones(11);
+    assert!(w.waiting(0, n).is_empty());
+    for k in &who[1..3] {
+        w.with(0, |p, now, r| p.invite_into(n, *k, now, r).unwrap());
+    }
+    assert_eq!(w.waiting(0, n), [who[1], who[2]]);
+    // A message that has nobody to go to is sent, and not delivered.
+    let text = "anybody here?";
+    let id = w.with(0, |p, now, r| p.write(n, text, How::default(), now, r).unwrap());
+    w.all_turn(20);
+    assert_eq!(w.see(0, &id, |e| e.among.as_ref().unwrap().had.len()), 0);
+    {
+        let p = w.people[0].phone.lock().unwrap();
+        let c = p.contact(n).unwrap();
+        assert_eq!(c.state(c.entry(&id).unwrap()), State::AtHost);
+    }
+    // One says no, which nobody hears of.
+    let (from, invitation) = w.invitation(2, 0).unwrap();
+    w.with(2, |p, _, _| p.played(from, &invitation).unwrap());
+    w.all_turn(30);
+    assert_eq!(w.waiting(0, n), [who[1], who[2]]);
+    // One says yes. They don't see what was written before.
+    w.yes(1, 0);
+    assert_eq!(w.waiting(0, n), [who[2]]);
+    let g = w.g(1);
+    assert!(w.waiting(1, g).is_empty(), "only the one who invited knows");
+    assert!(!w.people[1].phone.lock().unwrap().contact(g).unwrap().log.values().any(|e| e.text() == Some(text)));
+    // Somebody else brings in the other one.
+    let (one, me) = (w.me(1), w.me(0));
+    assert!(one != me);
+    w.with(0, |p, now, _| p.change_group(n, Act::Admin { who: one, on: true }, now).unwrap());
+    w.all_turn(60);
+    let two = w.people[1].who[&2];
+    w.with(1, |p, now, r| p.invite_into(g, two, now, r).unwrap());
+    w.all_turn(30);
+    w.yes(2, 1);
+    assert_eq!(w.members(0).len(), 3);
+    assert!(w.waiting(0, n).is_empty());
+    // Removed, they aren't invited any more.
+    let theirs = w.me(2);
+    w.with(0, |p, now, _| p.change_group(n, Act::Remove(theirs), now).unwrap());
+    w.all_turn(60);
+    assert_eq!(w.members(0).len(), 2);
+    assert!(w.waiting(0, n).is_empty(), "{:?}", w.waiting(0, n));
+    // Nor is somebody who left.
+    let g = w.g(1);
+    w.with(1, |p, now, r| p.leave(g, None, now, r).unwrap());
+    w.all_turn(90);
+    assert!(w.waiting(0, n).is_empty(), "{:?}", w.waiting(0, n));
+    // Until they are asked again.
+    w.with(0, |p, now, r| p.invite_into(n, who[1], now, r).unwrap());
+    assert_eq!(w.waiting(0, n), [who[1]]);
+}
+
+/// A cancelled invitation can't be answered, and a yes to it doesn't count.
+#[test]
+fn an_invitation_that_is_cancelled() {
+    let (mut w, n, who) = shy_ones(12);
+    w.with(0, |p, now, r| p.invite_into(n, who[1], now, r).unwrap());
+    w.with(0, |p, now, r| p.invite_into(n, who[2], now, r).unwrap());
+    w.all_turn(30);
+    // Twice asked is once waiting, and both messages go when it is cancelled.
+    w.with(0, |p, now, r| p.invite_into(n, who[1], now, r).unwrap());
+    w.all_turn(900);
+    let (from, id) = w.invitation(1, 0).unwrap();
+    w.with(0, |p, now, r| p.cancel_invite(n, who[1], now, r).unwrap());
+    assert_eq!(w.waiting(0, n), [who[2]]);
+    w.all_turn(30);
+    assert!(w.invitation(1, 0).is_none());
+    assert!(w.with(1, |p, now, r| p.accept_into(from, &id, "Somebody", now, r)).is_err());
+    // The other one says yes while it is cancelled and hasn't heard of that.
+    let (from, id) = w.invitation(2, 0).unwrap();
+    w.with(0, |p, now, r| p.cancel_invite(n, who[2], now, r).unwrap());
+    w.with(2, |p, now, r| p.accept_into(from, &id, "Somebody", now, r).unwrap());
+    w.all_turn(200);
+    assert_eq!(w.members(0).len(), 1);
+    assert!(w.group(2).is_none() && w.waiting(0, n).is_empty());
 }
 
 // ---- storms ---------------------------------------------------------------------------------------------

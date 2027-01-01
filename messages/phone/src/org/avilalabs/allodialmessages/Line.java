@@ -232,6 +232,8 @@ final class Line extends ViewGroup {
         };
         // A group says how many of its phones have it.
         int of = u.w.e.optInt("of"), has = u.w.e.optInt("delivered");
+        // With nobody it could go to, it is only sent.
+        if (of == 0 && u.w.e.has("of") && u.state != Note.WAY) state = "Sent";
         if (of > 0 && u.state != Note.WAY) state = has == 0 ? "Sent" : has < of ? "Delivered to " + has + " of " + of : "Delivered";
         return s.isEmpty() ? state : s + ", " + state.substring(0, 1).toLowerCase() + state.substring(1);
     }
