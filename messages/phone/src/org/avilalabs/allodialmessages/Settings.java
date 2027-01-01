@@ -138,7 +138,10 @@ final class Settings extends Page {
             Look.add(c, Look.pill(on, Look.FULL, "Save", () -> {
                 String as = name.getText().toString().trim();
                 if (as.isEmpty()) return;
-                on.act(() -> Core.run("set-me", as, picture == null ? 1 : 0, picture == null ? new byte[0] : picture), r -> on.back(), on::tell);
+                on.act(() -> Core.run("set-me", as, picture == null ? 1 : 0, picture == null ? new byte[0] : picture), r -> {
+                    on.tell("Saved.");
+                    on.back();
+                }, on::tell);
             }), 22);
             return Look.scroll(c);
         }
@@ -182,7 +185,7 @@ final class Settings extends Page {
             LinearLayout c = plain("If you lose this phone");
             say(c, "Install Messages on another phone, tap “I’ve used an Allodial app before”, and " + (s.optBoolean("signer") ? "use your signing device"
                 : "enter your " + on.number("words", 12) + " words") + ".", 14);
-            say(c, "Your contacts come back, and the lost phone is signed out. Your messages don’t come back. They were only on that phone.", 14);
+            say(c, "Your contacts and groups come back, and the lost phone is signed out. Your messages don’t come back. They were only on that phone.", 14);
             say(c, "If someone else may have it, do this soon. The app asks when you lost it.", 14);
             if (!Server.is(on, s.optString("host"))) say(c, "You’ll also need your server code.", 14);
             return Look.scroll(c);
