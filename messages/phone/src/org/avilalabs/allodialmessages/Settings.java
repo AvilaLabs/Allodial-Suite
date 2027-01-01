@@ -1,9 +1,11 @@
 package org.avilalabs.allodialmessages;
 
 import android.view.View;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import org.avilalabs.allodialhandover.Kin;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 /** What can be set for the whole app. */
@@ -22,13 +24,16 @@ final class Settings extends Page {
 
     @Override void update(JSONObject s) {
         String now = s.optInt("sealed") + " " + s.optInt("shown") + " " + s.optInt("seal_days") + " " + s.optString("host") + s.optString("name")
-            + s.optBoolean("online") + on.kept("lock", false) + on.kept("shots", true) + Stay.name(on) + Stay.says(on)
+            + s.optString("face") + s.optBoolean("online") + on.kept("lock", false) + on.kept("shots", true) + Stay.name(on) + Stay.says(on)
             + on.board.ours() + ForApp.now(on, Kin.DRIVE) + ForApp.now(on, Kin.PAY);
         if (now.equals(shown)) return;
         shown = now;
         c.removeAllViews();
         LinearLayout in = plain("Settings");
         c.addView(in);
+
+        GroupNew.person(Look.card(in, 22), me(s), s.optString("name"), "Your name and picture", Look.small(on, R.drawable.i_next, R.color.dim),
+            () -> on.push(new You(on)));
 
         Look.heading(in, "Privacy", 22);
         LinearLayout a = Look.card(in, 0);
@@ -89,6 +94,81 @@ final class Settings extends Page {
         t.setTextSize(14);
         t.setTextColor(on.getColor(R.color.dim));
         t.setPadding(Look.dp(on, 4), 0, 0, 0);
+    }
+
+    /** Our own face, as the others have it. */
+    private static JSONObject me(JSONObject s) {
+        try {
+            return new JSONObject().put("n", 0).put("name", s.optString("name")).put("face", s.optString("face"));
+        } catch (JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** The name and picture that our contacts see. */
+    private static final class You extends Page {
+        /** What was chosen here and isn't saved. An empty one takes the picture away. */
+        private byte[] picture;
+        private boolean has;
+        private Face face;
+
+        You(MainActivity on) { super(on); }
+
+        @Override View make() {
+            JSONObject s = on.state();
+            LinearLayout c = plain("You");
+            face = new Face(on);
+            face.set(me(s));
+            has = !s.optString("face").isEmpty();
+            face.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            face.setContentDescription("Change the picture");
+            face.setAccessibilityDelegate(Look.BUTTON);
+            EditText name = Look.field(on, "Your name", false);
+            name.setSingleLine();
+            name.setText(s.optString("name"));
+            face.setOnClickListener(v -> picture(name));
+            GroupNew.big(on, c, face);
+            ((LinearLayout.LayoutParams) face.getLayoutParams()).topMargin = Look.dp(on, 18);
+            Look.add(c, name, 22);
+            TextView note = say(c, "Only people you’ve added can see these.", 10);
+            note.setTextSize(14);
+            note.setTextColor(on.getColor(R.color.dim));
+            Look.add(c, Look.pill(on, Look.FULL, "Save", () -> {
+                String as = name.getText().toString().trim();
+                if (as.isEmpty()) return;
+                on.act(() -> Core.run("set-me", as, picture == null ? 1 : 0, picture == null ? new byte[0] : picture), r -> on.back(), on::tell);
+            }), 22);
+            return Look.scroll(c);
+        }
+
+        /** As on the page of a group, and right away to the photos while there is none. */
+        private void picture(EditText name) {
+            Runnable choose = () -> Pictures.choose(on, u -> Pictures.small(on, u, (b, bytes) -> {
+                picture = bytes;
+                has = true;
+                face.show(b);
+            }));
+            if (!has) {
+                choose.run();
+                return;
+            }
+            Sheet s = new Sheet(on, null);
+            Look.add(s.in, Look.pill(on, Look.SOFT, "Choose an image", () -> {
+                s.close();
+                choose.run();
+            }), 0);
+            Look.add(s.in, Look.pill(on, Look.PLAIN, "Remove photo", () -> {
+                s.close();
+                picture = new byte[0];
+                has = false;
+                String as = name.getText().toString().trim();
+                try {
+                    face.set(new JSONObject().put("n", 0).put("name", as.isEmpty() ? on.state().optString("name") : as));
+                } catch (JSONException e) {
+                    throw new IllegalStateException(e);
+                }
+            }), 4);
+        }
     }
 
     /** Where the key was made, and what is better in the long run. */

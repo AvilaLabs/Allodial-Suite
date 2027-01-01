@@ -205,7 +205,7 @@ final class Person extends Page {
         name.setGravity(Gravity.CENTER);
         Look.add(in, name, 14);
         if (!theirs.isEmpty() && !theirs.equals(p.optString("name"))) {
-            TextView t = Look.add(in, Look.text(on, "Goes by " + theirs, 15, R.color.dim), 3);
+            TextView t = Look.add(in, Look.text(on, "Calls themselves " + theirs, 15, R.color.dim), 3);
             t.setGravity(Gravity.CENTER);
         }
         boolean known = switch (st) {

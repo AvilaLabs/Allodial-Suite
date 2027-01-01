@@ -16,7 +16,7 @@ use suite_core::tunnel::Way;
 use suite_core::wire::{Reader, Writer};
 use suite_messages::away::{self, Found};
 use suite_messages::bell::Ended;
-use suite_messages::change::Rows;
+use suite_messages::change::{Rows, LETTER};
 use suite_messages::crowd::Crowd;
 use suite_messages::device::{Answer, Reply, Request, SoftDevice};
 use suite_messages::games::Begins;
@@ -668,10 +668,20 @@ impl App {
                 let reply = if reply.is_empty() { None } else { Some(id(reply)?) };
                 change(&s, |p, _| p.set_aside(n, |a| (a.draft, a.reply) = (draft, reply))).map(ok)
             }
-            "face" => Ok(lock(&s.phone).aside(a.num()?).face),
+            // Of a contact, and with 0 our own.
+            "face" => Ok(lock(&s.phone).face_of(a.num()?).to_vec()),
             "set-face" => {
                 let (n, drawn, face) = (a.num()?, a.num()?, a.bytes()?.to_vec());
-                change(&s, |p, _| p.set_aside(n, |a| (a.drawn, a.face) = (drawn, face))).map(ok)
+                change(&s, |p, _| p.set_face(n, drawn, face)).map(ok)
+            }
+            // Our name, and our picture: 1 leaves it as it is, and with 0 it is what follows.
+            "set-me" => {
+                let (name, kept, picture) = (a.text()?, a.num::<u8>()? == 1, a.bytes()?);
+                change(&s, |p, now| {
+                    let picture = if kept { p.face_of(0).to_vec() } else { picture.to_vec() };
+                    p.set_me(name, &picture, now, r)
+                })
+                .map(ok)
             }
             "voice" => {
                 let (n, bytes, long, wave, how) = (a.num()?, a.bytes()?, a.num()?, a.bytes()?.to_vec(), a.how()?);
@@ -1502,6 +1512,9 @@ fn state(i: &Inner) -> String {
         let p = lock(&s.phone);
         j.num("version", p.version);
         j.put("name", p.name());
+        if !p.face_of(0).is_empty() {
+            j.put("face", &hexed(&suite_core::crypto::sha256(p.face_of(0))[..8]));
+        }
         j.num("pace", p.pace());
         j.num("generation", p.generation());
         j.flag("caught", p.caught_up());
@@ -1546,7 +1559,7 @@ fn state(i: &Inner) -> String {
                     j.put("draft", &a.draft);
                     groups::draft(j, &p, c.n, &a.draft);
                     j.put("draft_reply", &a.reply.map(|r| hexed(&r)).unwrap_or_default());
-                    j.num("drawn", a.drawn);
+                    j.num("drawn", if a.drawn == LETTER { 0 } else { a.drawn });
                     j.list("tray", |j| {
                         for t in &a.tray {
                             j.object(|j| {
@@ -1561,8 +1574,9 @@ fn state(i: &Inner) -> String {
                             });
                         }
                     });
-                    if !a.face.is_empty() {
-                        j.put("face", &hexed(&suite_core::crypto::sha256(&a.face)[..8]));
+                    let face = p.face_of(c.n);
+                    if !face.is_empty() {
+                        j.put("face", &hexed(&suite_core::crypto::sha256(face)[..8]));
                     }
                     j.flag("met", c.met);
                     j.flag("compared", c.compared);

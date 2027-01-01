@@ -6,7 +6,7 @@ use crate::change::{aside_key, Aside, Attached};
 use crate::crowd::{is_group, Among, Crowd, GROUP_PARTS};
 use crate::device::{Answer, Request};
 use crate::games::{self, Begins, Play, Sent, Start, Taken};
-use crate::group::list::may;
+use crate::group::list::{may, PICTURE_MOST};
 use crate::hello::{self, hear, say, To};
 use crate::invite::{self, commit, Invitation, Mine, Server};
 use crate::kin::{self, Checked, Kin, List, Owners, Person};
@@ -196,6 +196,8 @@ pub struct Contact {
     pub name: String,
     /// What they call themselves.
     pub their_name: String,
+    /// The picture that they chose for themselves.
+    pub(crate) their_face: Vec<u8>,
     /// The name of our keys for them.
     pub context: String,
     /// Whether we were the one who invited.
@@ -378,6 +380,9 @@ struct Pending {
 
 pub struct Phone {
     pub(crate) me: Me,
+    /// The picture that our contacts see, and when we last saved it with our name. 0 is never.
+    face: Vec<u8>,
+    saved: u64,
     /// What an invitation says about our server. It isn't written down, since the program sets it at each start.
     pub server: Server,
     pub(crate) pool: Pool,
@@ -464,6 +469,10 @@ fn hexed(b: &[u8]) -> String {
 
 fn contact_key(n: u32) -> String {
     format!("c/{n:08x}")
+}
+
+fn face_key(n: u32) -> String {
+    format!("f/{n:08x}")
 }
 
 pub fn piece_key(name: &Name) -> String {
@@ -655,6 +664,7 @@ impl Contact {
             n,
             name: clean(name, false).chars().take(NAME_MOST / 4).collect(),
             their_name: String::new(),
+            their_face: vec![],
             context,
             first,
             mine: None,
@@ -1107,6 +1117,8 @@ impl Phone {
     fn with(me: Me, pool: Pool) -> Phone {
         Phone {
             me,
+            face: vec![],
+            saved: 0,
             server: [0; 8],
             pool_kept: pool.read_to(),
             pool,
@@ -1194,6 +1206,13 @@ impl Phone {
                 }
             } else if k.starts_with("old/") {
                 p.old.insert(k, v);
+            } else if k == "face" {
+                let mut r = Reader(&v);
+                (p.saved, p.face) = (r.num()?, r.bytes()?.to_vec());
+            } else if let Some(n) = k.strip_prefix("f/") {
+                // Its contact was read before, as their names come first.
+                let n = u32::from_str_radix(n, 16).ok()?;
+                p.contacts.iter_mut().find(|c| c.n == n)?.their_face = v;
             } else if knock::is_key(&k) {
                 p.knocks = Knocks::read(&v)?;
             } else if let Some(n) = k.strip_prefix("a/") {
@@ -1517,6 +1536,10 @@ impl Phone {
             self.changed.insert(aside_key(n), None);
         }
         self.forget_knocks(n);
+        // Notes to oneself have no picture, and nothing of theirs may look like news of anybody else.
+        if n != SELF {
+            self.changed.insert(face_key(n), None);
+        }
         self.dirty.remove(&n);
         self.announce.retain(|a| a.0 != n);
         self.changed.insert(contact_key(n), None);
@@ -1540,6 +1563,52 @@ impl Phone {
             number,
         };
         self.push(i, what, now, random);
+    }
+
+    // ---- our name and picture ---------------------------------------------------------------------------
+
+    /// What our contacts call up when they look at us. Who isn't connected yet gets it when they are.
+    pub fn set_me(&mut self, name: &str, picture: &[u8], now: u64, random: Random) -> Result<(), Problem> {
+        let name: String = clean(name.trim(), false).chars().take(NAME_MOST / 4).collect();
+        if name.is_empty() {
+            return Err("Enter your name.");
+        }
+        if picture.len() > PICTURE_MOST {
+            return Err("This picture is too large.");
+        }
+        if name == self.me.name && picture == self.face {
+            return Ok(());
+        }
+        (self.me.name, self.face, self.saved) = (name, picture.to_vec(), now);
+        self.me_dirty = true;
+        let mut w = Writer::default();
+        w.num(now);
+        w.bytes(picture);
+        self.changed.insert("face".into(), Some(w.0));
+        for i in 0..self.contacts.len() {
+            let c = &self.contacts[i];
+            if c.crowd.is_none() && !c.is_alone() && !c.used && c.owner.is_some() {
+                self.tell_me(i, now, random);
+            }
+        }
+        self.version += 1;
+        Ok(())
+    }
+
+    fn tell_me(&mut self, i: usize, now: u64, random: Random) {
+        self.push(i, What::Me { name: self.me.name.clone(), picture: self.face.clone() }, now, random);
+    }
+
+    /// The picture that shows for somebody, and with 0 our own. One that was chosen here for them always wins.
+    pub fn face_of(&self, n: u32) -> &[u8] {
+        if n == 0 {
+            return &self.face;
+        }
+        match self.asides.get(&n) {
+            Some(a) if !a.face.is_empty() => &a.face,
+            Some(a) if a.drawn != 0 => &[],
+            _ => self.contact(n).map_or(&[], |c| &c.their_face),
+        }
     }
 
     // ---- writing ----------------------------------------------------------------------------------------
@@ -2536,7 +2605,22 @@ impl Phone {
         if c.find.contains_key(&r.id) {
             return;
         }
+        // Their first hello. A picture goes along, and a name that was saved after they were added.
+        let met = matches!(r.what, What::Hi { .. })
+            && c.owner.is_none()
+            && (!self.face.is_empty() || self.saved > 0 && c.since <= self.saved);
         match &r.what {
+            What::Me { name, picture } => {
+                if !name.is_empty() {
+                    c.their_name = name.clone();
+                }
+                if c.their_face != *picture {
+                    c.their_face = picture.clone();
+                    self.changed.insert(face_key(c.n), Some(picture.clone()));
+                }
+            }
+            // One of those that couldn't be read.
+            What::Unknown(64) => {}
             What::Hi { name, context, keys, number } => {
                 c.their_name = name.clone();
                 if c.owner.is_none() {
@@ -2633,6 +2717,9 @@ impl Phone {
                 }
             }
             What::Got { .. } | What::Used | What::Renewed(_) => {}
+        }
+        if met {
+            self.tell_me(i, now, random);
         }
         self.touch(i);
     }
@@ -2893,6 +2980,10 @@ impl Phone {
         self.note(i, Note::NewPhone, now, random);
         // It has only the mark of our owner keys.
         self.hi(i, None, now, random);
+        // A new phone doesn't have the picture either.
+        if !self.face.is_empty() {
+            self.tell_me(i, now, random);
+        }
         let ours = self.contacts[i].kin.ours();
         if !ours.is_empty() {
             self.push(i, What::Rows(ours), now, random);

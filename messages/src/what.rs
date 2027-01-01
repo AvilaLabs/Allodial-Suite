@@ -2,7 +2,7 @@
 
 use crate::bell::{Ended, Ring};
 use crate::games::{read_lanes, write_lanes, Begins, Lanes, Sent, Start, Turn, MOVE_MOST};
-use crate::group::list::{Card, Cid, Mid};
+use crate::group::list::{Card, Cid, Mid, PICTURE_MOST};
 use crate::kin::List;
 use crate::seal::Point;
 use suite_core::crypto::Seal;
@@ -204,6 +204,11 @@ pub enum What {
     Offer {
         group: bool,
         letters: String,
+    },
+    /// What somebody calls themselves now, and their picture. An empty one takes it away.
+    Me {
+        name: String,
+        picture: Vec<u8>,
     },
     /// Something a later version sends.
     Unknown(u8),
@@ -499,6 +504,11 @@ impl What {
                 w.byte((*group).into());
                 w.bytes(letters.as_bytes());
             }
+            What::Me { name, picture } => {
+                w.byte(64);
+                w.bytes(name.as_bytes());
+                w.bytes(picture);
+            }
             What::Unknown(k) => w.byte(*k),
         }
     }
@@ -603,6 +613,17 @@ impl What {
             61 => What::Pin { to: r.array()?, on: r.byte()? == 1 },
             62 => What::ForOne { to: r.array()?, once: r.array()?, sealed: r.bytes()?.to_vec() },
             63 => What::Offer { group: r.byte()? == 1, letters: text(r, 1000, false)? },
+            64 => {
+                let me = (text(r, NAME_MOST, false), r.bytes().filter(|p| p.len() <= PICTURE_MOST));
+                match me {
+                    (Some(name), Some(picture)) if r.is_empty() => What::Me { name, picture: picture.to_vec() },
+                    // One that is broken or too large is let go, and not shown as a message.
+                    _ => {
+                        r.0 = &[];
+                        What::Unknown(64)
+                    }
+                }
+            }
             k => {
                 r.0 = &[];
                 What::Unknown(k)

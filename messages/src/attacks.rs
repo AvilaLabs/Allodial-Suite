@@ -592,6 +592,8 @@ fn a_hostile_contact_breaks_nothing() {
         What::Got { no: 0 },
         What::Used,
         What::Unknown(200),
+        What::Me { name: "\u{202e}New\0".into(), picture: vec![1; 7000] },
+        What::Me { name: String::new(), picture: vec![] },
         What::File {
             file: File { name: "../../etc/x".into(), size: 10, parts: vec![[1; 32]], ..Default::default() },
             reply: None,
@@ -1149,3 +1151,150 @@ mod kin_tests;
 
 #[path = "over_call_tests.rs"]
 mod over_call_tests;
+
+/// Puts something into the queue for a contact, whatever it is.
+fn send(o: &mut One, n: u32, what: What) {
+    o.with(|p, now, r| {
+        let i = p.contacts.iter().position(|c| c.n == n).unwrap();
+        p.push(i, what, now, r);
+    });
+}
+
+impl One {
+    fn set_me(&mut self, name: &str, picture: &[u8]) {
+        self.with(|p, now, r| p.set_me(name, picture, now, r).unwrap());
+    }
+
+    /// What is seen of them: the name they gave, what they call themselves, the picture, and how much is new.
+    fn sees(&self, n: u32) -> (String, String, Vec<u8>, u32, usize) {
+        let p = self.phone.lock().unwrap();
+        let c = p.contact(n).unwrap();
+        (c.name.clone(), c.their_name.clone(), p.face_of(n).to_vec(), c.unread, c.log.len())
+    }
+}
+
+#[test]
+fn a_name_and_a_picture_reach_our_contacts() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (n, k) = meet(&mut a, &mut b);
+    turns(&mut [&mut a, &mut b], 20);
+    let before = b.sees(k);
+    assert_eq!(before.2, Vec::<u8>::new());
+    // Ben is away while Ana saves twice. Only the last one counts.
+    a.set_me("Anne", b"first");
+    a.turn();
+    a.set_me("Annie", b"second");
+    turns(&mut [&mut a], 5);
+    turns(&mut [&mut b, &mut a], 10);
+    // The name that Ben gave her stays, and nothing is new.
+    assert_eq!(b.sees(k), (before.0.clone(), "Annie".into(), b"second".to_vec(), before.3, before.4));
+    assert_eq!(a.sees(n).4, 0, "it is nothing that was said");
+    assert_eq!(a.phone.lock().unwrap().face_of(0), b"second");
+    // It is all there after the app began anew.
+    let (again, theirs) = (a.stolen(1), b.stolen(1));
+    assert_eq!(again.phone.lock().unwrap().face_of(0), b"second");
+    assert_eq!(theirs.phone.lock().unwrap().face_of(k), b"second");
+    // Somebody added later gets it as soon as both are connected.
+    let mut c = One::new(3, &h);
+    let (m, j) = meet(&mut a, &mut c);
+    turns(&mut [&mut a, &mut c], 30);
+    assert_eq!(c.sees(j).2, b"second");
+    assert_eq!((c.sees(j).3, c.sees(j).4), (0, 0));
+    // And removing it.
+    a.set_me("Annie", b"");
+    turns(&mut [&mut a, &mut b, &mut c], 10);
+    assert_eq!((b.sees(k).2, c.sees(j).2), (vec![], vec![]));
+    assert!(a.with(|p, now, r| p.set_me("  ", b"", now, r)).is_err());
+    assert!(a.with(|p, now, r| p.set_me("Ana", &[7; PICTURE_MOST + 1], now, r)).is_err());
+    // Nothing goes to somebody who was removed, and nothing of theirs is kept.
+    a.set_me("Annie", b"third");
+    turns(&mut [&mut a, &mut b, &mut c], 10);
+    let kept = |o: &One| o.notes.lock().unwrap().keys().filter(|k| k.starts_with("f/")).count();
+    c.set_me("Cat", b"hers");
+    turns(&mut [&mut c, &mut a], 10);
+    assert_eq!(kept(&a), 1);
+    a.with(|p, _, _| p.remove(m).unwrap());
+    turns(&mut [&mut a], 1);
+    assert_eq!(kept(&a), 0);
+    a.set_me("Annie", b"fourth");
+    turns(&mut [&mut a, &mut b, &mut c], 10);
+    assert_eq!((b.sees(k).2, c.sees(j).2), (b"fourth".to_vec(), b"third".to_vec()));
+}
+
+#[test]
+fn a_picture_that_was_chosen_here_wins() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (_, k) = meet(&mut a, &mut b);
+    turns(&mut [&mut a, &mut b], 20);
+    a.set_me("Ana", b"hers");
+    turns(&mut [&mut a, &mut b], 10);
+    b.with(|p, _, _| p.set_face(k, 0, b"mine".to_vec()).unwrap());
+    a.set_me("Ana", b"hers, new");
+    turns(&mut [&mut a, &mut b], 10);
+    assert_eq!(b.sees(k).2, b"mine");
+    // A drawn face wins too, and the letter, if that is what was chosen.
+    b.with(|p, _, _| p.set_face(k, 5, vec![]).unwrap());
+    assert_eq!(b.sees(k).2, Vec::<u8>::new());
+    b.with(|p, _, _| p.set_face(k, 0, vec![]).unwrap());
+    assert_eq!(b.sees(k).2, Vec::<u8>::new());
+}
+
+#[test]
+fn a_record_that_is_broken_is_let_go() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (n, k) = meet(&mut a, &mut b);
+    turns(&mut [&mut a, &mut b], 20);
+    a.set_me("Ana", b"good");
+    turns(&mut [&mut a, &mut b], 10);
+    let before = b.sees(k);
+    send(&mut a, n, What::Me { name: "Eve".into(), picture: vec![1; PICTURE_MOST + 1] });
+    send(&mut a, n, What::Me { name: "x".repeat(NAME_MOST + 1), picture: vec![] });
+    turns(&mut [&mut a, &mut b], 10);
+    assert_eq!(b.sees(k), before);
+    a.say(n, "after it");
+    turns(&mut [&mut a, &mut b], 10);
+    assert_eq!(b.texts(k), [(false, "after it".into())]);
+    // Cut off, or with more behind it.
+    let what = What::Me { name: "Eve".into(), picture: vec![1; 9] };
+    let whole = Record { id: [1; 16], no: 1, before: 0, clock: 1, at: 1, what: what.clone() }.write();
+    assert_eq!(Record::read(&whole).unwrap().what, what);
+    for bytes in [&whole[..whole.len() - 1], &[&whole[..], &[0]].concat()] {
+        assert_eq!(Record::read(bytes).unwrap().what, What::Unknown(64));
+    }
+}
+
+/// An app from before this has no such kind. What it does with one that it doesn't know: it says that there is something, and goes
+/// on with what comes after.
+#[test]
+fn a_kind_that_isnt_known_stops_nothing() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (n, k) = meet(&mut a, &mut b);
+    turns(&mut [&mut a, &mut b], 20);
+    send(&mut a, n, What::Unknown(200));
+    a.say(n, "after it");
+    turns(&mut [&mut a, &mut b], 10);
+    assert_eq!(b.texts(k), [(false, "after it".into())]);
+    assert_eq!((b.sees(k).3, b.sees(k).4), (2, 2));
+}
+
+#[test]
+fn a_new_phone_gets_the_picture_again() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (_, k) = meet(&mut a, &mut b);
+    turns(&mut [&mut a, &mut b], 20);
+    b.set_me("Ben", b"his");
+    for _ in 0..12 {
+        *h.time.lock().unwrap() += 600;
+        turns(&mut [&mut a, &mut b], 4);
+    }
+    a = new_phone(&a, 1);
+    let n = a.phone.lock().unwrap().contacts[0].n;
+    assert_eq!(a.sees(n).2, Vec::<u8>::new());
+    turns(&mut [&mut a, &mut b], 60);
+    assert_eq!((a.sees(n).1, a.sees(n).2), ("Ben".into(), b"his".to_vec()), "{:?}", b.texts(k));
+}

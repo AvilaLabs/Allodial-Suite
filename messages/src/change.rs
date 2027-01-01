@@ -5,6 +5,8 @@ use crate::seal::Random;
 use crate::what::{clean, File, Id, What, CHANGE_TIME, TAKE_TIME, TEXT_MOST};
 use suite_core::wire::{Reader, Writer};
 
+/// As a drawn face, this stands for the letter, chosen over the picture that they sent.
+pub const LETTER: u32 = u32::MAX;
 /// A text can be changed this many times.
 pub const EDITS_MOST: usize = 10;
 pub const FACE_MOST: usize = 64 * 1024;
@@ -286,6 +288,14 @@ impl Phone {
             self.version += 1;
         }
         Ok(())
+    }
+
+    /// A picture or a drawn face for somebody, or with neither of them the letter.
+    pub fn set_face(&mut self, n: u32, drawn: u32, face: Vec<u8>) -> Result<(), Problem> {
+        // The letter has to be chosen over a picture of theirs, if they sent one.
+        let theirs = self.contact(n).is_some_and(|c| !c.their_face.is_empty());
+        let drawn = if drawn == 0 && face.is_empty() && theirs { LETTER } else { drawn };
+        self.set_aside(n, |a| (a.drawn, a.face) = (drawn, face))
     }
 
     /// At the end of those that stand on top, or away from there.
