@@ -108,6 +108,8 @@ struct Signing {
     best: Option<(Found, u32)>,
     /// The key has an earlier phone with this many contacts.
     before: Option<usize>,
+    /// Somebody new, who hasn't given a name yet.
+    nameless: bool,
     /// How many contacts came back, and who was left out.
     restored: Option<(usize, Vec<String>)>,
 }
@@ -514,17 +516,18 @@ impl App {
                 let host = host_in(a.text()?)?;
                 let pace = a.num::<u64>()?.clamp(1, 60);
                 let name: String = a.text()?.trim().into();
-                // Somebody who was just told of an earlier phone goes on with the same device.
-                if what == "begin-signer" || i.signer.before.is_none() {
+                // Somebody who was just told of an earlier phone, or asked for a name, goes on with the same device.
+                let goes_on = match what {
+                    "back-signer" => i.signer.before.take().is_some(),
+                    _ => std::mem::take(&mut i.signer.nameless),
+                };
+                if !goes_on {
                     i.signer = Signing::default();
                     i.settings.mark = None;
                 }
                 i.settings = Settings { person: SIGNER, host, pace, name, mark: i.settings.mark };
                 i.found = None;
                 if what == "begin-signer" {
-                    if i.settings.name.is_empty() {
-                        return Err("Enter the name others will see.".into());
-                    }
                     i.asking = Some(Asking { why: Why::Begin, requests: Given::requests(0, 0), answers: vec![] });
                 } else {
                     let days: f64 = a.num()?;
@@ -1264,10 +1267,13 @@ impl App {
                     i.signer.before = Some(f.contacts());
                     return Ok(());
                 }
+                // As in `begin`: only somebody new is asked for a name.
+                if i.settings.name.is_empty() {
+                    i.signer.nameless = true;
+                    return Ok(());
+                }
                 let phone = Phone::new(&i.settings.name, g, i.settings.pace, clock());
-                self.settle(i, phone)?;
-                i.signer = Signing::default();
-                Ok(())
+                self.settle(i, phone)
             }
             Why::Search(g) => {
                 let [Answer::Everyday(old)] = &asking.answers[..] else { return Err(NOT_ASKED.into()) };
@@ -1377,6 +1383,8 @@ impl App {
         let mut c = phone.changes();
         c.push(("settings".into(), Some(i.settings.write())));
         keep.write(&c).map_err(|e| e.to_string())?;
+        // Nothing is left of setting up with a device, also if the phone was set up with words after all. `state` would still say it.
+        i.signer = Signing::default();
         self.start(i, phone, keep);
         Ok(())
     }
@@ -1464,6 +1472,9 @@ fn state(i: &Inner) -> String {
         // With a signing device: what `begin` and `back` say at once.
         if let Some(n) = i.signer.before {
             j.num("before", n);
+        }
+        if i.signer.nameless {
+            j.flag("nameless", true);
         }
         if let Some((n, left_out)) = &i.signer.restored {
             j.num("restored", n);

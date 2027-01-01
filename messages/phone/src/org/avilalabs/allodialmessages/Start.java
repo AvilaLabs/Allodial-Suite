@@ -1053,6 +1053,7 @@ final class Start extends Page {
         Signer.start(on, draft, days, (n, wrong, s) -> {
             if (s.has("restored")) left = restored(s.optInt("restored"), s.optJSONArray("restored_left_out"));
             if (n == BEFORE) go(this::before);
+            else if (n == NAMELESS) go(this::names);
             else ended(new Result(n, wrong), () -> go(() -> failed(wrong)));
         });
     }

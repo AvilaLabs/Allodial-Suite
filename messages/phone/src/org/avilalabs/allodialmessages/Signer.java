@@ -16,7 +16,7 @@ final class Signer {
 
     /** How setting up ended, as Start goes on with it. */
     interface Done {
-        /** `n` is -1 if the key has an earlier phone, else whom the invitation is from, or 0. */
+        /** `n` is -1 if the key has an earlier phone, -2 if somebody new has no name yet, else whom the invitation is from, or 0. */
         void done(int n, String wrong, JSONObject state);
     }
 
@@ -39,7 +39,9 @@ final class Signer {
             : Core.json("back-signer", d.code, Start.pace(), d.name, days), s -> {
             busy = false;
             on.fresh(s);
-            go(on);
+            // Nothing is asked if the device has given all of it already.
+            if (s.has("device")) go(on);
+            else end(on, s, null);
         }, wrong -> {
             busy = false;
             end(on, new JSONObject(), wrong);
@@ -120,6 +122,7 @@ final class Signer {
         if (done == null) {
             if (wrong != null) on.tell(wrong);
         } else if (s.has("before")) done.done(-1, null, s);
+        else if (s.has("nameless")) done.done(-2, null, s);
         else if (!s.optBoolean("ready") || !d.invitation) done.done(0, wrong, s);
         else on.act(() -> Core.json("accept", d.code, d.them, d.scanned && d.met ? 1 : 0).optInt("n"), n -> done.done(n, null, s),
             no -> done.done(0, no, s));

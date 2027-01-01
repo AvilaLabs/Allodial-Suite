@@ -83,14 +83,43 @@ fn walk(app: &App, mut state: String) -> (Vec<String>, String) {
     (asked_for, state)
 }
 
-#[test]
-fn set_up_and_restored_with_a_device() {
-    let root = std::env::temp_dir().join(format!("signer-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+/// A host on this computer, and where it is.
+fn hosted(root: &Path) -> String {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let at = l.local_addr().unwrap().to_string();
     let host = suite_host::disk::DiskHost::open(&root.join("host")).unwrap();
     std::thread::spawn(move || suite_host::server::serve(l, Arc::new(host), None));
+    at
+}
+
+#[test]
+fn somebody_new_is_asked_for_a_name_after_the_device() {
+    let root = std::env::temp_dir().join(format!("signer-new-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let at = hosted(&root);
+    let a = start(&root.join("a"));
+    let (all, s) = walk(&a, call(&a, &["begin-signer", &at, "1", ""]).unwrap());
+    assert!(all.len() == 5 && s.contains("\"ready\":false,") && s.contains("\"nameless\":true"), "{s}");
+    // With the name, what the device gave is used again.
+    let s = call(&a, &["begin-signer", &at, "1", "Ana"]).unwrap();
+    assert!(s.contains("\"ready\":true") && !s.contains("\"device\""), "{s}");
+    a.stop();
+
+    // Somebody who leaves the device there and types words after all isn't asked for a name again.
+    let b = start(&root.join("b"));
+    let (_, s) = walk(&b, call(&b, &["begin-signer", &at, "1", ""]).unwrap());
+    assert!(s.contains("\"nameless\":true"), "{s}");
+    let s = call(&b, &["begin", OTHER, &at, "1", "Ben"]).unwrap();
+    assert!(s.contains("\"ready\":true") && !s.contains("\"nameless\""), "{s}");
+    b.stop();
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+#[test]
+fn set_up_and_restored_with_a_device() {
+    let root = std::env::temp_dir().join(format!("signer-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let at = hosted(&root);
     let folder: PathBuf = root.join("a");
     let a = start(&folder);
 
@@ -177,6 +206,8 @@ fn set_up_and_restored_with_a_device() {
     assert!(all.len() == 5 && s.contains("\"ready\":false,") && s.contains("\"before\":"), "{s}");
     // Nothing that the device gave is asked for again, and the generations are tried until nothing comes.
     let s = call(&new, &["back-signer", &at, "1", "", "0"]).unwrap();
+    // The earlier phone isn't reported while this one goes on, so a failure on the way shows as one.
+    assert!(!s.contains("\"before\""), "{s}");
     let (all, s) = walk(&new, s);
     assert_eq!(all, ["everyday 67726584 1", "everyday 67726584 2", "everyday 83696576 1"], "{s}");
     // A book with him in it is written only in the next six minutes, too long to wait here, so there is nobody to tell of the new key.
