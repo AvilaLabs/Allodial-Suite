@@ -281,6 +281,8 @@ pub struct Crowd {
     /// Which contacts we made marks for, when that was, and when to do it again.
     marked: ([u8; 8], u64),
     marks_due: Option<u64>,
+    /// On a new phone: the members from whom something came since. None on a phone that was there from the beginning.
+    heard: Option<BTreeSet<Mid>>,
     /// Whose messages this phone doesn't show.
     pub hidden: BTreeSet<Mid>,
     /// Who came since we wrote the last time.
@@ -477,6 +479,11 @@ impl Crowd {
             w.raw(tag);
             w.bytes(block);
         }
+        // Notes from before end here.
+        if let Some(heard) = &self.heard {
+            w.num(heard.len() as u64);
+            heard.iter().for_each(|m| w.raw(m));
+        }
         w.0
     }
 
@@ -533,6 +540,9 @@ impl Crowd {
         w.next = r.bytes()?.try_into().ok();
         // Whether one of them got to the host is seen there.
         w.last = (0..r.num()?).map(|_| Some((r.array()?, r.bytes()?.to_vec(), true))).collect::<Option<_>>()?;
+        if !r.is_empty() {
+            w.heard = Some((0..r.num()?).map(|_| r.array()).collect::<Option<_>>()?);
+        }
         Some(w)
     }
 
@@ -1136,11 +1146,7 @@ impl Phone {
                 Do::Noted(c) => self.noted(i, &c, now, random),
                 Do::Unnoted(c) => self.erase_change(i, &c),
                 Do::Again { who, by } => self.again(i, who, by, now),
-                Do::Missing { by, generation, from, .. } => {
-                    let n = [generation.to_be_bytes(), from.to_be_bytes()].concat();
-                    let id = hash("group-gap", &[&by, &n])[..16].try_into().expect("16");
-                    self.line(i, id, Note::Gap, by, now);
-                }
+                Do::Missing { by, generation, from, .. } => self.gap(i, by, generation, from, now),
                 Do::Asks { .. } => self.contacts[i].unread += 1,
             }
             self.touch(i);
@@ -1151,6 +1157,18 @@ impl Phone {
             (c.copied, c.name) = (g.copied, g.state().name.clone());
             self.touch(i);
         }
+    }
+
+    /// Says that something of a member never came. On a new phone, what is missing before the first thing from them goes
+    /// without saying.
+    pub(crate) fn gap(&mut self, i: usize, by: Mid, generation: u32, from: u32, now: u64) {
+        let heard = self.contacts[i].crowd.as_ref().and_then(|w| w.heard.as_ref());
+        if heard.is_some_and(|h| !h.contains(&by)) {
+            return;
+        }
+        let n = [generation.to_be_bytes(), from.to_be_bytes()].concat();
+        let id = hash("group-gap", &[&by, &n])[..16].try_into().expect("16");
+        self.line(i, id, Note::Gap, by, now);
     }
 
     /// A line that only this phone writes.
@@ -1215,6 +1233,9 @@ impl Phone {
         }
         let c = &mut self.contacts[i];
         let Some(w) = &mut c.crowd else { return };
+        if let Some(heard) = &mut w.heard {
+            heard.insert(by);
+        }
         let mut r = Reader(&b);
         let what = What::read(&mut r).filter(|_| r.is_empty()).unwrap_or(What::Unknown(0));
         among.sum = sum_of(&b);
@@ -2053,19 +2074,29 @@ impl Phone {
 
     /// What the second page of the book has about each group.
     pub(crate) fn ways(&self) -> Vec<Way> {
-        let of = |c: &Contact| {
-            let w = c.crowd.as_ref().filter(|w| w.left.is_none() && !w.out)?;
-            let way = match &w.group {
-                Some(g) => g.is_member().then(|| g.way_back())??,
-                None => w.back?,
-            };
-            Some(Way { title: c.name.clone(), context: c.context.clone(), way })
+        self.contacts.iter().filter_map(|c| self.way_of(c)).collect()
+    }
+
+    pub(crate) fn way_of(&self, c: &Contact) -> Option<Way> {
+        let w = c.crowd.as_ref().filter(|w| w.left.is_none() && !w.out)?;
+        let way = match &w.group {
+            Some(g) => g.is_member().then(|| g.way_back())??,
+            None => w.back?,
         };
-        self.contacts.iter().filter_map(of).collect()
+        Some(Way { title: c.name.clone(), context: c.context.clone(), way })
+    }
+
+    /// Whether this is the line that we added somebody, and there is something from before that they don't see.
+    pub fn added_late(&self, n: u32, e: &Entry) -> bool {
+        let Some(c) = self.contact(n) else { return false };
+        let me = c.crowd.as_ref().and_then(|w| w.group.as_ref()).map(|g| g.me);
+        let added = matches!(e.what(), Some(What::Changed { by, kind: 1, .. }) if Some(*by) == me);
+        let said = |x: &Entry| matches!(x.what(), Some(What::Text { .. } | What::File { .. } | What::Poll { .. }));
+        added && c.log.range(..(e.clock, e.id)).any(|(_, x)| said(x))
     }
 
     pub(crate) fn restore_group(&mut self, k: Way, now: u64, random: Random) {
-        let w = Crowd { back: Some(k.way), ..Default::default() };
+        let w = Crowd { back: Some(k.way), heard: Some(BTreeSet::new()), ..Default::default() };
         let i = self.new_group(&k.title, w, k.context, now, random);
         self.contacts[i].needs_device = true;
         self.contacts[i].clock = now << CLOCK_SECOND;

@@ -261,6 +261,8 @@ pub struct Contact {
     pub(crate) got_no: u64,
     /// From where on we asked for everything again, because something was missing after it.
     asked: Option<u64>,
+    /// This phone is new and hasn't had anything from them. That something is missing before the first, goes without saying.
+    unheard: bool,
     pub(crate) clock: u64,
     pub log: BTreeMap<(u64, Id), Entry>,
     pub(crate) find: HashMap<Id, u64>,
@@ -441,6 +443,8 @@ pub struct Phone {
     /// The hours of the last second page of the book.
     pub(crate) page_slot: u64,
     pub(crate) page_tried: u64,
+    /// Which groups are in the last second page that is there, and by which way.
+    pub(crate) paged: HashSet<Key>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -707,6 +711,7 @@ impl Contact {
             confirmed: 0,
             got_no: 0,
             asked: None,
+            unheard: false,
             clock: 0,
             log: BTreeMap::new(),
             find: HashMap::new(),
@@ -874,7 +879,8 @@ impl Contact {
             self.words.is_some(),
         ];
         w.byte(flags.iter().enumerate().map(|(i, f)| u8::from(*f) << i).sum());
-        w.byte(u8::from(self.many) | u8::from(self.strange) << 1 | u8::from(self.newer) << 2);
+        let more = [self.many, self.strange, self.newer, self.unheard];
+        w.byte(more.iter().enumerate().map(|(i, f)| u8::from(*f) << i).sum());
         w.raw(&self.person);
         w.raw(&self.mark);
         w.bytes(&self.list);
@@ -940,7 +946,7 @@ impl Contact {
         (c.met, c.compared, c.second, c.used, c.copied, c.needs_device) =
             (flag(1), flag(2), flag(3), flag(4), flag(5), flag(6));
         let more = r.byte()?;
-        (c.many, c.strange, c.newer) = (more & 1 != 0, more & 2 != 0, more & 4 != 0);
+        (c.many, c.strange, c.newer, c.unheard) = (more & 1 != 0, more & 2 != 0, more & 4 != 0, more & 8 != 0);
         (c.person, c.mark, c.list) = (r.array()?, r.array()?, r.bytes()?.to_vec());
         let mut m = Reader(r.bytes()?);
         if !m.is_empty() {
@@ -1158,6 +1164,7 @@ impl Phone {
             knocks: Knocks::default(),
             page_slot: 0,
             page_tried: 0,
+            paged: HashSet::new(),
         }
     }
 
@@ -1581,10 +1588,7 @@ impl Phone {
         }
         (self.me.name, self.face, self.saved) = (name, picture.to_vec(), now);
         self.me_dirty = true;
-        let mut w = Writer::default();
-        w.num(now);
-        w.bytes(picture);
-        self.changed.insert("face".into(), Some(w.0));
+        self.keep_face();
         for i in 0..self.contacts.len() {
             let c = &self.contacts[i];
             if c.crowd.is_none() && !c.is_alone() && !c.used && c.owner.is_some() {
@@ -1593,6 +1597,21 @@ impl Phone {
         }
         self.version += 1;
         Ok(())
+    }
+
+    fn keep_face(&mut self) {
+        let mut w = Writer::default();
+        w.num(self.saved);
+        w.bytes(&self.face);
+        self.changed.insert("face".into(), Some(w.0));
+    }
+
+    /// Our picture as it was on the old phone. Our contacts have it, so nothing is sent.
+    pub(crate) fn restore_face(&mut self, picture: Vec<u8>, now: u64) {
+        if !picture.is_empty() {
+            (self.face, self.saved) = (picture, now);
+            self.keep_face();
+        }
     }
 
     fn tell_me(&mut self, i: usize, now: u64, random: Random) {
@@ -2583,6 +2602,8 @@ impl Phone {
             return;
         }
         c.got_no = r.no;
+        let unheard = std::mem::take(&mut c.unheard);
+        let gap = gap && !unheard;
         self.knocks.came(c.n);
         r.clock = r.clock.min(c.tick(now) + CLOCK_JUMP);
         c.clock = c.clock.max(r.clock);
@@ -3369,6 +3390,7 @@ impl Phone {
         (c.pair, c.got_no, c.added) = (k.pair, k.got_no.min(now << 12), now);
         (c.met, c.compared, c.needs_device) = (k.met, k.compared, true);
         (c.many, c.person, c.mark) = (k.many, k.person, k.mark);
+        c.unheard = true;
         self.contacts.push(c);
         self.note(self.contacts.len() - 1, Note::Restored, now, random);
     }

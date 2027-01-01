@@ -4,10 +4,12 @@
 //! everyday branch, so the device can give a new phone what it needs to find it. A piece at the host can't be replaced,
 //! so somebody with a stolen phone can add books and can't change those that are there.
 //!
-//! A second page has the way back into each group. Every phone writes it, in a group or not, so the host learns nothing from it.
+//! A second page has the way back into each group, and our own picture if there is room behind them. Every phone writes it, in a
+//! group or not, so the host learns nothing from it.
 
 use crate::crowd::{Way, GROUPS_MOST};
 use crate::device::Request;
+use crate::group::list::PICTURE_MOST;
 use crate::phone::{Contact, Given, Known, Me, Phone, CONTACTS_MOST};
 use crate::seal::{hash, open, pad_large, seal, unpad_large, Key, Random};
 use crate::tree::{is_context, renews, Branch};
@@ -95,12 +97,31 @@ impl Phone {
         now / (SLOT * self.me.pace.max(1))
     }
 
-    /// If a contact isn't in a book yet and so wouldn't come back on a new phone, the time from which on they will.
+    /// If a contact or a group isn't in a book yet and so wouldn't come back on a new phone, the time from which on they will.
     pub fn missing(&self, c: &Contact) -> Option<u64> {
         // A book of the same hour may have been written before they were added.
         let slot = self.slot(c.added);
-        let next = slot.max(self.book_tried) + 1;
-        (c.owner.is_some() && slot >= self.book_slot).then(|| next * SLOT * self.me.pace.max(1))
+        let from = |last: u64| (last + 1) * SLOT * self.me.pace.max(1);
+        if c.crowd.is_some() {
+            let way = self.way_of(c)?;
+            return (!self.paged.contains(&mark(&way))).then(|| from(slot.max(self.page_slot).max(self.page_tried)));
+        }
+        (c.owner.is_some() && slot >= self.book_slot).then(|| from(slot.max(self.book_tried)))
+    }
+
+    /// What is at the host for this hour, whether we stored it or it was there already. Of the second page it is noted which
+    /// groups are in it. This comes before `book_done` or `book_failed`.
+    pub fn book_there(&mut self, now: u64, body: &[u8]) {
+        let slot = self.slot(now);
+        if !self.book_over(slot) {
+            return;
+        }
+        let ways = read_page(&self.me.branch, slot, body).map_or(vec![], |p| p.0);
+        let paged = ways.iter().map(mark).collect();
+        if self.paged != paged {
+            self.paged = paged;
+            self.version += 1;
+        }
     }
 
     /// The book to store now, or None if the one for this hour is there already.
@@ -136,14 +157,11 @@ impl Phone {
         if slot == self.page_slot || slot == self.page_tried {
             return None;
         }
-        let ways = self.ways();
-        let mut w = Writer::default();
-        w.num(ways.len() as u64);
-        ways.iter().for_each(|k| write_way(k, &mut w));
+        let plain = write_page(&self.ways(), self.face_of(0));
         let mut salt = [0; 24];
         random(&mut salt);
         let name = page_name(&self.me.branch, slot);
-        let sealed = seal(&page_key(&self.me.branch, slot, &salt), &name, &pad_large(&w.0, ROOM));
+        let sealed = seal(&page_key(&self.me.branch, slot, &salt), &name, &pad_large(&plain, ROOM));
         Some((name, [&salt[..], &sealed].concat()))
     }
 
@@ -162,7 +180,7 @@ impl Phone {
     pub fn book_will_do(&self, now: u64, body: &[u8]) -> bool {
         let slot = self.slot(now);
         if self.book_over(slot) {
-            let Some(there) = read_page(&self.me.branch, slot, body) else { return false };
+            let Some((there, _)) = read_page(&self.me.branch, slot, body) else { return false };
             return self.ways().iter().all(|k| there.iter().any(|o| o.context == k.context));
         }
         let Ok(Some(book)) = read_book(&self.me.branch, slot, body) else { return false };
@@ -197,7 +215,29 @@ fn write_way(k: &Way, w: &mut Writer) {
     w.raw(&k.way.2);
 }
 
-fn read_page(b: &Branch, slot: u64, body: &[u8]) -> Option<Vec<Way>> {
+/// Which group, and by which way. A page with another way doesn't have what has to be there.
+fn mark(k: &Way) -> Key {
+    hash("way", &[k.context.as_bytes(), &k.way.0, &k.way.1, &k.way.2])
+}
+
+/// The groups, and behind them our picture, if it fits into what is left.
+fn write_page(ways: &[Way], face: &[u8]) -> Vec<u8> {
+    let mut w = Writer::default();
+    w.num(ways.len() as u64);
+    ways.iter().for_each(|k| write_way(k, &mut w));
+    if !face.is_empty() {
+        let mut f = Writer::default();
+        f.bytes(face);
+        // Four bytes say how long it all is.
+        if w.0.len() + f.0.len() + 4 <= ROOM {
+            w.raw(&f.0);
+        }
+    }
+    w.0
+}
+
+/// The groups and the picture, which is empty if there is none or something is wrong with it.
+fn read_page(b: &Branch, slot: u64, body: &[u8]) -> Option<(Vec<Way>, Vec<u8>)> {
     let (salt, sealed) = body.split_at_checked(24)?;
     let plain = open(&page_key(b, slot, salt), &page_name(b, slot), sealed)?;
     let mut r = Reader(unpad_large(&plain)?);
@@ -207,12 +247,13 @@ fn read_page(b: &Branch, slot: u64, body: &[u8]) -> Option<Vec<Way>> {
         let context = String::from_utf8(r.bytes()?.to_vec()).ok().filter(|c| is_context(c))?;
         all.push(Way { title, context, way: (r.array()?, r.array()?, r.array()?) });
     }
+    let face = r.bytes().filter(|p| p.len() <= PICTURE_MOST).unwrap_or_default().to_vec();
     // The device is asked about each, so it has to be one of ours and only once.
     all.retain(|k| k.context.starts_with("chat/group/"));
     let mut seen = std::collections::HashSet::new();
     all.retain(|k| seen.insert(k.context.clone()));
     all.truncate(GROUPS_MOST);
-    Some(all)
+    Some((all, face))
 }
 
 /// None if somebody else wrote it, or if there is something wrong with it. A version that isn't known yet is an error, or an older book
@@ -282,6 +323,7 @@ pub struct Found {
     /// Contacts whose entry doesn't agree with the book of the day they were added.
     pub left_out: Vec<String>,
     groups: Vec<Way>,
+    face: Vec<u8>,
 }
 
 /// The newest book, or the newest one from before the phone was lost. The pace has to be the one of the old phone.
@@ -317,7 +359,7 @@ pub fn find<P: Pieces + ?Sized>(old: &Branch, pace: u64, h: &P, now: u64, lost: 
     }
     book.known = good;
     // The second page is written a moment after the first, so the last one may be from the hour before.
-    let mut groups = vec![];
+    let (mut groups, mut face) = (vec![], vec![]);
     for some in slots.chunks(500) {
         let there = h.have(&some.iter().map(|s| page_name(old, *s)).collect::<Vec<_>>())?;
         let mut found = None;
@@ -328,11 +370,11 @@ pub fn find<P: Pieces + ?Sized>(old: &Branch, pace: u64, h: &P, now: u64, lost: 
             }
         }
         if let Some(f) = found {
-            groups = f;
+            (groups, face) = f;
             break;
         }
     }
-    Ok(Some(Found { old: old.clone(), book, left_out, groups }))
+    Ok(Some(Found { old: old.clone(), book, left_out, groups, face }))
 }
 
 impl Found {
@@ -373,6 +415,7 @@ impl Found {
         for k in self.groups {
             p.restore_group(k, now, random);
         }
+        p.restore_face(self.face, now);
         Ok(p)
     }
 }
@@ -418,5 +461,28 @@ mod tests {
         let mut w = Writer::default();
         write_way(&k, &mut w);
         assert!(w.0.len() * GROUPS_MOST + 10 <= ROOM);
+        // With as many as that, the picture still goes in only if there is room.
+        let all = vec![k; GROUPS_MOST];
+        let plain = write_page(&all, &[7; PICTURE_MOST]);
+        assert!(plain.len() + 4 <= ROOM);
+        assert_eq!(plain.len() > write_page(&all, &[]).len(), write_page(&all, &[]).len() + PICTURE_MOST + 6 <= ROOM);
+    }
+
+    #[test]
+    fn a_page_without_a_good_picture_still_has_the_groups() {
+        let b = Branch { key: [1; 32], chain: [2; 32] };
+        let k = Way { title: "Hikes".into(), context: "chat/group/abc".into(), way: ([1; 32], [2; 32], [3; 8]) };
+        let read = |plain: &[u8]| {
+            let sealed = seal(&page_key(&b, 7, &[0; 24]), &page_name(&b, 7), &pad_large(plain, ROOM));
+            read_page(&b, 7, &[&[0; 24][..], &sealed].concat()).unwrap()
+        };
+        let groups = vec![k];
+        // As it was before there was a picture.
+        let without = write_page(&groups, &[]);
+        assert_eq!(read(&without), (groups.clone(), vec![]));
+        assert_eq!(read(&write_page(&groups, b"mine")), (groups.clone(), b"mine".to_vec()));
+        assert_eq!(read(&write_page(&groups, &[7; PICTURE_MOST + 1])), (groups.clone(), vec![]));
+        let cut = write_page(&groups, b"mine");
+        assert_eq!(read(&cut[..cut.len() - 1]), (groups, vec![]));
     }
 }

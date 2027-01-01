@@ -139,16 +139,21 @@ impl Turn<'_> {
         if let Some((name, body)) = next {
             // If one is there already, it stays. It may not be ours.
             let good = match self.host.put_piece(name, &body) {
-                Ok(Put::Stored) => Ok(true),
-                Ok(_) => self.host.get_piece(name).map(|b| b.is_some_and(|b| self.lock().book_will_do(now, &b))),
+                Ok(Put::Stored) => Ok((true, Some(body))),
+                Ok(_) => {
+                    self.host.get_piece(name).map(|b| (b.as_ref().is_some_and(|b| self.lock().book_will_do(now, b)), b))
+                }
                 Err(e) => Err(e),
             };
-            let good = match good {
+            let (good, there) = match good {
                 Ok(good) => good,
                 Err(e) => return self.aside(e, Phone::book_waits),
             };
             let mut p = self.lock();
             p.book_late = None;
+            if let Some(b) = &there {
+                p.book_there(now, b);
+            }
             if good {
                 p.book_done(now);
             } else {

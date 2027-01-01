@@ -331,10 +331,12 @@ If the phone is lost or stolen, you take the device to a new one.
 If you type words that Messages already knows on this server, a new phone doesn't begin. It would write an empty address book over the real one. The app
 says that the key is in use and offers to move your contacts over.
 
-Every hour the phone leaves an address book at the host, as a piece of 64 KB under a name made from the everyday branch, and a second piece of the same size for groups. The app does it every six
+Every hour the phone leaves an address book at the host, as a piece of 64 KB under a name made from the everyday branch, and a second piece of the same size for groups and your own picture. The app does it every six
 minutes for now, since it also sends ten times as often. It has your
 contacts, their public keys, the secret you share with each, and a hash of the owner keys they gave you. It has no messages. It is written whether or not anything changed, because
-otherwise the host would see when you add somebody. So a contact from the last hour isn't in it, and the app shows that on their page. It is looked
+otherwise the host would see when you add somebody. So a contact from the last hour isn't in it, and the app shows that on their page. It does the
+same on the page of a group that isn't in the second piece yet. Your picture is in that piece behind the groups, if there is room, and on the new
+phone it is there as before without being sent to your contacts. It is looked
 for up to 90 days back. A book that a newer version wrote isn't read by an older one, which asks you to update it first.
 
 1. The device gives the new phone the old everyday branch, and the phone finds the book.
@@ -351,7 +353,8 @@ for up to 90 days back. A book that a newer version wrote isn't read by an older
 
 This hello is the pattern IK of Noise, and the first turn of the ratchet is its second half. It is sealed for the key of your contact, so the thief
 can't read it or answer it. What your contacts wrote and the old phone never
-confirmed is sent again to the new one. The rest stays on the old phone, unless you still have it.
+confirmed is sent again to the new one. The rest stays on the old phone, unless you still have it. So the new phone doesn't say that something is
+missing before the first thing it gets from a contact. What gets lost after that is said as always.
 
 Until you do this, a thief with the unlocked phone is you to your contacts. They can also write a false address book. Your contacts'
 keys in it are only believed if they were already there on the day the contact was added, and pieces at the host can't be replaced. A

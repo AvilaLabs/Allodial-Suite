@@ -164,9 +164,11 @@ changes nothing, and you come back only if somebody adds you again. Until then y
   group with the same people.
 
 **A new phone.** The address book has a second page of 64 KB for groups. It holds your place in each group and a secret under which you can ask there. Every phone
-writes this page each hour, in a group or not, so the host learns nothing from it. The new phone shows the group its new key, signed with both
+writes this page each hour, in a group or not, so the host learns nothing from it. A group that was made since the last page, or whose way back has
+changed, isn't in it yet, and the app shows that on the page of the group. The new phone shows the group its new key, signed with both
 owner keys by Allodial Key. One approval covers all groups and contacts, up to 256 of them. The first member's program that sees this answers with how the group is now, and a new group key is made
-that the old phone doesn't get. The word that says this carries the whole signed row, about 17 KB, and every phone checks both signatures before the word counts. Your earlier messages aren't in the book, as between two people.
+that the old phone doesn't get. The word that says this carries the whole signed row, about 17 KB, and every phone checks both signatures before the word counts. Your earlier messages aren't in the book, as between two people. So the new phone doesn't say that something is missing before the first thing it
+gets from a member. Your own picture is on the page too, behind the groups, if there is room.
 
 **When a phone hears nobody any more.** If half of the others were silent for a day, for example because an old copy of the app's notes was put back, the phone asks
 at the door like a new one, with the key that it already has. If the answer names another group key than its own, it makes a new one and sends it through the

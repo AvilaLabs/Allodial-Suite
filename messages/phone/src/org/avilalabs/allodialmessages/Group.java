@@ -92,6 +92,12 @@ final class Group extends Page {
                 asking == 0 ? next() : mark(asking), () -> on.push(new Door(on, n)));
         }
         Look.line(k, R.drawable.i_picture, "Photos and files", null, next(), () -> on.push(new Storage(on, n)));
+        if (g.has("kept_at")) {
+            TextView t = say(in, g.optString("title") + " isn’t backed up yet. If you lose this phone before " + Talk.clock(on, g.optLong("kept_at"))
+                + ", you’ll need a new invitation.", 14);
+            t.setTextSize(13.5f);
+            t.setPadding(Look.dp(on, 4), 0, Look.dp(on, 4), 0);
+        }
         red(Look.card(in, 12), "Leave the group", () -> leave(g));
         return in;
     }

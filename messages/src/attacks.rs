@@ -1298,3 +1298,187 @@ fn a_new_phone_gets_the_picture_again() {
     turns(&mut [&mut a, &mut b], 60);
     assert_eq!((a.sees(n).1, a.sees(n).2), ("Ben".into(), b"his".to_vec()), "{:?}", b.texts(k));
 }
+
+/// Goes on until the next hour has begun and its book is there.
+fn an_hour(all: &mut [&mut One]) {
+    for _ in 0..2 {
+        *all[0].host.time.lock().unwrap() += 600;
+        turns(all, 8);
+    }
+}
+
+/// Two who are in a group, and its number on each side.
+fn a_group_of_two(a: &mut One, b: &mut One) -> (u32, u32) {
+    let (n, k) = meet(a, b);
+    turns(&mut [a, b], 30);
+    let g = a.with(|p, now, r| p.start_group("Hikes", "Ana", now, r).unwrap());
+    (g, join(a, g, n, b, k))
+}
+
+/// `b`, who is `n` of `a` and has `a` as `k`, comes into the group.
+fn join(a: &mut One, g: u32, n: u32, b: &mut One, k: u32) -> u32 {
+    a.with(|p, now, r| p.invite_into(g, n, now, r).unwrap());
+    turns(&mut [a, b], 30);
+    let asks = |e: &&Entry| !e.mine && matches!(e.what(), Some(What::Invite { .. }));
+    let id = b.phone.lock().unwrap().contact(k).unwrap().log.values().rev().find(asks).unwrap().id;
+    let h = b.with(|p, now, r| p.accept_into(k, &id, "Ben", now, r).unwrap());
+    turns(&mut [a, b], 60);
+    assert_eq!(b.standing(h), Standing::Group);
+    h
+}
+
+#[test]
+fn a_group_that_isnt_in_the_page_yet_is_said() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let missing = |a: &One, n: u32| {
+        let p = a.phone.lock().unwrap();
+        p.missing(p.contact(n).unwrap())
+    };
+    let way = |a: &One, n: u32| a.phone.lock().unwrap().crowd(n).unwrap().group().unwrap().way_back();
+    let mut c = One::new(3, &h);
+    let (m, j) = meet(&mut a, &mut c);
+    turns(&mut [&mut a, &mut c], 30);
+    an_hour(&mut [&mut a, &mut c]);
+    // Made after the page of this hour.
+    let (g, _) = a_group_of_two(&mut a, &mut b);
+    let at = missing(&a, g).unwrap();
+    assert!(at > h.now().unwrap() && at <= h.now().unwrap() + 360, "{at}");
+    an_hour(&mut [&mut a, &mut b, &mut c]);
+    assert_eq!(missing(&a, g), None);
+    // Somebody comes in, and in time there is another way back.
+    let before = way(&a, g);
+    join(&mut a, g, m, &mut c, j);
+    let mut steps = 0;
+    while way(&a, g) == before {
+        steps += 1;
+        if steps % 8 == 0 {
+            *h.time.lock().unwrap() += 600;
+        }
+        turns(&mut [&mut a, &mut b, &mut c], 1);
+        assert!(steps < 4000, "no other way");
+    }
+    assert!(missing(&a, g).is_some());
+    an_hour(&mut [&mut a, &mut b, &mut c]);
+    assert_eq!(missing(&a, g), None);
+    // After the app began anew, it is known again from the page that is there.
+    let mut again = a.stolen(5);
+    assert!(missing(&again, g).is_some());
+    turns(&mut [&mut again], 3);
+    assert_eq!(missing(&again, g), None);
+}
+
+#[test]
+fn a_new_phone_has_its_own_picture() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (_, k) = meet(&mut a, &mut b);
+    turns(&mut [&mut a, &mut b], 20);
+    a.set_me("Ana", b"hers");
+    turns(&mut [&mut a, &mut b], 10);
+    an_hour(&mut [&mut a, &mut b]);
+    let before = b.sees(k);
+    let mut a = new_phone(&a, 1);
+    {
+        let p = a.phone.lock().unwrap();
+        assert_eq!(p.face_of(0), b"hers");
+        assert!(p.contacts.iter().all(|c| c.queue.is_empty()), "nothing is sent for it");
+    }
+    a.with(|_, _, _| ());
+    assert_eq!(a.stolen(3).phone.lock().unwrap().face_of(0), b"hers");
+    turns(&mut [&mut a, &mut b], 60);
+    assert_eq!(b.sees(k).2, before.2);
+}
+
+#[test]
+fn a_new_phone_says_nothing_of_what_was_before_it() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (_, k) = meet(&mut a, &mut b);
+    turns(&mut [&mut a, &mut b], 20);
+    an_hour(&mut [&mut a, &mut b]);
+    // As if Ben had said more since, which the old phone got and confirmed. The book doesn't know of it.
+    b.with(|p, _, _| p.contacts.iter_mut().find(|c| c.n == k).unwrap().sent_no += 1 << 30);
+    let mut a = new_phone(&a, 1);
+    let n = a.phone.lock().unwrap().contacts[0].n;
+    turns(&mut [&mut a, &mut b], 60);
+    let gaps = |a: &One| {
+        let p = a.phone.lock().unwrap();
+        p.contact(n).unwrap().log.values().filter(|e| e.body == Body::Note(Note::Gap)).count()
+    };
+    b.say(k, "for the new one");
+    turns(&mut [&mut a, &mut b], 20);
+    assert_eq!(a.texts(n), [(false, "for the new one".into())]);
+    assert_eq!(gaps(&a), 0);
+    // One that gets lost later is said, as before.
+    b.with(|p, _, _| p.contacts.iter_mut().find(|c| c.n == k).unwrap().sent_no += 1 << 30);
+    b.say(k, "after a lost one");
+    turns(&mut [&mut a, &mut b], 30);
+    assert!(a.texts(n).contains(&(false, "after a lost one".into())));
+    assert_eq!(gaps(&a), 1);
+}
+
+#[test]
+fn a_new_phone_says_nothing_of_what_was_before_it_in_a_group() {
+    let h = host();
+    let (mut a, mut b) = (One::new(1, &h), One::new(2, &h));
+    let (g, their) = a_group_of_two(&mut a, &mut b);
+    let ben = b.phone.lock().unwrap().crowd(their).unwrap().group().unwrap().me;
+    an_hour(&mut [&mut a, &mut b]);
+    let mut a = new_phone(&a, 1);
+    let g = {
+        let p = a.phone.lock().unwrap();
+        p.contacts.iter().find(|c| c.crowd.is_some()).map_or(g, |c| c.n)
+    };
+    let gaps = |a: &One| {
+        let p = a.phone.lock().unwrap();
+        p.contact(g).unwrap().log.values().filter(|e| e.body == Body::Note(Note::Gap)).count()
+    };
+    let gap = |a: &mut One, from: u32| {
+        a.with(|p, now, _| {
+            let i = p.contacts.iter().position(|c| c.n == g).unwrap();
+            p.gap(i, ben, 0, from, now);
+        })
+    };
+    gap(&mut a, 1);
+    assert_eq!(gaps(&a), 0);
+    // Whoever stands at the door is let in after a while.
+    for _ in 0..3 {
+        an_hour(&mut [&mut a, &mut b]);
+    }
+    b.say(their, "see you at ten");
+    turns(&mut [&mut a, &mut b], 30);
+    assert!(a.texts(g).contains(&(false, "see you at ten".into())));
+    assert_eq!(gaps(&a), 0);
+    gap(&mut a, 7);
+    assert_eq!(gaps(&a), 1);
+    // Also after the app began anew.
+    let mut again = a.stolen(3);
+    gap(&mut again, 9);
+    assert_eq!(gaps(&again), 2);
+}
+
+#[test]
+fn whoever_adds_somebody_hears_that_they_dont_see_what_was_before() {
+    let h = host();
+    let (mut a, mut b, mut c) = (One::new(1, &h), One::new(2, &h), One::new(3, &h));
+    let (m, j) = meet(&mut a, &mut c);
+    turns(&mut [&mut a, &mut c], 30);
+    let (g, their) = a_group_of_two(&mut a, &mut b);
+    let late = |o: &One, n: u32| {
+        let p = o.phone.lock().unwrap();
+        let added = |e: &&Entry| matches!(e.what(), Some(What::Changed { kind: 1, .. }));
+        let all = p.contact(n).unwrap().log.values().filter(added);
+        all.map(|e| p.added_late(n, e)).collect::<Vec<_>>()
+    };
+    // Nothing was written when Ben came.
+    assert_eq!(late(&a, g), [false]);
+    a.say(g, "see you at ten");
+    turns(&mut [&mut a, &mut b], 20);
+    assert_eq!(late(&a, g), [false]);
+    join(&mut a, g, m, &mut c, j);
+    turns(&mut [&mut a, &mut b, &mut c], 30);
+    assert_eq!(late(&a, g), [false, true]);
+    // Only for the one who added them.
+    assert!(late(&b, their).iter().all(|x| !x));
+}

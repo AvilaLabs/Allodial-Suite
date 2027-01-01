@@ -155,7 +155,11 @@ pub fn entry(j: &mut Json, p: &Phone, c: &Contact, e: &Entry) -> bool {
     match &e.body {
         Body::Said(What::Changed { by, kind, who, text }) => {
             j.put("kind", "change");
-            j.put("text", &changed(p, n, by, *kind, who, text));
+            let mut said = changed(p, n, by, *kind, who, text);
+            if p.added_late(n, e) {
+                said.push_str(". They can’t see earlier messages.");
+            }
+            j.put("text", &said);
             j.num("change", kind);
             j.put("who", &hexed(who));
             // A removal that doesn't count any more can be said again, by whoever may.
@@ -393,6 +397,9 @@ pub fn page(j: &mut Json, p: &Phone, c: &Contact) {
     let s = g.state();
     picture(j, p, n);
     waiting(j, p, n);
+    if let Some(at) = p.missing(c) {
+        j.num("kept_at", at);
+    }
     j.put("about", &s.about);
     j.put("me", &hexed(&g.me));
     j.num("people", s.members.len());
