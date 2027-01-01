@@ -94,6 +94,8 @@ struct World {
     twins: usize,
     /// Whoever has an altered app. What becomes of their own is not looked at.
     liar: Option<usize>,
+    /// For what was drawn for each text: which one it is.
+    drawn: HashMap<[u8; 8], String>,
     /// For each text: which phone of everybody it was for.
     phones: HashMap<String, Vec<(Mid, u32)>>,
     /// Somebody with keys who shouldn't be able to read any more.
@@ -109,8 +111,8 @@ struct Spy {
     generation: u32,
     keys: BTreeMap<Eid, Vec<Row>>,
     read: usize,
-    /// When each record that could be opened was written, and by whom.
-    saw: Vec<(u64, Spot)>,
+    /// Every record that could be opened: where it stands, and what its writer drew for it.
+    saw: Vec<(Spot, [u8; 8])>,
     /// How often somebody asked for a comparison.
     asks: usize,
 }
@@ -132,7 +134,7 @@ impl Spy {
                             if p.front.spot.no > 0
                                 && !matches!(p.whole(), Some(s) if matches!(s.body, Body::Hash(..))) =>
                         {
-                            self.saw.push((p.front.at, p.front.spot));
+                            self.saw.push((p.front.spot, p.front.nonce));
                         }
                         _ => {}
                     }
@@ -252,6 +254,7 @@ impl World {
             added: HashMap::new(),
             twins: 0,
             liar: None,
+            drawn: HashMap::new(),
             phones: HashMap::new(),
             spy: None,
             unheard: Default::default(),
@@ -324,6 +327,7 @@ impl World {
         let id = g.write(text.clone().into_bytes(), nonce, clock, now, &p.key, now, &mut |b| d.fill(b));
         // The own phone shows it at once.
         p.view.insert((clock, id), (Spot { by: g.me, generation: 0, no: 0 }, text.clone()));
+        self.drawn.insert(nonce, text.clone());
         self.texts.insert(text, (now, i, gone, there));
         p.apply();
         p.save();
@@ -384,6 +388,8 @@ impl World {
         p.last = p.pending.take().into_iter().chain(last).collect();
         (p.group, p.old, p.older, p.caller, p.book) = (None, None, None, None, None);
         p.notes = BTreeMap::new();
+        // The conversation is erased with the rest, so what was only there is nowhere.
+        (p.view, p.kept, p.back) = (View::new(), Default::default(), now);
     }
 
     /// A new phone, with what the device and the book at the host know.
@@ -755,15 +761,17 @@ impl World {
                 }
             }
         }
-        for (at, spot) in self.spy.iter().flat_map(|s| &s.saw) {
-            let spy = self.spy.as_ref().expect("just seen");
-            let mut of =
-                self.texts.iter().filter(|(_, t)| t.0 == *at && self.all[t.1].was(&spot.by) && self.liar != Some(t.1));
-            if of.any(|(t, _)| {
-                let to = &self.phones[t];
-                to.contains(&(spot.by, spot.generation)) && !to.contains(&(spy.who, spy.generation))
-            }) {
-                out.push(format!("somebody read what was written at {at} and wasn't for them"));
+        if let Some(spy) = &self.spy {
+            // By what was drawn for it, since one phone can write twice at a time, before and after it hears of a change.
+            for (spot, text) in spy.saw.iter().filter_map(|(s, n)| Some((s, self.drawn.get(n)?))) {
+                let (at, by, ..) = &self.texts[text];
+                let to = &self.phones[text];
+                if self.liar != Some(*by)
+                    && to.contains(&(spot.by, spot.generation))
+                    && !to.contains(&(spy.who, spy.generation))
+                {
+                    out.push(format!("somebody read what was written at {at} and wasn't for them"));
+                }
             }
         }
         for (text, (at, by, gone, there)) in self.texts.iter().filter(|t| self.liar != Some(t.1 .1)) {
@@ -1251,6 +1259,12 @@ fn a_ghost(name: &str, thief: bool) {
             if known.is_none() && w.all.iter().filter_map(|p| p.group.as_ref()).any(over) {
                 known = Some(now);
             }
+            // A new phone hasn't been told what the one before it was.
+            for p in &w.all {
+                if told.get(&p.id()).is_some_and(|k| p.phone > *k) {
+                    told.remove(&p.id());
+                }
+            }
             for p in w.all.iter().filter(|p| p.group.as_ref().is_some_and(over)) {
                 told.entry(p.id()).or_insert(now);
             }
@@ -1354,6 +1368,22 @@ fn somebody_removed_who_goes_on() {
 #[test]
 fn a_thief_who_goes_on() {
     a_ghost("thief", true);
+}
+
+#[test]
+fn nothing_but_a_new_phone_is_said_openly_at_a_door() {
+    let mut w = World::new(1, 3, 0);
+    w.calm(100);
+    let (me, now) = (w.all[1].id(), w.now);
+    w.all[0].group.as_mut().unwrap().wish(Act::Name("Another".into()), now);
+    w.calm(100);
+    w.replace(1);
+    w.calm(200);
+    let g = w.all[0].group.as_ref().unwrap();
+    let all: Vec<Cid> = g.words.line().copied().collect();
+    let door = Epoch::at_door(g.id(), &[7; 32], me, 1, &w.all[1].key.point, w.now);
+    let open: Vec<_> = g.fitting(&door, &all).iter().map(|c| g.words.word(c).unwrap().kind.clone()).collect();
+    assert!(matches!(open[..], [Kind::Phone { generation: 1, .. }]), "{open:?}");
 }
 
 #[test]
@@ -1554,7 +1584,7 @@ fn what_differs_is_not_told_to_whoever_came_later() {
     }
     assert!(w.lane.len() > before);
     spy.look(w.all[3].group.as_ref().unwrap(), &w.lane);
-    assert!(!spy.saw.iter().any(|s| s.1.by == writer && s.1.no == no), "whoever came later can read it");
+    assert!(!spy.saw.iter().any(|s| s.0.by == writer && s.0.no == no), "whoever came later can read it");
 }
 
 /// Two phones have different hashes over what somebody wrote, and that is so long ago that nobody can say any more what differs.
