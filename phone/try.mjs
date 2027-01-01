@@ -178,7 +178,7 @@ try {
   await settle();
   await js(`new Promise((r) => setTimeout(r, 1500))`);
   await fresh('it opens again after it was killed');
-  check('the document is there', (await names()) === 'Untitled.aldoc', await names());
+  check('the document is there', (await names()) === 'Untitled', await names());
   check('with its words', (await js(`(async () => { const f = ${file('Untitled.aldoc')}; return Docs.text(await real.blob(cur(f)).then((b) => b.arrayBuffer()).then((b) => new Uint8Array(b))); })()`).catch((e) => e.message)).includes?.(SECRET));
 
   console.log('\nIn from other apps');
@@ -196,7 +196,7 @@ try {
   sh(`am start -W -a android.intent.action.SEND -t text/plain --eu android.intent.extra.STREAM content://${APP}.shelf/x -n ${APP}/.MainActivity`);
   sh(`am start -W -a android.intent.action.SEND -t text/plain --eu android.intent.extra.STREAM file:///data/data/${APP}/no_backup/lock -n ${APP}/.MainActivity`);
   await sleep(1500);
-  check('it takes nothing of its own from outside', (await names()) === 'A note.txt,Untitled.aldoc,given.bin', await names());
+  check('it takes nothing of its own from outside', (await names()) === 'A note.txt,Untitled,given.bin', await names());
   await settle();
 
   console.log('\nOut to a file');

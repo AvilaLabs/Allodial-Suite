@@ -12,6 +12,6 @@ await live('forms', 7424, async (w) => {
   const put = (p, id, text) => p.js(`(async()=>{const f=${F},d=Forms.read(await bytesOf(f,cur(f))),q=Object.keys(d.items)[0],got=Forms.edit.addAnswer(d,{[q]:'${text}'},1800000000000,'${id}'),n=Forms.write(got);change([[f,{body:holding(Forms,n),size:n.length}]],'edited');return Object.keys(Forms.read(n).answers).length})()`);
   w.check('an answer on each', (await Promise.all([put(a, 'answeranswer0001', 'Ana'), put(b, 'answeranswer0002', 'Ben')])).join() === '1,1');
   await w.until('both have both', async () => { const l = [await doc(a), await doc(b)].map((d) => Object.keys(d.answers).sort().join()); return l[0] === l[1] && l[0] === 'answeranswer0001,answeranswer0002'; });
-  w.check('and there is one file', (await a.names()).join() === 'Lunch.alform' && (await b.names()).join() === 'Lunch.alform', await a.names());
+  w.check('and there is one file', (await a.names()).join() === 'Lunch' && (await b.names()).join() === 'Lunch', await a.names());
   await a.js(`view(${F})`); await w.until('it opens again', () => a.js(`!!document.querySelector('dialog.viewer .alf')&&document.querySelector('dialog.viewer').innerText.includes('Answers (2)')`)); await a.shot('forms-open');
 });

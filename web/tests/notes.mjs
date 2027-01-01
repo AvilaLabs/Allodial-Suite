@@ -9,7 +9,7 @@ await live('notes', 7426, async (w) => {
   await a.program('note'); await w.until('the side bar makes a board', () => a.js(`!!document.querySelector('dialog.viewer .program')?.innerText`)); await sleep(600);
   await begin(a, 'milk and bread'); await sleep(200); await a.key('Escape'); await sleep(500); await a.shot('notes-one');
   await w.until('a note is written by just typing', async () => (await words(a)).includes('milk and bread'), 15000); w.check('and is on the board', await inside(a, 'milk and bread'));
-  await shut(a); await a.safe(); w.check('one file', (await a.names()).join() === 'Notes.alnotes', await a.names());
+  await shut(a); await a.safe(); w.check('one file', (await a.names()).join() === 'Notes', await a.names());
   // both boards open, both writing
   const B = await w.browser(), b = await B.window(); await b.ready(); await w.until('the other computer has it', async () => (await words(b)).includes('milk'));
   for (const p of [a, b]) { await p.program('note'); await w.until('it opens', () => inside(p, 'milk and bread')); await sleep(500); }

@@ -11,6 +11,10 @@ await live('basic', 7401, async (w) => {
   w.check('the mark for a safe file is small and gray', mark === '14,14,true', mark);
   const line = await a.js(`(()=>{const f=[...S.files.values()][0],was=f.sync;f.sync={state:'moving',p:0};status();const t=$('#foot .state').textContent;f.sync=was;status();return t})()`);
   w.check('with no server nothing is on its way', line === 'Saving…', line);
+  await a.js(`(putBeside('sheet','Costs.alsheet',Sheets.blank(),null),putBeside('sheet','Plan.alsheet',Sheets.blank(),null),putBeside('doc','Plan.aldoc',Docs.blank(),null),1)`);
+  const named = (await a.names()).join();
+  w.check('our own endings are left off, unless two would look alike', named === 'Big.bin,Costs,Notes.txt,Page.html,Plan.aldoc,Plan.alsheet', named);
+  await a.js(`remove([...S.files.values()].filter((f)=>['sheet','doc'].includes(f.type)).map((f)=>f.id))`); await a.safe();
   // the second window
   const b = await A.window();
   await b.ready();

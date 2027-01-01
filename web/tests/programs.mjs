@@ -14,9 +14,9 @@ await live('programs', 7417, async (w) => {
   await a.type('The hedge is ours.');
   await w.until('what was written is stored', async () => (await words(a, 'Untitled.aldoc')).includes('The hedge is ours.'), 12000);
   await a.shot('live-doc');
-  await w.until('it comes to the other browser', async () => (await b.names()).includes('Untitled.aldoc') && (await words(b, 'Untitled.aldoc')).includes('hedge'), 12000);
-  await w.until('with a small picture', () => b.js(`!!${b.item('Untitled.aldoc')}.querySelector('.sheet p, .sheet strong')`));
-  await open(b, 'Untitled.aldoc');
+  await w.until('it comes to the other browser', async () => (await b.names()).includes('Untitled') && (await words(b, 'Untitled.aldoc')).includes('hedge'), 12000);
+  await w.until('with a small picture', () => b.js(`!!${b.item('Untitled')}.querySelector('.sheet p, .sheet strong')`));
+  await open(b, 'Untitled');
   await w.until('it opens there', async () => (await screen(b))?.includes('The hedge is ours.'));
   await sleep(300);
   await b.click('.docs-edit');
@@ -38,8 +38,8 @@ await live('programs', 7417, async (w) => {
   w.check('without a second file', (await a.names()).length === 1 && (await b.names()).length === 1, [await a.names(), await b.names()]);
   await a.click('[data-go=deleted]', { wait: 400 }); w.check('and without anything in the deleted files', (await a.names()).length === 0, await a.names()); await a.click('[data-go=files]', { wait: 300 });
   // history, and an old version while it is open on the other side
-  await open(b, 'Untitled.aldoc'); await w.until('open again', async () => (await screen(b))?.includes('a7'));
-  await open(a, 'Untitled.aldoc'); await w.until('and here', async () => (await screen(a))?.includes('a7'));
+  await open(b, 'Untitled'); await w.until('open again', async () => (await screen(b))?.includes('a7'));
+  await open(a, 'Untitled'); await w.until('and here', async () => (await screen(a))?.includes('a7'));
   await a.click(a.text('History', '.viewbar'), { wait: 900 }); await a.shot('live-doc-history');
   const now = () => a.js(`$('dialog.viewer .moment strong').textContent`), many = +await a.js(`${F('Untitled.aldoc')}.v.length`);
   let back = 0; while (back < 60) { const is = await a.js(`$('dialog.viewer .tape').getAttribute('aria-valuetext')`); await a.click('[aria-label="Older version"]'); await sleep(700); if (await a.js(`$('dialog.viewer .tape').getAttribute('aria-valuetext')`) === is) break; back++; }
@@ -88,7 +88,7 @@ await live('programs', 7417, async (w) => {
   await a.key('Escape'); await sleep(300);
   w.check('Escape doesn’t close what you write in', await a.js(`!!$('dialog.viewer')`));
   await shut(w, a);
-  w.check('beside the one from Word', (await a.names()).includes('Plan.docx') && (await a.names()).includes('Plan.aldoc'), await a.names());
+  w.check('beside the one from Word', (await a.names()).includes('Plan.docx') && (await a.names()).includes('Plan'), await a.names());
   await a.safe(20000); await a.shot('live-programs');
   // a table of another program, which opens as text
   await a.add([['Costs.csv', 'What,Cost,Part\nTimber,120,007\nNails,8,012\n']]); await w.until('a table is there', async () => (await a.names()).includes('Costs.csv')); await sleep(700);
@@ -100,7 +100,7 @@ await live('programs', 7417, async (w) => {
   await shut(w, a);
   w.check('with everything in it, and the zeros in front', /Timber[^]*120[^]*007/.test(await words(a, 'Costs.alsheet')), await words(a, 'Costs.alsheet'));
   // the window goes away in the middle of a word
-  await open(a, 'Plan.aldoc'); await w.until('open', async () => (await screen(a))?.includes('Four')); await sleep(300); await a.click('.docs-edit');
+  await open(a, 'Plan'); await w.until('open', async () => (await screen(a))?.includes('Four')); await sleep(300); await a.click('.docs-edit');
   await a.type('Last words. '); await a.load(); await a.ready();
   await w.until('what was typed last is still there', async () => (await words(a, 'Plan.aldoc')).includes('Last words.'), 12000);
 });

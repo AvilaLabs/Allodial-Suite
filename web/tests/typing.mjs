@@ -12,8 +12,8 @@ await live('typing', port, async (w) => {
   await a.click(a.text('Add')); await a.click('[data-new=doc]');
   await w.until('a new document opens', () => a.js(`!!$('dialog.viewer .docs-edit')`));
   await sleep(500); await a.click('.docs-edit'); await a.type('The hedge is ours.');
-  await w.until('it comes to the other browser', async () => (await b.names()).includes('Untitled.aldoc') && (await words(b, 'Untitled.aldoc')).includes('hedge'), 60000);
-  await open(b, 'Untitled.aldoc'); await w.until('it opens there', async () => (await screen(b))?.includes('The hedge is ours.'));
+  await w.until('it comes to the other browser', async () => (await b.names()).includes('Untitled') && (await words(b, 'Untitled.aldoc')).includes('hedge'), 60000);
+  await open(b, 'Untitled'); await w.until('it opens there', async () => (await screen(b))?.includes('The hedge is ours.'));
   await sleep(300); await b.click('.docs-edit');
   for (let round = 0; round < +(process.env.ROUNDS || 4); round++) {
     const x = String.fromCharCode(65 + round), n = 8, all = [...Array(n).keys()].flatMap((i) => [`a${x}${i}`, `b${x}${i}`]);

@@ -45,6 +45,6 @@ await live('mail', 7434, async (w) => {
   const kept = (t) => t.js(`[...S.files.values()].filter((f)=>f.type==='mail'&&cur(f)&&!cur(f).gone).map((f)=>cur(f).name.replace(/^New .*/,'New')).sort().join()`);
   // The first window had no number yet when it began, and wrote into a file under a name of its own.
   for (const t of [a, c, b]) await w.until('each file is there once', async () => /^Accounts.almail,Changes.almail,(Drafts.almail,)?New(,New)?(,State.almail)?$/.test(await kept(t)));
-  w.check('there is one calendar', (await b.names()).filter((n) => n.endsWith('.alcal')).length === 1, await b.names());
+  w.check('there is one calendar', await b.js(`[...S.files.values()].filter((f)=>f.type==='calendar'&&!cur(f).gone).length`) === 1, await b.names());
   p.stop();
 });

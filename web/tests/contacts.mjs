@@ -6,7 +6,7 @@ await live('contacts', 7425, async (w) => {
   const A = await w.browser(), a = await A.window(); await a.ready();
   await a.program('contacts'); await w.until('the side bar makes a book', () => a.js(`!!document.querySelector('dialog.viewer .program')&&document.querySelector('dialog.viewer .program').innerText.length>20`)); await sleep(500); await a.shot('contacts-new');
   const shut = (p) => p.js(`document.querySelector('dialog.viewer').leave?.(true)??document.querySelector('dialog.viewer').close()`);
-  await shut(a); await w.until('it is one file', async () => (await a.names()).join() === 'Contacts.alcontacts'); await a.safe();
+  await shut(a); await w.until('it is one file', async () => (await a.names()).join() === 'Contacts'); await a.safe();
   await a.program('contacts'); await sleep(500); await shut(a); await sleep(300); w.check('and the next time it is the same one', (await a.names()).length === 1, await a.names());
   const B = await w.browser(), b = await B.window(); await b.ready(); await w.until('the other computer has it', async () => (await b.names()).length === 1);
   const put = (p, n, tel) => p.js(`(async()=>{const f=${F},C=Contacts,more=await C.imports.vcf(new TextEncoder().encode(${JSON.stringify(card(n, tel))}),'x'),n=C.merge(C.blank(),await bytesOf(f,cur(f)),more);change([[f,{body:holding(C,n),size:n.length}]],'edited');return C.text(n)})()`);

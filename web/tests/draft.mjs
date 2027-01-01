@@ -25,6 +25,6 @@ await live('draft', 7431, async (w) => {
   await w.until('after the crash the words are back', async () => { const t = await words(a, 'Large'); return ['Apricot', 'Bramble', 'Cherry'].every((x) => t.includes(x)); }); await a.shot('draft-back');
   await w.until('it says so', () => a.js(`document.querySelector('#toasts').textContent.includes('Restored your last changes in Large')`), 5000);
   for (const [n, p] of [['here', a], ['there', b]]) await w.until(`and what the other one wrote as well, ${n}`, async () => { const t = await words(p, 'Large'); return ['Apricot', 'Cherry', 'Walnut'].every((x) => t.split(x).length === 2); });
-  w.check('it is one file', (await a.names()).join() === 'Large.aldoc' && await a.js(`!${F('Large')}.clash&&!${F('Large')}.apart`), await a.names());
+  w.check('it is one file', (await a.names()).join() === 'Large' && await a.js(`!${F('Large')}.clash&&!${F('Large')}.apart`), await a.names());
   await a.safe(); await w.until('the draft is gone', async () => (await stored(A)) === '0 0', 5000);
 });

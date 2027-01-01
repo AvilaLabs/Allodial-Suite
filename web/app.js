@@ -67,6 +67,30 @@ function freeName(name, parent, self) {
   }
 }
 
+/** Our own kinds of file have their sign beside the name, so a name is shown without their ending. Other endings are always shown. */
+function shortName(type, name) {
+  const end = PROGRAMS[type]?.ending, cut = end?.startsWith('al') ? name.length - end.length - 1 : 0;
+  return cut > 0 && name.slice(cut).toLowerCase() === `.${end}` ? name.slice(0, cut) : name;
+}
+let namesakes = null; // what every file looks like in its folder, kept while the list is drawn
+/** A name wherever it is only shown. If another one in the same folder would look the same without its ending, it keeps it. The name
+ *  itself, as it is stored and downloaded, stays as it is. */
+function shownName(f, v = cur(f)) {
+  const short = shortName(f.type, v.name);
+  if (short === v.name) return short;
+  const key = (o, w, name) => `${!!w.gone}/${w.parent}/${name ?? shortName(o.type, w.name)}`;
+  let all = namesakes;
+  if (!all) {
+    all = new Map();
+    for (const o of S.files.values()) { const w = !unseen(o) && at(o, S.time); if (w) { const k = key(o, w); all.set(k, all.has(k) ? 'two' : o); } }
+    if (once) namesakes = all;
+  }
+  const other = all.get(key(f, v, short));
+  return other && other !== f ? v.name : short;
+}
+/** What somebody typed as a new name, with the ending put back that wasn't in the field. */
+const withEnding = (to, end) => (to.toLowerCase().endsWith(end.toLowerCase()) ? to : to + end);
+
 function inside(id, folder) {
   for (let n = id; n; n = cur(S.files.get(n)).parent) if (n === folder) return true;
   return false;
@@ -77,13 +101,13 @@ function moveTo(ids, parent) {
   if (!list.length) return;
   const where = parent ? cur(S.files.get(parent)).name : 'Files';
   undoable(list.map((f) => [f, { parent, name: freeName(cur(f).name, parent, f) }]), 'moved',
-    `${list.length === 1 ? cur(list[0]).name : words.count(list.length, 'file')} moved to ${where}`);
+    `${list.length === 1 ? shownName(list[0]) : words.count(list.length, 'file')} moved to ${where}`);
 }
 
 function remove(ids) {
   const list = ids.map((id) => S.files.get(id));
   S.picked.clear();
-  undoable(list.map((f) => [f, { gone: true }]), 'deleted', `${list.length === 1 ? cur(list[0]).name : words.count(list.length, 'file')} deleted`);
+  undoable(list.map((f) => [f, { gone: true }]), 'deleted', `${list.length === 1 ? shownName(list[0]) : words.count(list.length, 'file')} deleted`);
 }
 
 /** Where something goes that comes back. Its folder may be gone by now. */
@@ -95,7 +119,7 @@ function home(f) {
 function bringBack(ids) {
   const list = ids.map((id) => S.files.get(id));
   S.picked.clear();
-  undoable(list.map((f) => [f, home(f)]), 'brought back', `${list.length === 1 ? cur(list[0]).name : words.count(list.length, 'file')} brought back`);
+  undoable(list.map((f) => [f, home(f)]), 'brought back', `${list.length === 1 ? shownName(list[0]) : words.count(list.length, 'file')} brought back`);
 }
 
 function add(type, name, body, size) {
@@ -364,7 +388,7 @@ function contents() {
   if (once) within = all;
   return all;
 }
-function atOnce(f) { once = true; try { return f(); } finally { once = false; within = null; } }
+function atOnce(f) { once = true; try { return f(); } finally { once = false; within = namesakes = null; } }
 
 function sizeOf(f, all) {
   if (!isFolder(f)) return at(f, S.time)?.size || 0;
@@ -535,7 +559,7 @@ function fillNear(again) {
 }
 
 function fill(el, { f, v }) {
-  const then = S.time !== Infinity, key = `${f.v.indexOf(v)} ${v.name} ${v.parent} ${v.body?.n} ${f.type} ${S.view} ${then} ${f.clash ? 1 : 0} ${f.sync.state} ${S.online} ${S.query} ${v.body?.inside === undefined}`;
+  const name = shownName(f, v), then = S.time !== Infinity, key = `${name} ${f.v.indexOf(v)} ${v.name} ${v.parent} ${v.body?.n} ${f.type} ${S.view} ${then} ${f.clash ? 1 : 0} ${f.sync.state} ${S.online} ${S.query} ${v.body?.inside === undefined}`;
   const picked = S.picked.has(f.id);
   el.classList.toggle('picked', picked);
   el.setAttribute('aria-selected', picked);
@@ -544,7 +568,7 @@ function fill(el, { f, v }) {
   const says = S.query && found(v), where = says || (S.query || S.view !== 'files' ? pathOf(v.parent) : '');
   el.classList.toggle('inside', !!says);
   el.replaceChildren(thumb(f, v, isFolder(f) ? newest(f) : []),
-    h('div', { class: 'name' }, markOf(f), signOf(f.type), h('span', { title: v.name }, ...lit(v.name))),
+    h('div', { class: 'name' }, markOf(f), signOf(f.type), h('span', { title: name }, ...lit(name))),
     h('div', { class: 'where' }, where),
     h('div', { class: 'when' }, S.view === 'deleted' ? `Deleted ${when(v.t)}` : words.when(whenOf(f, v))),
     h('div', { class: 'size' }, isFolder(f) ? words.size(sizeOf(f)).replace('0 bytes', 'Empty') : words.size(v.size)));
@@ -667,7 +691,7 @@ function enterTime() {
     S.time = t;
     const last = [...all].reverse().find((e) => e.v.t <= t);
     title.textContent = t === Infinity ? 'Now' : words.moment(t);
-    what.textContent = t === Infinity ? 'Drag the timeline to see earlier versions' : last ? `Last change until then: ${last.v.name} ${last.v.act} on ${where(last.v.by)}` : 'Before the first file';
+    what.textContent = t === Infinity ? 'Drag the timeline to see earlier versions' : last ? `Last change until then: ${shownName(last.f, last.v)} ${last.v.act} on ${where(last.v.by)}` : 'Before the first file';
     ok.disabled = t === Infinity;
     const next = all.filter((e) => e.v.t <= t).length + (t === Infinity ? 'n' : '');
     if (next !== sig) { sig = next; render(); }
@@ -801,7 +825,7 @@ function view(f, history = false) {
   const past = S.time;
   let tape = null, t = past, sig = '';
   const stage = h('div', { class: 'stage' }), bar = h('div', { class: 'viewbar' }), low = h('div', { class: 'viewlow' });
-  const box = h('dialog', { class: 'viewer', 'aria-label': cur(f).name }, bar, stage, low);
+  const box = h('dialog', { class: 'viewer', 'aria-label': shownName(f) }, bar, stage, low);
   box.app = PROGRAMS[f.type]?.app ?? 'drive';
   tint(box.app); // some of them read their colors before they are on the page
   const around = there.map((i) => i.f).filter((o) => !isFolder(o));
@@ -839,13 +863,14 @@ function view(f, history = false) {
   const dots = h('button', { class: 'round dots', 'aria-label': 'File actions', 'aria-haspopup': 'menu', onclick: () => menu(dots, row.lines('File')) }, icon('more'));
   /** The name is changed where it stands. */
   function retitle() {
-    const v = cur(f), end = extension(v.name), field = h('input', { type: 'text', value: withoutEnding(v.name), 'aria-label': 'New name', spellcheck: 'false' });
+    const v = cur(f), short = shortName(f.type, v.name), ext = extension(v.name), end = short !== v.name ? v.name.slice(short.length) : ext && `.${ext}`;
+    const bare = short !== v.name ? short : withoutEnding(v.name), field = h('input', { type: 'text', value: bare, 'aria-label': 'New name', spellcheck: 'false' });
     let over = false;
     const done = (keep) => {
       if (over) return;
       over = true; field.replaceWith(name);
       const to = field.value.trim().replaceAll('/', '-');
-      if (keep && to && to !== withoutEnding(v.name)) { change([[f, { name: freeName(end ? `${to}.${end}` : to, cur(f).parent, f) }]], 'renamed'); render(); topbar(); }
+      if (keep && to && to !== bare) { change([[f, { name: freeName(withEnding(to, end), cur(f).parent, f) }]], 'renamed'); render(); topbar(); }
     };
     field.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') { e.preventDefault(); done(false); } });
     field.addEventListener('blur', () => done(true));
@@ -858,7 +883,7 @@ function view(f, history = false) {
   topbar.says = (s) => { state.textContent = SAYS[s]; state.dataset.is = s; };
   function topbar() {
     const v = shown(), other = real && f.type === 'text' && !history && importer(f, v);
-    name.textContent = v.name;
+    name.textContent = shownName(f, v);
     about.textContent = `${words.size(v.size)}, ${v.act} on ${where(v.by)}, ${when(v.t)}`;
     versions.textContent = history ? 'Close history' : `History (${stepsOf(f.v.map((v) => ({ f, v }))).length})`;
     versions.setAttribute('aria-pressed', String(history));
@@ -879,7 +904,7 @@ function view(f, history = false) {
     const ok = h('button', { class: 'solid', onclick: async () => {
       const v = at(f, t);
       if (!await close(true)) return;
-      undoable([[f, { body: v.body, size: v.size, name: v.name, ver: v.ver }]], 'put back', `${v.name} is back to ${words.moment(v.t)}`);
+      undoable([[f, { body: v.body, size: v.size, name: v.name, ver: v.ver }]], 'put back', `${shownName(f, v)} is back to ${words.moment(v.t)}`);
     } }, 'Restore this version');
     const move = (time) => {
       t = time === Infinity ? Infinity : Math.max(time, f.v[0].t);
@@ -1005,7 +1030,7 @@ async function openClash(f) {
     });
   };
   let extra = null;
-  box.append(h('h2', {}, `${mine.name} was changed in two places`), h('p', {}, 'This file was changed on two computers at once, so both versions were kept. ' + (real ? 'The other one goes to Deleted files.' : 'The other version stays in the history.')),
+  box.append(h('h2', {}, `${shownName(f)} was changed in two places`), h('p', {}, 'This file was changed on two computers at once, so both versions were kept. ' + (real ? 'The other one goes to Deleted files.' : 'The other version stays in the history.')),
     h('div', { class: 'sides' },
       side(mine, one, two, () => settle({ body: mine.body, size: mine.size }, `Kept the one from ${mine.by}`)),
       side(other, two, one, () => settle({ body: other.body, size: other.size }, `Kept the one from ${other.by}`))),
@@ -1039,7 +1064,7 @@ function openOther(f) {
   const side = (v, which) => h('div', { class: 'side' }, h('div', { class: 'by' }, h('strong', {}, v.by), h('span', {}, `${words.size(v.size)}, ${when(v.t)}`)),
     h('div', { class: 'paper pic' }, thumb(f, v)), h('button', { class: 'quiet edge', onclick: () => download(f, v) }, 'Download'),
     h('button', { class: 'solid', onclick: () => { box.shut(); chosen(f, other, which, `Kept the one from ${where(v.by)}`); } }, 'Keep this one'));
-  box.append(h('h2', {}, `${mine.name} was changed in two places`), h('p', {}, 'This file was changed on two computers at once. Pick the version to use. The other one goes to Deleted files.'),
+  box.append(h('h2', {}, `${shownName(f)} was changed in two places`), h('p', {}, 'This file was changed on two computers at once. Pick the version to use. The other one goes to Deleted files.'),
     h('div', { class: 'sides' }, side(mine, 'mine'), side(other, 'other')),
     h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Decide later'),
       h('button', { class: 'quiet', onclick: () => { box.shut(); chosen(f, other, null, 'Kept both, as two files'); } }, 'Keep both as two files')));
@@ -1048,7 +1073,7 @@ function openOther(f) {
 
 /** Why a file is stuck, next to its flag. */
 function why(f, near) {
-  popup(near, h('div', { class: 'why' }, h('strong', {}, cur(f).name), h('p', {}, f.sync.why),
+  popup(near, h('div', { class: 'why' }, h('strong', {}, shownName(f)), h('p', {}, f.sync.why),
     h('button', { class: 'solid', onclick: () => {
       closePopup();
       if (f.sync.again) f.sync.again();
@@ -1097,7 +1122,7 @@ function storagePage() {
   for (const f of S.files.values()) {
     if (isFolder(f)) continue;
     const v = cur(f), there = pathAt(S.files, f.id, Infinity);
-    there ? live.push({ id: f.id, f, name: v.name, size: v.size }) : dead.push({ id: f.id, f, name: v.name, size: whole(f) });
+    there ? live.push({ id: f.id, f, name: shownName(f), size: v.size }) : dead.push({ id: f.id, f, name: shownName(f), size: whole(f) });
     if (there && !f.trimmed) old += f.v.slice(0, -1).filter((o, i) => o.body !== f.v[i + 1].body || o.size !== f.v[i + 1].size).reduce((n, o) => n + (o.size || 0), 0);
   }
   const sum = (l) => l.reduce((n, i) => n + i.size, 0), used = sum(live) + sum(dead) + old;
@@ -1156,7 +1181,7 @@ const LATER = 'The server keeps them for 30 more days, in case someone else dele
 
 function forGood(ids) {
   const all = gone(ids), n = all.reduce((s, f) => s + whole(f), 0), one = ids.length === 1;
-  const what = one ? cur(S.files.get(ids[0])).name : words.count(ids.length, 'file');
+  const what = one ? shownName(S.files.get(ids[0])) : words.count(ids.length, 'file');
   ask(`Remove ${what} permanently?`, real ? `This frees ${words.size(n)}. ${LATER}` : `This frees ${words.size(n)}. You can’t restore ${one ? 'it' : 'them'} after that, even with your key.`, 'Delete permanently', () => {
     S.picked.clear();
     if (real) return letGo(all.map((f) => f.id), `${what} removed for good`);
@@ -1777,7 +1802,7 @@ function chooseFolder(ids) {
   const box = dialog(), folders = [...S.files.values()].filter((f) => isFolder(f) && pathAt(S.files, f.id, Infinity) && !ids.some((id) => inside(f.id, id)));
   const row = (id, name, deep) => h('button', { class: 'pickfolder', style: `padding-left:${12 + deep * 22}px`, disabled: ids.every((i) => cur(S.files.get(i)).parent === id), onclick: () => { box.shut(); S.picked.clear(); moveTo(ids, id); } }, icon('files'), name);
   const tree = (parent, deep) => folders.filter((f) => cur(f).parent === parent).sort((a, b) => cur(a).name.localeCompare(cur(b).name)).flatMap((f) => [row(f.id, cur(f).name, deep), ...tree(f.id, deep + 1)]);
-  box.append(h('h2', {}, `Move ${ids.length === 1 ? cur(S.files.get(ids[0])).name : words.count(ids.length, 'file')} to`), h('div', { class: 'tree' }, row(null, 'Files', 0), tree(null, 1)), h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel')));
+  box.append(h('h2', {}, `Move ${ids.length === 1 ? shownName(S.files.get(ids[0])) : words.count(ids.length, 'file')} to`), h('div', { class: 'tree' }, row(null, 'Files', 0), tree(null, 1)), h('div', { class: 'actions end' }, h('button', { class: 'quiet', onclick: () => box.shut() }, 'Cancel')));
   box.showModal();
 }
 
@@ -1831,14 +1856,16 @@ function toast(text, button, act, stay) {
 function rename(f) {
   const name = itemOf(f.id)?.querySelector('.name span:last-child');
   if (!name) return;
-  const old = cur(f).name, input = h('input', { value: old, 'aria-label': 'New name', spellcheck: 'false' });
+  const old = cur(f).name, short = shortName(f.type, old), ending = old.slice(short.length), input = h('input', { value: short, 'aria-label': 'New name', spellcheck: 'false' });
   let over = false;
   const end = (keep) => {
     if (over) return;
     over = true;
     input.replaceWith(name);
     const to = input.value.trim().replaceAll('/', '-');
-    if (keep && to && to !== old) undoable([[f, { name: freeName(to, cur(f).parent, f) }]], 'renamed', `Renamed to ${to}`);
+    if (!keep || !to || to === short) return void list.focus({ preventScroll: true });
+    const next = { ...cur(f), name: freeName(withEnding(to, ending), cur(f).parent, f) };
+    undoable([[f, { name: next.name }]], 'renamed', `Renamed to ${shownName(f, next)}`);
     list.focus({ preventScroll: true });
   };
   input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') end(true); if (e.key === 'Escape') end(false); });
@@ -1846,8 +1873,8 @@ function rename(f) {
   for (const n of ['click', 'dblclick', 'pointerdown']) input.addEventListener(n, (e) => e.stopPropagation());
   name.replaceWith(input);
   input.focus();
-  const dot = isFolder(f) ? -1 : old.lastIndexOf('.');
-  input.setSelectionRange(0, dot > 0 ? dot : old.length);
+  const dot = isFolder(f) || ending ? -1 : old.lastIndexOf('.');
+  input.setSelectionRange(0, dot > 0 ? dot : short.length);
 }
 
 // ---- picking, dragging and keys ------------------------------------------------------------------------------------

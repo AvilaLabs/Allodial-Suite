@@ -43,7 +43,8 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
   /** What another app gave, or the camera. With `open` somebody opened it with this app, and otherwise it was shared. */
   async function given({ files, open, text }) {
     if (text != null) files = [{ name: text.name, blob: new Blob([text.text]) }];
-    const said = toast(files.length === 1 ? `Bringing in ${files[0].name}` : `Bringing in ${words.count(files.length, 'file')}`, null, null, true), made = [];
+    const name = (g) => shownName({ type: real.typeOf(g.name) }, { name: g.name, parent: S.view === 'files' ? S.folder : null });
+    const said = toast(files.length === 1 ? `Bringing in ${name(files[0])}` : `Bringing in ${words.count(files.length, 'file')}`, null, null, true), made = [];
     let why = null;
     if (open) { const v = document.querySelector('dialog.viewer'); if (v?.leave) await v.leave(true); }
     for (const g of files) try {
@@ -56,7 +57,7 @@ const Phone = location.host !== 'allodial.invalid' ? null : (() => {
     render();
     if (open && made.length === 1) view(made[0]);
     if (why) return toast(why);
-    toast(made.length === 1 ? `${cur(made[0]).name} is in Drive now` : `${words.count(made.length, 'file')} are in Drive now`, 'Undo', async () => {
+    toast(made.length === 1 ? `${shownName(made[0])} is in Drive now` : `${words.count(made.length, 'file')} are in Drive now`, 'Undo', async () => {
       await document.querySelector('dialog.viewer')?.leave?.(true);
       change(made.map((f) => [f, { gone: true }]), 'deleted'); render();
     });

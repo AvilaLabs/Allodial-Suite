@@ -19,5 +19,5 @@ await live('calendar', 7430, async (w) => {
   w.check('still one file', (await a.names()).length === 1 && (await b.names()).length === 1, await a.names());
   // A file of another calendar stays as it is, and beside it comes ours.
   await a.js(`(async()=>{const x=await Calendar.exports.ics(await bytesOf(${F},cur(${F})),'x');await addReal([new File([x],'Google.ics')])})()`); await w.until('an .ics file is there', async () => (await a.names()).includes('Google.ics'));
-  await a.js(`view([...S.files.values()].find((f)=>cur(f).name==='Google.ics'))`); await sleep(400); await a.click(a.text('Open in Calendar')); await w.until('it opens as a calendar', async () => (await a.names()).includes('Google.alcal') && await inside(a, 'Choir'), 15000);
+  await a.js(`view([...S.files.values()].find((f)=>cur(f).name==='Google.ics'))`); await sleep(400); await a.click(a.text('Open in Calendar')); await w.until('it opens as a calendar', async () => (await a.names()).includes('Google') && await inside(a, 'Choir'), 15000);
 });

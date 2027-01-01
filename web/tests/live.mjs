@@ -151,7 +151,7 @@ const PROGRAM = {
 export async function lettersAtOnce(w, windows, kind) {
   const { name, ready, make, change, all, right } = PROGRAM[kind](windows.length), [a] = windows;
   await a.js(make); await a.safe(40000);
-  for (const t of windows) { await w.until(`${name} is there`, () => t.js(`!!${F(name)}`), 40000); await t.js(`${t.item(name)}.scrollIntoView({block:'center'})`); await sleep(200); await t.click(t.item(name), { times: 2, wait: 500 }); await w.until('it opens', () => t.js(ready)); }
+  for (const t of windows) { await w.until(`${name} is there`, () => t.js(`!!${F(name)}`), 40000); const at = `(itemOf(${F(name)}.id))`; await t.js(`${at}.scrollIntoView({block:'center'})`); await sleep(200); await t.click(at, { times: 2, wait: 500 }); await w.until('it opens', () => t.js(ready)); }
   let alike = 0;
   for (let n = 0; n < 12; n++) {
     for (const [i, t] of windows.entries()) await change(t, i, n);
