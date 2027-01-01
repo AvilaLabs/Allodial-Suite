@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Allodial Messages</title>
+<link rel="icon" href="messages.svg">
+<link rel="stylesheet" href="invite.css">
+<main>
+  <header><img src="messages.svg" alt="" width="28" height="28">Allodial Messages</header>
+  <h1>You’re invited</h1>
+  <p id="what">Allodial Messages is a private messenger. You don’t need a phone number or an email address.</p>
+  <noscript><p>To open the invitation, turn on JavaScript for this page. You can also copy the whole link and paste it in the app.</p></noscript>
+  <div id="android" hidden>
+    <p id="missing" role="status" hidden>The app isn’t on this phone yet.</p>
+    <a class="solid" href="get">Get the app</a>
+    <p>Once it’s installed, come back here and open the invitation.</p>
+    <a class="soft" id="open">Open the invitation</a>
+  </div>
+  <p id="other" hidden>The app is only for Android so far. Open this link on an Android phone.</p>
+</main>
+<script src="invite.js"></script>
+</html>

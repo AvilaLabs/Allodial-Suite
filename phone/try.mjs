@@ -142,9 +142,9 @@ try {
     if (await js(`[...document.querySelectorAll('.offers button')].some((b) => b.textContent === '${w}')`)) await touch(`[...document.querySelectorAll('.offers button')].find((b) => b.textContent === '${w}')`);
   }
   // The page goes on by itself after the third right word, and that can be sooner than this looks.
-  const typed = await js(`document.querySelector('.pad')?.value.split(' ').length ?? document.querySelector('dialog.start h1')?.textContent`); check('three words came from the finger', typed === 3 || typed === 'This is a hot seed', typed);
+  const typed = await js(`document.querySelector('.pad')?.value.split(' ').length ?? document.querySelector('dialog.start h1')?.textContent`); check('three words came from the finger', typed === 3 || typed === 'Your key is ready', typed);
   check('and the keyboard of the phone never came up', !keyboard()); shot('three');
-  await until('it goes on by itself, and says what a hot seed is', async () => await title() === 'This is a hot seed'); await sleep(700); shot('hot'); check('it fits', await fits());
+  await until('it goes on by itself, and says what a hot seed is', async () => await title() === 'Your key is ready'); await sleep(700); shot('hot'); check('it fits', await fits());
   await touch(button('Continue')); await until('the key opens Drive', async () => await title() === 'Your key now opens Drive'); await sleep(3000); shot('opens'); check('the bars are as light as the page', plain(), plain.saw); check('the drawing of the key is there', await js(`document.querySelector('.opened .mark svg')?.getBoundingClientRect().width > 60`)); check('and no word any more', await js(`!document.querySelector('.words') && !document.querySelector('.pad')`)); check('it fits', await fits());
   await touch(button('Open Drive')); await ready('Drive opens with the new key'); await until('and its first page is gone', () => js(`!document.querySelector('dialog.start')`));
   await js(`real.keys.leave()`); await sleep(1500); await until('that key is thrown away', async () => { await attach(); return await title() === 'Private file storage'; });

@@ -223,7 +223,7 @@ all: try {
   await press('Add someone');
   await picture('2-add');
   await press('I got an invitation');
-  await press('Name'); await type('Ben'); await noKeys();
+  await press('Their name'); await type('Ben'); await noKeys();
   await press('Invitation code'); await type(letters.slice(0, 90)); await noKeys();
   await press('Add', 1500);
   await sees('half an invitation is told as such', PART); await picture('3-half');

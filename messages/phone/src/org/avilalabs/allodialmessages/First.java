@@ -40,15 +40,24 @@ final class First {
     /** The page that comes `by` pages after this one, or null. */
     static String beside(Context c, String name, int by) {
         JSONArray order = all(c).optJSONArray("order");
-        for (int i = 0; i < order.length(); i++) if (order.optString(i).equals(name)) return i + by < 0 ? null : order.optString(i + by, null);
+        for (int i = 0; i < order.length(); i++) if (order.optString(i).equals(name)) {
+            // A page can be for another app only.
+            for (i += by; i >= 0 && i < order.length() && !ours(all(c).optJSONObject(order.optString(i)).optString("only")); ) i += by;
+            return i < 0 ? null : order.optString(i, null);
+        }
         return null;
     }
 
-    static String start(Context c) { return all(c).optJSONArray("order").optString(0); }
+    static String start(Context c) {
+        String first = all(c).optJSONArray("order").optString(0);
+        return ours(all(c).optJSONObject(first).optString("only")) ? first : beside(c, first, 1);
+    }
 
     static One page(Context c, String name, int... numbers) {
         JSONObject p = all(c).optJSONObject(name);
         JSONArray list = p.optJSONArray("body");
+        JSONObject titles = p.optJSONObject("titles");
+        String title = titles == null ? "" : titles.optString("Messages");
         List<Bit> body = new ArrayList<>();
         for (int i = 0; i < list.length(); i++) {
             JSONObject b = list.optJSONObject(i);
@@ -60,7 +69,7 @@ final class First {
             }
             body.add(new Bit(kind, say(b.optString(kind), numbers), say(b.optString("text"), numbers), say(b.optString("title"), numbers), b.optString("does")));
         }
-        return new One(p.optString("drawing"), say(p.optString("caption"), numbers), say(p.optString("title"), numbers), body, say(p.optString("next"), numbers));
+        return new One(p.optString("drawing"), say(p.optString("caption"), numbers), say(title.isEmpty() ? p.optString("title") : title, numbers), body, say(p.optString("next"), numbers));
     }
 
     /** Whether there is a way to a key on a signing device. */

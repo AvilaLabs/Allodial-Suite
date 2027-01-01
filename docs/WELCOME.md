@@ -70,18 +70,16 @@ keys. People know whether they've used an app before. They may not know whether 
 > - **I'm new.** Create your key
 > - **I have an invitation.** Scan or paste it
 >
-> To message people, you'll need an invitation or a server code.
+> Advanced
 
-Whoever begins with an invitation gets the key after the names. For everybody else the next page comes once the key is there.
+The app comes with the code of our server (`SERVER` in `messages/phone/build.sh`) and uses it by itself. **Advanced** is for somebody who runs a server of
+their own, and nobody else is ever asked about one. After "I'm new" the name comes once the key is there, and nothing leads back to the words from that page.
+After "I've used an Allodial app before" the app looks for an address book of this key first. If there is one, it offers to restore the contacts, and
+otherwise it asks for the name. Whoever begins with an invitation gets the key after the names.
 
-> **Connect with people**
-> - **I have an invitation.** Scan or paste it
-> - **I've used Messages before.** Restore your contacts *(not after a new key)*
-> - **I have a server code.** Then you can invite people yourself
->
-> No invitation yet? Ask someone who uses Allodial Messages to send you one.
+The list of conversations is empty then, and its button is **Invite a friend**.
 
-There is no public server yet, so a new key alone can't reach anybody. Once there is one, this page goes away for whoever has no invitation.
+A build without a code asks for a server after the key, on a page called *Connect with people*. That is only for trying things out.
 
 **When another Allodial app is on this phone.** Built. These two ways then stand there in place of the others. In Messages they come after "I've used an Allodial app before", or after the names of an invitation.
 
@@ -130,6 +128,14 @@ Built.
 > Today it works with the Allodial apps. Other websites have to add support for it, and none has yet.
 > Back / **Next**
 
+Messages has one page in place of these two, with the drawing of the second:
+
+> **An account you own**
+> Messages uses an Allodial Key instead of your phone number. No company issues it, and none can take it away.
+>
+> The same key signs you in to every Allodial app. Any website can accept it too, but none outside of our apps does yet.
+> **Next**
+
 No site outside the suite accepts an Allodial Key now, and the page says so. The sites are only kinds of sites. The page names no company and shows no sign
 of one, since that would look as if they did. The keys don't connect you from one site to another, but a name or an email that you give to both does, so the
 page only speaks about the keys.
@@ -165,11 +171,9 @@ Built. You choose "On this phone", and the key is made.
 > *128 points that lie anywhere. They go to where the words are, and then they are the words. A piece of land with four corner stones closes around them*
 >
 > **These 12 words are your key**
-> The words don't unlock your key. They are your key. Anyone who has them has your key, on any phone or computer.
+> The words don't unlock your key. They are your key. Anyone who has them has your key, so never share them.
 >
 > Write them on paper and put "Allodial Key" at the top. Take no photo and make no file of them.
->
-> Never share them. Anyone who asks for them is trying to steal your key.
 >
 > They were picked at random on this phone just now. There are about 340 trillion trillion trillion such keys, so nobody guesses yours.
 > Back / **I wrote it down**
@@ -225,7 +229,8 @@ Built.
 > *On a phone.* You prepare it once on a computer, with the Allodial Key app, and open Drive there with it. After that you can add this phone from there, and
 > you don't type your key on either.
 >
-> *In Messages.* Messages doesn't support signing devices yet. Don't enter a signing device's key on this phone. Use a different key for now.
+> *In Messages.* Messages doesn't support signing devices yet. When you get one, create a new key on it. The words from this phone don't belong on
+> the device, and the device's words don't belong on this phone.
 >
 > *On a computer.* Set up your signing device in the Allodial Key app on this computer, then come back here.
 >
@@ -251,27 +256,25 @@ by itself after the third word, so there is no "Continue".
 Until you've typed the three, the app still has all 12 in memory, and it says "after that" for that reason. It could only forget them earlier if you typed all
 of them.
 
-### This is a hot seed
+### Your key is ready
 
 Built. Only somebody who has just made a key here sees it, once the key is in use.
 
-> **This is a hot seed**
-> That's a key that was made on a phone or computer that goes online. Yours was made on this phone. You can begin with it.
+> **Your key is ready**
+> You wrote it down and checked it, so you can start. A key created on a phone is called a hot seed, because the phone goes online.
 >
-> What has to stay safe for many years needs a key that was never online. A signing device makes one. It's a small piece of hardware only for keys, and it
-> stays offline.
+> For long-term security, you'll want a key from a signing device, a small device that stays offline.
 >
 > You'll be able to move everything to a new key on a signing device. We're still building that.
->
-> Don't type these 12 words into a signing device. They've been on a phone, so they stay a hot seed there too. It has to be a new key.
 >
 > What's a signing device?
 > **Continue**
 
-It comes after the key and not before it, because before it nobody knows yet what is meant. The mistake that suggests itself is to type the old words into
-the new device, so the page names it, in the brightest letters on it. The sentence about moving changes with `movable` in [web/first.js](../web/first.js),
-which is off until Drive and Messages can both do it. With it on, the same place says that you can move at any time, and the settings have a button for
-it.
+It comes after the key and not before it, because before it nobody knows yet what is meant. The title used to be "This is a hot seed", and people who were new
+took it for a warning that something had gone wrong. The mistake that suggests itself is to type the old words into the new device. The page about signing
+devices names it, since that is where somebody goes who thinks about getting one. The sentence about moving changes with `movable` in
+[web/first.js](../web/first.js), which is off until Drive and Messages can both do it. With it on, the same place says that you can move at any time, and
+the settings have a button for it.
 
 It isn't repeated. In the settings of both apps, "Your key" says what is known about it.
 
@@ -309,7 +312,7 @@ In Messages the three lines are
 
 > - **No phone number and no email.** So no one can get in by taking over your number.
 > - **Only the two of you can read it.** The server can't.
-> - **Each contact sees a different key.** There's no directory where people can look you up.
+> - **No directory.** People can't look you up. They can only message you once you've connected.
 
 They say what follows from the key, and not that no other app can do it, because others work without a number too. What happens if you lose the phone stands
 where you've compared the four words with somebody, since that is when there is something to lose.
@@ -419,7 +422,7 @@ Somebody who just learned never to say 12 words to anybody is now told to read f
 ## 4. Which pages you see
 
 **No key yet, in Drive.** Start, An account you own, One key for any website, Your key is 12 words, These 12 words are your key, Type
-three words of your key, This is a hot seed, Your key now opens Drive. In a browser there is a password after the three words. On a phone that is seven taps
+three words of your key, Your key is ready, Your key now opens Drive. In a browser there is a password after the three words. On a phone that is seven taps
 and three words.
 
 **Your key is in another app on this phone.** Your Allodial Key opens this too, then a page of the other app that asks if you allow it, then your

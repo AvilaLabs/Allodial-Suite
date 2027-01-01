@@ -216,8 +216,8 @@ final class Person extends Page {
         switch (st) {
             case "invited" -> invited(in, p);
             case "answered" -> {
-                LinearLayout k = note(in, R.drawable.i_clock, "Almost there", "Your answer is on its way to " + who + ". If you’re "
-                    + "together, let them scan this.");
+                LinearLayout k = note(in, R.drawable.i_clock, "Almost there", "Waiting for " + who + "’s phone. You can already "
+                    + "send messages. If you’re together, let them scan this.");
                 if (p.has("confirm")) code(k, p.optString("confirm"));
             }
             case "used" -> note(in, R.drawable.i_info, "This invitation was used", "Someone else already used it. Ask " + who + " for a new one, or scan each other’s codes in person.");
@@ -460,13 +460,12 @@ final class Person extends Page {
 
     private void invited(LinearLayout in, JSONObject p) {
         String l = p.optString("letters"), who = People.name(p);
-        LinearLayout k = note(in, R.drawable.i_forward, "Send " + who + " the invitation", "It works once and expires in 14 days. When " + who + " has used it, compare four words on a call to make sure no one else got it "
-            + "first.");
+        LinearLayout k = note(in, R.drawable.i_forward, "Send " + who + " the invitation", "It works once and expires in 14 days.");
         LinearLayout r = Look.row(on);
         Look.add(r, Look.pill(on, Look.FULL, "Send", () -> on.startActivity(Intent.createChooser(
-            new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Draft.message(l)), null))), 0, 0, 1);
+            new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, Draft.message(on, l)), null))), 0, 0, 1);
         TextView b = Look.add(r, Look.pill(on, Look.SOFT, "Copy", () -> {
-            People.copy(on, Draft.message(l));
+            People.copy(on, Draft.message(on, l));
             on.tell("Copied");
         }), 0, 0, 1);
         ((LinearLayout.LayoutParams) b.getLayoutParams()).leftMargin = Look.dp(on, 10);

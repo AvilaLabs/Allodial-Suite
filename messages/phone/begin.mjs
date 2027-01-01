@@ -18,7 +18,6 @@ export async function begin({ gone = async () => {}, press, type, noKeys, screen
   await picture('welcome');
   if (them) await bring();
   await press('I’m new', 5500); await sees('it says what a key is', 'An account you own'); await picture('one');
-  await press('Next', 5500); await sees('and that any website can accept it', 'One key for any website'); await picture('sites');
   await press('Next', 2500); await sees('and that no one can reset it', 'You write them on paper. No one can reset them.'); await picture('reset');
   await press('Create my key', 4500); await sees('the words are the key', 'These 12 words are your key'); await picture('words');
   const mine = [];
@@ -31,7 +30,7 @@ export async function begin({ gone = async () => {}, press, type, noKeys, screen
     await press(w, 500, true);
   }
   if (!them) { await sees('then it asks how to reach people', 'Connect with people'); await picture('connect'); await bring(); }
-  await sees('it says what a hot seed is, by itself', 'This is a hot seed'); await picture('hot'); await press('Continue', 1200);
+  await sees('it says what a hot seed is, by itself', 'Your key is ready'); await picture('hot'); await press('Continue', 1200);
   await sees('the key opens Messages', 'Your key now opens Messages'); await sleep(1500); await picture('opens');
   await press('Open Messages', 1500);
   // The keyboard is offered for the whole phone.

@@ -74,6 +74,15 @@ tells the first phone that the answer came from the person in the room, and that
 
 An invitation is good for 14 days.
 
+Sent through another app, an invitation is a link. Whoever has the app gets into it with one tap. Whoever doesn't sees a page that says where to get it
+([messages/invite](../messages/invite)), and taps the link again afterwards. The invitation stands behind the `#`, which a browser never sends, so whoever
+runs the page doesn't get it with the request, only the address and the kind of browser of the one who opens it. They could still change the page so that it
+gives the invitation away. The four words show that somebody came in between, as they do when a message is read on its way. Once the page names the app in its
+`assetlinks.json`, Android opens the app without going through the page.
+
+The link also holds the name of the one who invites. Nobody has proven that name, so the app only suggests it, and nothing is answered until you agree. A link
+leaves out our own server, because the app knows it, and names any other one. A build without the address of the page sends the letters, as before.
+
 
 ## 4. Prove it
 

@@ -242,7 +242,7 @@ def new_key(at: pathlib.Path):
         return ' '.join(words)
 
     def forgotten(a: App, words: str, name: str):
-        a.until('it says that this is a hot seed', f"{h1}==='This is a hot seed'")
+        a.until('it says that this is a hot seed', f"{h1}==='Your key is ready'")
         a.picture(f'{name}-hot')
         a.js(press % 'Continue')
         a.until('the key opens Drive', f"{h1}==='Your key now opens Drive'")

@@ -270,7 +270,9 @@ fn own_words_and_a_host_with_a_code() {
     for bad in [&part[1..], &[], &suite_core::part::for_drive(&suite_core::keys::seed(&wb).unwrap())] {
         assert!(begin(&b, bad, b"Ben").is_err());
     }
-    assert!(begin(&b, &part, b" ").is_err());
+    // Without a name it asks for one, and nothing has begun.
+    assert!(begin(&b, &part, b" ").unwrap().contains("\"nameless\":true"));
+    assert!(b.call(&["state"]).unwrap().contains("\"ready\":false"));
     let s = begin(&b, &part, b"Ben").unwrap();
     assert!(s.contains("\"own\":true") && s.contains("\"ready\":true"), "{s}");
     assert!(b.call(&["mine", &wa]).is_err());

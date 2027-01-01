@@ -97,8 +97,10 @@ final class Draft {
 
     private static final String PART = "Part of the code is missing or wrong. Copy the whole message and paste it again.";
 
-    /** What the other person gets, with the letters at the end. It is for somebody who has never heard of this. */
-    static String message(String letters) {
+    /** What the other person gets, with the link or the letters at the end. It is for somebody who has never heard of this. */
+    static String message(MainActivity on, String letters) {
+        String link = Link.of(on, letters, on.state().optString("name"));
+        if (!link.isEmpty()) return "Let’s talk on Allodial Messages. This link gets you the app and connects us. It works once and expires in 14 days.\n\n" + link;
         return "Let’s talk on Allodial Messages. In the app, tap “I have an invitation” and paste this whole message. It works once and "
             + "expires in 14 days.\n\n" + letters;
     }
@@ -107,7 +109,15 @@ final class Draft {
     private static final int INVITATION = 186;
 
     /** Looks for the code of a server in it, and for an invitation. What is thrown says what to do. */
-    static Draft read(String all) throws Core.Problem {
+    static Draft read(MainActivity on, String all) throws Core.Problem {
+        Link l = Link.in(on, all);
+        if (l == null) return read(all);
+        Draft d = read(l.code());
+        d.them = l.from();
+        return d;
+    }
+
+    private static Draft read(String all) throws Core.Problem {
         if (all.isBlank()) throw new Core.Problem("Copy the code first, then paste it here.");
         boolean any = Pattern.compile("allo(host)?1[a-z0-9]", Pattern.CASE_INSENSITIVE).matcher(all).find();
         // A server can also have an address, for trying things out.

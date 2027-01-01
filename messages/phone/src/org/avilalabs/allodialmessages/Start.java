@@ -348,7 +348,8 @@ final class Start extends Page {
         way(c, "I’ve used an Allodial app before", "Sign in with the same key", () -> go(Ask.can(on, Kin.DRIVE) ? this::mine : this::have));
         way(c, "I’m new", "Create your key", this::first);
         way(c, "I have an invitation", "Scan or paste it", () -> go(this::bring));
-        note(c, "To message people, you’ll need an invitation or a server code.");
+        if (ours()) Look.add(c, link(look, "Advanced", 13, R.color.dim, () -> go(this::own)), 4, LinearLayout.LayoutParams.WRAP_CONTENT, 0);
+        else note(c, "To message people, you’ll need an invitation or a server code.");
         TextView t = note(c, "This is an early version that hasn’t had an outside review.");
         // Only a build for testing goes on to the page with the test words.
         if ((on.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
@@ -359,7 +360,22 @@ final class Start extends Page {
         return c;
     }
 
-    /** The key is there. Without a server nobody could be reached with it. */
+    private boolean ours() { return !Server.ours(on).isEmpty(); }
+
+    /** For somebody who runs a server. Nobody else has to know that there is one. */
+    private View own() {
+        room(false);
+        LinearLayout c = page();
+        title(c, "Use your own server", 28);
+        text(c, "Messages uses our server unless you choose another one. If you run your own, add its code here.");
+        gap(c);
+        way(c, "Scan the code", null, () -> scan("Scan the server code"));
+        way(c, "Paste the code", null, this::paste);
+        ends(c, null, null);
+        return c;
+    }
+
+    /** The key is there. Only a build without a server of ours has to ask for one. */
     private View connect() {
         room(false);
         lost = false;
@@ -441,11 +457,29 @@ final class Start extends Page {
 
     /** Reads what somebody brought and keeps it. */
     private Draft bring(String code, boolean camera) throws Core.Problem {
-        Draft d = camera ? Draft.scanned(code) : Draft.read(code);
+        Draft d = camera ? Draft.scanned(code) : Draft.read(on, code);
         d.scanned = camera;
         if (lost) d.invitation = false;
         else d.keep(on);
         return d;
+    }
+
+    /** Somebody has tapped the link of an invitation. */
+    void brought(String link) {
+        if (busy || lost) {
+            on.tell("Finish setting up first, then tap the link again.");
+            return;
+        }
+        on.act(() -> bring(link, false), d -> {
+            if (steps.size() < 2) {
+                got(d);
+                return;
+            }
+            // They are in the middle of it, maybe with a pen in their hand. The names come later there.
+            d.name = draft.name;
+            draft = d;
+            on.tell("Invitation added");
+        });
     }
 
     private void got(Draft d) {
@@ -640,8 +674,8 @@ final class Start extends Page {
     static void about(LinearLayout c) {
         text(c, "A small device with its own screen and buttons that keeps your key offline, so malware on your phone can’t get it. You "
             + "can build one from an inexpensive board.", false);
-        text(c, "Messages doesn’t support signing devices yet. Don’t enter a signing device’s key on this phone. Use a different key for "
-            + "now.", false);
+        text(c, "Messages doesn’t support signing devices yet. When you get one, create a new key on it. The words from this phone don’t "
+            + "belong on the device, and the device’s words don’t belong on this phone.", false);
         note(c, "It’s meant for long-term security, but it’s also new, and we don’t recommend it for important keys yet.");
     }
 
@@ -901,10 +935,12 @@ final class Start extends Page {
     /** The words are used here, once. Or it is the part that Drive gave. */
     private void begin() {
         has = true;
-        if (draft.code.isEmpty() || draft.name.isEmpty()) {
+        if (draft.code.isEmpty()) draft.code = Server.ours(on);
+        // Whoever made a key just now is new. For anybody else it is looked up first if they have a name here already.
+        if (draft.code.isEmpty() || draft.name.isEmpty() && fresh) {
             busy = false;
             // Nothing leads back to the words from here, as the page before has said.
-            if (draft.code.isEmpty()) steps.clear();
+            if (fresh) steps.clear();
             go(draft.code.isEmpty() ? this::connect : this::names);
             return;
         }
@@ -917,10 +953,17 @@ final class Start extends Page {
         byte[] part = given;
         Draft d = draft;
         on.act(() -> attempt(() -> {
-            if ((part != null ? Core.json("begin-part", part, d.code, pace(), d.name) : Core.json("begin", w, d.code, pace(), d.name)).optBoolean("before")) return BEFORE;
+            var r = part != null ? Core.json("begin-part", part, d.code, pace(), d.name) : Core.json("begin", w, d.code, pace(), d.name);
+            if (r.optBoolean("before")) return BEFORE;
+            if (r.optBoolean("nameless")) return NAMELESS;
             if (part == null) ForApp.keep(on, w);
             return d.invitation ? Core.json("accept", d.code, d.them, d.scanned && d.met ? 1 : 0).optInt("n") : 0;
         }), r -> {
+            if (r.n == NAMELESS) {
+                busy = false;
+                go(this::names);
+                return;
+            }
             if (r.n != BEFORE) {
                 ended(r, () -> go(() -> failed(r.wrong)));
                 return;
@@ -1014,7 +1057,7 @@ final class Start extends Page {
         });
     }
 
-    private static final int BEFORE = -1;
+    private static final int BEFORE = -1, NAMELESS = -2;
 
     private record Result(int n, String wrong) { }
 
@@ -1037,7 +1080,7 @@ final class Start extends Page {
             }
             // An invitation can turn out to be used or too old. The rest is done then, and another one can be answered later.
             String of = drawing;
-            boolean made = fresh, from = given != null;
+            boolean made = fresh, from = given != null, near = draft.scanned && draft.met;
             words = drawing = "";
             given = null;
             device = false;
@@ -1045,7 +1088,8 @@ final class Start extends Page {
             Draft.drop(on);
             draft = new Draft();
             on.fresh(s);
-            if (r.n > 0) on.push(new Person(on, r.n));
+            // Side by side the other one still scans this phone. From afar they can write at once.
+            if (r.n > 0) on.push(near ? new Person(on, r.n) : new Talk(on, r.n));
             on.keep("kind", from ? "given" : made ? "made" : "typed");
             Part.opened(on);
             // Drive may still keep something for this app, or this one for Drive, and nobody needs that any more.

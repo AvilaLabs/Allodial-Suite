@@ -33,9 +33,9 @@ final class Add extends Page {
         say(c, "One of you shows a code and the other scans it. Then you switch.", 14).setTextSize(14.5f);
         Look.heading(c, "You’re apart", 30);
         LinearLayout k = Look.card(c, 0);
-        Look.line(k, R.drawable.i_forward, "Send an invitation", "Send it through any app. Afterward, you compare four words on a call.", Look.small(on, R.drawable.i_next, R.color.dim),
+        Look.line(k, R.drawable.i_forward, "Send an invitation", "Send it through any app.", Look.small(on, R.drawable.i_next, R.color.dim),
             () -> name(on, "Who is it for?", "Create invitation", n -> invite(n, true)));
-        Look.line(k, R.drawable.i_copy, "I got an invitation", "Paste the message you received.", Look.small(on, R.drawable.i_next, R.color.dim), this::letters);
+        Look.line(k, R.drawable.i_copy, "I got an invitation", "Paste the message you received.", Look.small(on, R.drawable.i_next, R.color.dim), () -> letters(null));
         return Look.scroll(c);
     }
 
@@ -62,10 +62,10 @@ final class Add extends Page {
     /** Asks what somebody is called. */
     static void name(MainActivity on, String title, String go, Consumer<String> then) {
         Sheet s = new Sheet(on, title);
-        EditText e = Look.add(s.in, Look.field(on, "Name", false), 14);
+        EditText e = Look.add(s.in, Look.field(on, "Their name", false), 14);
         e.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         e.setSingleLine();
-        Look.add(s.in, Look.text(on, "They’ll see this name.", 14, R.color.dim), 8);
+        Look.add(s.in, Look.text(on, "They can see what you call them.", 14, R.color.dim), 8);
         Runnable done = () -> {
             String n = e.getText().toString().trim();
             if (n.isEmpty()) {
@@ -88,6 +88,11 @@ final class Add extends Page {
         on.act(() -> Core.json("invite", name), r -> instead(new Person(on, r.optInt("n"), far ? Person.FAR : Person.NEAR)));
     }
 
+    /** Straight from the empty list. */
+    static void far(MainActivity on) {
+        name(on, "Who is it for?", "Create invitation", n -> on.act(() -> Core.json("invite", n), r -> on.push(new Person(on, r.optInt("n"), Person.FAR))));
+    }
+
     /** This page has done its work, so the way back leads to the list. */
     private void instead(Page p) {
         if (on.front() == this) on.swap(p);
@@ -107,9 +112,14 @@ final class Add extends Page {
         return code;
     }
 
-    private void letters() {
-        Sheet s = new Sheet(on, "I got an invitation");
-        EditText name = Look.add(s.in, Look.field(on, "Name", false), 14), l = Look.field(on, "Invitation code", true);
+    /** Somebody has tapped the link of an invitation. Nothing is answered before they say so, since any website can lead here. */
+    void brought(String link) {
+        on.act(() -> Draft.read(on, link), this::letters);
+    }
+
+    private void letters(Draft d) {
+        Sheet s = new Sheet(on, d == null ? "I got an invitation" : d.them.isEmpty() ? "You’re invited" : d.them + " invited you");
+        EditText name = Look.add(s.in, Look.field(on, "Their name", false), 14), l = Look.field(on, "Invitation code", true);
         FrameLayout f = new FrameLayout(on);
         f.addView(l, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
         TextView paste = Look.weight(Look.text(on, "Paste", 15, R.color.accent), 560);
@@ -123,16 +133,17 @@ final class Add extends Page {
             @Override public void onTextChanged(CharSequence t, int a, int b, int c) { }
             @Override public void afterTextChanged(Editable t) { paste.setVisibility(t.length() == 0 ? View.VISIBLE : View.GONE); }
         });
-        Look.add(s.in, f, 10);
+        if (d == null) Look.add(s.in, f, 10);
+        else name.setText(d.them);
         name.setSingleLine();
-        Look.add(s.in, Look.text(on, "They’ll see this name.", 14, R.color.dim), 8);
+        Look.add(s.in, Look.text(on, "They can see what you call them.", 14, R.color.dim), 8);
         var wrong = Look.wrong(s.in, l, name);
         Look.add(s.in, Look.pill(on, Look.FULL, "Add", () -> {
             if (name.getText().toString().isBlank()) {
                 wrong.accept("Enter a name first.");
                 return;
             }
-            on.act(() -> Core.json("accept", Draft.read(l.getText().toString()).code, name.getText()), r -> {
+            on.act(() -> Core.json("accept", d != null ? d.code : Draft.read(on, l.getText().toString()).code, name.getText()), r -> {
                 s.close();
                 instead(new Talk(on, r.optInt("n")));
             }, wrong);

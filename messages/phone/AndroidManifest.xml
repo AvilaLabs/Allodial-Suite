@@ -47,6 +47,19 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- The link of an invitation (Link.java). The first one works once the page has the file that names this app. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="messages.avilalabs.org" android:path="/invite" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="allodialmessages" android:host="invite" />
+            </intent-filter>
         </activity>
         <!-- The other app asks here for its part of the key. Any app can open it, and it looks at who did. -->
         <activity android:name=".Give" android:exported="true" android:theme="@style/App" android:excludeFromRecents="true"
