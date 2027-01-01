@@ -1320,14 +1320,21 @@ impl Group {
                     |e: &&Epoch| e.clock > clock && e.roster != [0; 32] && e.has(&m) && self.mine_in(e).is_some();
                 let ours = |c: &&Cid| self.words.word(c).is_some_and(|w| w.by == self.me);
                 let later = self.epochs.iter().filter(other).max_by_key(|e| (e.clock, e.id));
-                (later, self.words.line().filter(ours).copied().collect())
+                // If we came back by a door and haven't heard them since, maybe they have no key of ours, but they heard us knock.
+                let door = || self.epochs.iter().find(|e| e.roster == [0; 32] && self.mine_in(e).is_some());
+                (later.or_else(door), self.words.line().filter(ours).copied().collect())
             };
-            let Some(under) = under.map(|e| e.id) else { continue };
+            let Some(under) = under else { continue };
             let (own, rest): (Vec<Cid>, Vec<Cid>) =
                 new.into_iter().partition(|c| self.words.word(c).is_some_and(|w| w.by == self.me));
             // Our last word is that we leave.
             let first = own.len().saturating_sub(APART_MOST);
-            out.extend(own.into_iter().skip(first).chain(rest).take(APART_MOST).map(|c| (About::WordFor(c, m), under)));
+            let about = |c: Cid| {
+                // At a door the word about our new phone is said once for all. It is long.
+                let open = under.roster == [0; 32] && self.fits_under(under, &c);
+                (if open { About::Word(c) } else { About::WordFor(c, m) }, under.id)
+            };
+            out.extend(own.into_iter().skip(first).chain(rest).take(APART_MOST).map(about));
         }
         out.into_iter().for_each(|(about, under)| self.job(about, Some(under)));
     }

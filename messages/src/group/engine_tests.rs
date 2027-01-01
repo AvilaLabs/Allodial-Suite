@@ -1387,6 +1387,33 @@ fn nothing_but_a_new_phone_is_said_openly_at_a_door() {
 }
 
 #[test]
+fn whoever_leaves_with_a_new_phone_before_hearing_anybody_is_out() {
+    let mut w = World::new(1, 4, 0);
+    w.calm(100);
+    let me = w.all[1].id();
+    w.replace(1);
+    while w.all[1].group.is_none() {
+        w.calm(1);
+    }
+    // The host shows the others nothing of what the new phone has to say, and it hears nothing from them.
+    let from = w.lane.len();
+    for _ in 0..60 {
+        w.now += 10;
+        w.turn(1, &Trouble::default());
+    }
+    let to = w.lane.len();
+    for i in [0, 2, 3] {
+        w.all[i].hidden.extend(from..to);
+    }
+    w.leave(1, None);
+    w.calm(300);
+    for i in [0, 2, 3] {
+        assert!(w.all[i].group.as_ref().unwrap().state().member(&me).is_none(), "{i} still has them in the list");
+    }
+    assert_eq!(w.at_rest(), Vec::<String>::new());
+}
+
+#[test]
 fn ten_people_in_a_storm() {
     let t = Trouble { write: 3, change: 1, lose: 3, doubt: 3, hide: 3, sleep: 1, crash: 2, ..Default::default() };
     run("ten", 0..3, 10, 200, t);
