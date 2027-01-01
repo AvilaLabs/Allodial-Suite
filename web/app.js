@@ -1457,7 +1457,7 @@ function firstStart(how, number) {
   function welcome() {
     room(false);
     if (Phone && real && !near) return Phone.both.look('messages').then((is) => { near = is; if (box.isConnected && !card.firstChild) welcome(); });
-    const say = [h('h1', {}, 'Private file storage'), h('p', {}, 'No email or password needed. You sign in to every Allodial app with one key that only you have.')];
+    const say = [h('h1', {}, 'Private file storage'), h('p', {}, 'No email needed. You sign in to every Allodial app with one key that only you have.')];
     if (near?.there) return step(say, h('div', { class: 'ways' }, way('Use your key from Allodial Messages', 'You don’t have to enter it again', fetched), way('Use another key', null, other)), early());
     step(say,
       h('div', { class: 'ways' }, way('I’ve used an Allodial app before', 'Sign in with the same key', have), way('I’m new', 'Create your key', first),
