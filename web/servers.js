@@ -496,7 +496,7 @@ const Servers = (() => {
 
   /** What Computers says about the connection. */
   const connection = () => (away() ? `Your files are on ${ours() ? 'the server of Avila Labs' : `your server at ${address(is().server)}`}. It can’t see your files or their names. It can see your IP address and when you connect.`
-    : `Nothing leaves this ${IT}. ${Phone ? 'Drive' : 'A program on this computer'} stores everything encrypted.`);
+    : `Nothing leaves this ${IT}. Drive stores everything here, encrypted.`);
 
   return { can, away, status, says, section, sheet, entry, first, chosen, stranger, changed, connection, address, taken, left, mind, pretend, pretendFull, noted };
 })();
