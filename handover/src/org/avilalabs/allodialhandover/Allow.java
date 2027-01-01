@@ -42,9 +42,9 @@ public abstract class Allow extends Activity {
     /** All that somebody can do with the part for an app. Whatever a part can do more than before has to be said here first. */
     private static String does(String app) {
         return switch (app) {
-            case Kin.DRIVE -> "With that it can open and change your files in Drive, and share as you. It can't read your messages.";
-            case Kin.PAY -> "With that it can spend your money in Pay, and talk to people as you there. It can't open your files or read your messages.";
-            default -> "With that it can send messages as you in Messages. It can't open your files.";
+            case Kin.DRIVE -> "With that it can open and change your files in Drive, and share as you. It can’t read your messages.";
+            case Kin.PAY -> "With that it can spend your money in Pay, and talk to people as you there. It can’t open your files or read your messages.";
+            default -> "With that it can send messages as you in Messages. It can’t open your files.";
         };
     }
 
@@ -95,7 +95,7 @@ public abstract class Allow extends Activity {
         text(c, "Let " + name + " use your key?", 26, INK, 28);
         text(c, "It gets its own part of your key. " + does(who), 15.5f, MID, 10);
         text(c, "It can also show people that you are the same person in our other apps.", 15.5f, MID, 10);
-        text(c, "The 12 words aren't on this phone, and nobody has to type them.", 15.5f, MID, 10);
+        text(c, "The 12 words aren’t on this phone, and nobody has to type them.", 15.5f, MID, 10);
         if (too && Same.shown(this)) {
             people = new Switch(this);
             people.setText("Sync contacts");
@@ -182,9 +182,9 @@ public abstract class Allow extends Activity {
         LinearLayout c = page();
         text(c, "Another app asked for your key", 26, INK, 28);
         String is = called();
-        text(c, (is == null ? "Android doesn't say which one it was." : "It calls itself \"" + is + "\", and it isn't from the maker of this app.") + " It got nothing.",
+        text(c, (is == null ? "Android doesn’t say which one it was." : "It calls itself \"" + is + "\", and it isn’t from the maker of this app.") + " It got nothing.",
             15.5f, MID, 10);
-        if (is != null) text(c, "If you don't know it, remove it from your phone.", 15.5f, MID, 10);
+        if (is != null) text(c, "If you don’t know it, remove it from your phone.", 15.5f, MID, 10);
         ends(c, null, null, "Close", this::finish);
     }
 

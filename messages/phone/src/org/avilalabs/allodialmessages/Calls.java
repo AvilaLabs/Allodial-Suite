@@ -500,7 +500,7 @@ final class Calls {
             if (now.optInt("n") == n || !is("talking") || now.has("side") || p == null) on.startActivity(new Intent(on, CallPage.class));
             else {
                 Sheet s = new Sheet(on, "Call " + People.name(p) + "?");
-                Look.add(s.in, Look.text(on, now.optString("name") + " is on hold and can\'t hear you.", 15, R.color.mid), 8);
+                Look.add(s.in, Look.text(on, now.optString("name") + " is on hold and can’t hear you.", 15, R.color.mid), 8);
                 Look.add(s.in, Look.pill(on, Look.FULL, "Hold and call", () -> {
                     s.close();
                     begin(on, n, video);

@@ -1420,7 +1420,7 @@ final class Talk extends Page {
         ArrayList<Note> l = new ArrayList<>(all);
         l.sort(Talk::order);
         for (Note x : l) if (!x.is("text") && !x.e.optBoolean("whole")) {
-            on.tell("It hasn\'t fully arrived yet.");
+            on.tell("It hasn’t fully arrived yet.");
             return;
         }
         People.choose(on, l.size() == 1 ? "Forward to" : "Forward " + l.size() + " messages to", p -> {

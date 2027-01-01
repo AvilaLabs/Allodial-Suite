@@ -92,7 +92,7 @@ final class Reach {
     static String why(Need n) {
         return switch (n) {
             case CLOSED -> "You won’t get anything while the app is closed.";
-            case NOTICES -> "You won’t see or hear incoming calls.";
+            case NOTICES -> "Otherwise you won’t see or hear incoming calls.";
             case RINGING -> "Incoming calls are turned off for this app in Android’s settings.";
             case STRICT -> "Battery use is restricted for this app, so it can’t stay connected.";
             case SLEEP -> "Otherwise Android disconnects after a while, and you’ll miss calls.";

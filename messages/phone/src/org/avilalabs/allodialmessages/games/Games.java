@@ -70,7 +70,7 @@ final class Games {
                 "Jump over a piece to capture it. If you can jump, you must.", "Reach the far side to become a king, which can also move "
                     + "backward."};
             case REVERSI -> new String[] {"Place a piece so that you trap your opponent’s between two of yours.",
-                "The trapped pieces become yours.", "The most pieces at the end wins. Corners can\'t be flipped."};
+                "The trapped pieces become yours.", "The most pieces at the end wins. Corners can’t be flipped."};
             case DOTS -> new String[] {"Draw a line between two dots.", "Complete a box to claim it and go again.",
                 "Most boxes win."};
             case FIVE -> new String[] {"Place a stone where two lines cross.", "Five in a row wins, in any direction."};
@@ -241,7 +241,7 @@ final class Games {
         if (!v.optString("broken").equals("1")) return turn ? "Break!" : "";
         return switch (v.optString("group")) {
             case "1" -> "You’re solids.";
-            case "2" -> "You\'re stripes.";
+            case "2" -> "You’re stripes.";
             default -> "The first ball pocketed decides who is solids or stripes.";
         };
     }

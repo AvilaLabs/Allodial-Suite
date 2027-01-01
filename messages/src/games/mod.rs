@@ -88,7 +88,7 @@ pub fn name(kind: u8) -> Option<&'static str> {
         HUNT => "Word hunt",
         BLOCKS => "Letter blocks",
         MANCALA => "Mancala",
-        LIAR => "Liar's dice",
+        LIAR => "Liar’s dice",
         SKETCH => "Draw and guess",
         ARCHERY => "Archery",
         DARTS => "Darts",

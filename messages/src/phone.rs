@@ -1396,7 +1396,7 @@ impl Phone {
 
     fn add(&mut self, name: &str, first: bool, now: u64, random: Random) -> Result<usize, Problem> {
         if self.contacts.iter().filter(|c| !c.is_alone() && c.crowd.is_none()).count() >= CONTACTS_MOST {
-            return Err("You\'ve reached the limit of 128 contacts. Delete one first.");
+            return Err("You’ve reached the limit of 128 contacts. Delete one first.");
         }
         let n = self.me.next_contact;
         self.me.next_contact += 1;
@@ -1473,7 +1473,7 @@ impl Phone {
         } else {
             c.second = true;
             self.touch(i);
-            return Err("This doesn't fit. Someone else has answered your invitation, or is in between. Remove this contact and invite \
+            return Err("This doesn’t fit. Someone else has answered your invitation, or is in between. Remove this contact and invite \
                         again.");
         }
         let met = self.contacts[i].met;

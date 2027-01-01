@@ -30,7 +30,7 @@ final class ForApp extends Page {
     static String title(String app) { return Kin.called(app) + " and this key"; }
 
     static String lock(String app) {
-        return "This phone has no screen lock, so it can\'t share your key with " + Kin.called(app) + ". Set a screen lock in Android’s settings "
+        return "This phone has no screen lock, so it can’t share your key with " + Kin.called(app) + ". Set a screen lock in Android’s settings "
             + "first.";
     }
 
@@ -119,7 +119,7 @@ final class ForApp extends Page {
     /** The app doesn't have the words any more, so they are needed once to make the part. */
     private void type() {
         Sheet s = new Sheet(on, "Enter your key");
-        Look.add(s.in, Look.text(on, "Messages doesn\'t store your words, so to share your key with " + name + ", enter them again. They aren’t saved.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.text(on, "Messages doesn’t store your words, so to share your key with " + name + ", enter them again. They aren’t saved.", 15, R.color.mid), 8);
         Look.add(s.in, Look.pill(on, Look.FULL, "Enter it", () -> {
             s.close();
             Typing.ready(on, () -> on.push(new Type(on, this)));

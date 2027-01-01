@@ -827,6 +827,9 @@ final class People extends Page {
         on.getSystemService(ClipboardManager.class).setPrimaryClip(d);
     }
 
+    /** Why, under "You may miss calls", where nothing comes before an "Otherwise". */
+    private static String under(Reach.Need n) { return n == Reach.Need.NOTICES ? "You won’t see or hear incoming calls." : Reach.why(n); }
+
     /** Something stands in the way of calls and messages. At first it asks, and later it says so if something has changed. */
     private void offer(Reach.Need n) {
         offer.setVisibility(n == null ? View.GONE : View.VISIBLE);
@@ -836,7 +839,7 @@ final class People extends Page {
         offers = again;
         offer.removeAllViews();
         Look.line(Look.card(offer, 0), R.drawable.i_bell, again ? "You may miss calls" : "Turn on notifications",
-            again ? Reach.why(n) : "Android needs your permission first.", Look.small(on, R.drawable.i_next, R.color.dim), () -> Ask.show(on));
+            again ? under(n) : "Android needs your permission first.", Look.small(on, R.drawable.i_next, R.color.dim), () -> Ask.show(on));
     }
 
     /** What nobody should have to find out by themselves. */
@@ -848,19 +851,19 @@ final class People extends Page {
             boolean own = on.state().optBoolean("own"), signer = on.state().optBoolean("signer");
             for (String s : new String[] {
                 Stay.mode(on) == Stay.OFF
-                    ? "You only get messages while the app is open. The server can see when you\'re online."
+                    ? "You only get messages while the app is open. The server can see when you’re online."
                     : on.state().optBoolean("quiet") ? "You get messages while the app is closed. The server can see when your phone is "
                         + "connected."
                     : "You get messages while the app is closed. The server can see when your phone is connected and when you send "
                         + "something.",
                 own && !signer ? "If your phone is hacked, the attacker can read your messages. If you enter your key on it, they can get that too."
-                    : "If your phone is hacked, the attacker can read your messages. They can\'t get the key on your signing device.",
+                    : "If your phone is hacked, the attacker can read your messages. They can’t get the key on your signing device.",
                 "The other person can share your messages or take screenshots, even of disappearing ones.",
                 own ? "Anyone who has your key can act as you. The app doesn’t store it."
                     : "This phone uses public test words. Anyone can read what you write.",
                 "The server can’t see who you talk to. It can see your IP address and when the app is open.",
                 "Messages are stored only on your phones. Your key can’t restore them if you lose yours.",
-                "This app hasn\'t had an outside review yet."})
+                "This app hasn’t had an outside review yet."})
                 say(c, s, 14);
             return Look.scroll(c);
         }

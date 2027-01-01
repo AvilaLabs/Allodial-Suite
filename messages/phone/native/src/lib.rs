@@ -47,7 +47,7 @@ fn answer(args: &[Vec<u8>]) -> Result<Vec<u8>, String> {
         }
         // One byte for the side, and one for each dot.
         "code" => {
-            let c = qr::write(&word(1).to_ascii_uppercase()).ok_or("This doesn't fit in a code.")?;
+            let c = qr::write(&word(1).to_ascii_uppercase()).ok_or("This doesn’t fit in a code.")?;
             let mut out = vec![c.side as u8];
             out.extend(c.dark.iter().map(|d| u8::from(*d)));
             Ok(out)
@@ -59,10 +59,10 @@ fn answer(args: &[Vec<u8>]) -> Result<Vec<u8>, String> {
         // What goes from one app to another on this phone (core/src/part.rs).
         "part" => {
             let raw = |i: usize| args.get(i).map(Vec::as_slice).unwrap_or_default();
-            let what = word(1).parse().map_err(|_| "This isn't a command.")?;
-            part::run(what, suite_messages_run::random, raw(2), raw(3)).ok_or_else(|| "This can't be read.".into())
+            let what = word(1).parse().map_err(|_| "This isn’t a command.")?;
+            part::run(what, suite_messages_run::random, raw(2), raw(3)).ok_or_else(|| "This can’t be read.".into())
         }
-        _ => APP.get().ok_or("The notes aren't open.")?.call(args),
+        _ => APP.get().ok_or("The notes aren’t open.")?.call(args),
     }
 }
 
@@ -71,7 +71,7 @@ fn answer(args: &[Vec<u8>]) -> Result<Vec<u8>, String> {
 #[no_mangle]
 pub unsafe extern "C" fn messages_call(args: *const u8, len: usize, out: *mut usize) -> *mut u8 {
     let args = std::slice::from_raw_parts(args, len);
-    let (first, body) = match parts(args).ok_or_else(|| "This isn't a command.".into()).and_then(|a| answer(&a)) {
+    let (first, body) = match parts(args).ok_or_else(|| "This isn’t a command.".into()).and_then(|a| answer(&a)) {
         Ok(b) => (0, b),
         Err(e) => (1, e.into_bytes()),
     };

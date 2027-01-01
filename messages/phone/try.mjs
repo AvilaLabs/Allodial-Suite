@@ -222,7 +222,7 @@ all: try {
   const letters = (await say('invite|Ann').then(() => say('state'))).contacts.pop().letters;
   await press('Add someone');
   await picture('2-add');
-  await press('I got an invitation');
+  await press('I have an invitation');
   await press('Their name'); await type('Ben'); await noKeys();
   await press('Invitation code'); await type(letters.slice(0, 90)); await noKeys();
   await press('Add', 1500);

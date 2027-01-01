@@ -107,7 +107,7 @@ impl Phone {
             while let Some(e) = r.bytes().and_then(Entry::read) {
                 shown.push((n, e));
             }
-            *body = close(&next, name, &plain, random).ok_or("The device's new key makes no sense.")?;
+            *body = close(&next, name, &plain, random).ok_or("The device’s new key makes no sense.")?;
             self.changed.insert(name.clone(), Some(body.clone()));
         }
         shown.sort_by_key(|(n, e)| (*n, e.clock, e.id));

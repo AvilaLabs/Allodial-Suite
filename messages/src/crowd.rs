@@ -1984,7 +1984,7 @@ impl Phone {
     pub fn remove_message(&mut self, n: u32, id: &Id, now: u64, random: Random) -> Result<(), Problem> {
         let (i, g) = self.group_at(n)?;
         if !g.state().is_admin(&g.me) {
-            return Err("Only admins can delete other people\'s messages.");
+            return Err("Only admins can delete other people’s messages.");
         }
         self.contacts[i].entry(id).ok_or("This message no longer exists.")?;
         self.act(i, What::Remove { to: *id }, now, random);

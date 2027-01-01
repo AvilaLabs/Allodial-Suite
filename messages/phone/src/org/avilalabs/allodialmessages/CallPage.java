@@ -932,7 +932,7 @@ public final class CallPage extends Activity implements Calls.Seer {
             more = s.optString("trouble");
             // It came from the server and not from this phone, so it took the way of a real one.
             if (s.optBoolean("trial")) more = s.optLong("late") < 5000 ? "This is how a call rings." : "But it came " + s.optLong("late") / 1000 + " seconds late.";
-            if (more.isEmpty() && Calls.leaves(s)) more = "They\'ll see that you called.";
+            if (more.isEmpty() && Calls.leaves(s)) more = "They’ll see that you called.";
         }
         if (!more.contentEquals(hint.getText())) hint.setText(more);
         hint.setVisibility(more.isEmpty() || small ? View.GONE : View.VISIBLE);

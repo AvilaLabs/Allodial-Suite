@@ -193,7 +193,7 @@ export async function begin(allowed = ['CAMERA', 'RECORD_AUDIO', 'POST_NOTIFICAT
 async function meets(name, says) {
   await says('invite|Ann');
   const all = async () => JSON.parse(await says('state')).contacts, { letters } = (await all()).pop();
-  await press('Add someone'); await press('I got an invitation');
+  await press('Add someone'); await press('I have an invitation');
   await press('Their name'); await type(name); await noKeys();
   await press('Invitation code'); await type(letters); await noKeys();
   await press('Add', 1500);

@@ -104,7 +104,7 @@ final class Ask {
             != android.content.pm.PackageManager.PERMISSION_GRANTED && (!on.kept("notices", false)
             || on.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) {
             on.keep("notices", true);
-            on.allow(Manifest.permission.POST_NOTIFICATIONS, () -> { }, "You\'ll only see calls and messages when you open the app.");
+            on.allow(Manifest.permission.POST_NOTIFICATIONS, () -> { }, "You’ll only see calls and messages when you open the app.");
             return;
         }
         try {
@@ -158,8 +158,8 @@ final class Ask {
     /** What Android has to allow, and what is allowed already. */
     static void show(MainActivity on) {
         Sheet s = new Sheet(on, "Calls and messages");
-        Look.add(s.in, Look.text(on, "Most apps get notifications through Google, which can see when you\'re contacted. Messages connects "
-            + "directly to your own server instead, and needs your permission to do that.", 15, R.color.mid), 8);
+        Look.add(s.in, Look.text(on, "Most apps get notifications through Google, which can see when you’re contacted. Messages connects "
+            + "directly to " + (Server.is(on, on.state().optString("host")) ? "its" : "your own") + " server instead, and needs your permission to do that.", 15, R.color.mid), 8);
         LinearLayout c = Look.card(s.in, 14);
         List<Reach.Need> missing = Reach.missing(is(on));
         boolean any = false;

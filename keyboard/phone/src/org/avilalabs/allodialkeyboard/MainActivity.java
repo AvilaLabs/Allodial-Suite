@@ -282,7 +282,7 @@ public final class MainActivity extends Activity {
         }, 150);
         Look.add(c, Look.text(this, "This is stored in an encrypted file on this phone.", 16,
             R.color.mid), 12);
-        if (!Store.fine()) Look.add(c, Look.text(this, "The file can't be opened, so the keyboard has stopped learning. Delete it to start "
+        if (!Store.fine()) Look.add(c, Look.text(this, "The file can’t be opened, so the keyboard has stopped learning. Delete it to start "
             + "over.", 16, R.color.red), 10);
         if (Set.all(this).getInt("falls", 0) > 3) Look.add(c, Look.text(this, "The keyboard crashed several times, so learning is off. "
             + "Delete the file to start over.", 16, R.color.red), 10);
@@ -313,7 +313,7 @@ public final class MainActivity extends Activity {
         TextView[] d = new TextView[1];
         d[0] = Look.pill(this, Look.SOFT, "Delete all", () -> {
             if (d[0].getText().toString().startsWith("Delete")) {
-                d[0].setText("Tap again to delete. This can't be undone");
+                d[0].setText("Tap again to delete. This can’t be undone");
                 d[0].setTextColor(getColor(R.color.red));
             } else {
                 Store.delete(this, core);
@@ -422,7 +422,7 @@ public final class MainActivity extends Activity {
         try (OutputStream o = getContentResolver().openOutputStream(to, "wt")) {
             if (o != null) o.write(saves.getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
-            android.widget.Toast.makeText(this, "The file couldn't be saved.", android.widget.Toast.LENGTH_LONG).show();
+            android.widget.Toast.makeText(this, "The file couldn’t be saved.", android.widget.Toast.LENGTH_LONG).show();
         }
         saves = "";
     }

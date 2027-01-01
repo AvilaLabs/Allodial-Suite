@@ -679,7 +679,7 @@ final class Start extends Page {
             + "can build one from an inexpensive board.", false);
         text(c, "When you get one, create a new key on it. The words from this phone don’t belong on the device, and the device’s words "
             + "don’t belong on this phone.", false);
-        note(c, "It’s meant for long-term security, but it’s also new, and we don’t recommend it for important keys yet.");
+        note(c, "It’s still new, so don’t use it for anything important yet.");
     }
 
     /** One quiet line. Whoever doesn't press it has the part kept. */

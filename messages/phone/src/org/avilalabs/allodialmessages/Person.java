@@ -492,7 +492,7 @@ final class Person extends Page {
         EditText e = Look.add(s.in, Look.field(on, "Name", false), 14);
         e.setSingleLine();
         e.setText(p.optString("name"));
-        Look.add(s.in, Look.text(on, "Your ID doesn\'t change.", 14, R.color.dim), 8);
+        Look.add(s.in, Look.text(on, "Your ID doesn’t change.", 14, R.color.dim), 8);
         Look.add(s.in, Look.pill(on, Look.FULL, "Save", () -> {
             s.close();
             on.command("rename", n, e.getText());

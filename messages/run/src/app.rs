@@ -414,7 +414,7 @@ impl App {
                     let days: f64 = a.num()?;
                     i.lost = (days > 0.0).then(|| clock().saturating_sub((days * 86_400.0) as u64));
                     if i.generation >= GENERATIONS {
-                        return Err("The device can\'t replace this key again.".into());
+                        return Err("The device can’t replace this key again.".into());
                     }
                     let q = Request::Everyday { wallet: CHAT, generation: i.generation };
                     i.asking = Some(Asking { why: Why::Find, requests: vec![q], answers: vec![] });

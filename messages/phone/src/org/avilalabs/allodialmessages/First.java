@@ -97,7 +97,7 @@ final class First {
     }
 
     private static String say(String s, int... numbers) {
-        s = s.replace("{app}", "Messages").replace("{here}", "phone").replace("{other}", "Drive").replace('’', '\''); // as it is written in the rest of the app
+        s = s.replace("{app}", "Messages").replace("{here}", "phone").replace("{other}", "Drive");
         for (int i = 0; i < numbers.length; i++) s = s.replace("{" + (i + 1) + "}", "" + numbers[i]);
         return s;
     }

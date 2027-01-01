@@ -38,7 +38,7 @@ final class Device implements Layer {
         c.setPadding(side, own ? side : side * 2, side, side);
         Look.add(c, Look.title(on, signer ? "Confirm on your device" : own ? "This needs your key" : "Your device"), 0);
         String missing = signer ? Signer.missing(on) : null;
-        Look.add(c, Look.text(on, missing != null ? missing : signer ? "Connect it to this phone with a cable." : own ? "Enter the words from your paper. They aren\'t "
+        Look.add(c, Look.text(on, missing != null ? missing : signer ? "Connect it to this phone with a cable." : own ? "Enter the words from your paper. They aren’t "
             + "saved on this phone." : "This page stands in for a signing device, for testing. It uses public test words.", 15, R.color.mid), 10);
         found = Look.add(c, Look.text(on, "", 16, R.color.ink), 18);
         screen = Look.column(on);

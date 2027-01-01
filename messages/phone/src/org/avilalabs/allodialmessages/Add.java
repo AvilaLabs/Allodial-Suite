@@ -35,7 +35,7 @@ final class Add extends Page {
         LinearLayout k = Look.card(c, 0);
         Look.line(k, R.drawable.i_forward, "Send an invitation", "Send it through any app.", Look.small(on, R.drawable.i_next, R.color.dim),
             () -> name(on, "Who is it for?", "Create invitation", n -> invite(n, true)));
-        Look.line(k, R.drawable.i_copy, "I got an invitation", "Paste the message you received.", Look.small(on, R.drawable.i_next, R.color.dim), () -> letters(null));
+        Look.line(k, R.drawable.i_copy, "I have an invitation", "Paste the message you received.", Look.small(on, R.drawable.i_next, R.color.dim), () -> letters(null));
         return Look.scroll(c);
     }
 
@@ -118,7 +118,7 @@ final class Add extends Page {
     }
 
     private void letters(Draft d) {
-        Sheet s = new Sheet(on, d == null ? "I got an invitation" : d.them.isEmpty() ? "You’re invited" : d.them + " invited you");
+        Sheet s = new Sheet(on, d == null ? "I have an invitation" : d.them.isEmpty() ? "You’re invited" : d.them + " invited you");
         EditText name = Look.add(s.in, Look.field(on, "Their name", false), 14), l = Look.field(on, "Invitation code", true);
         FrameLayout f = new FrameLayout(on);
         f.addView(l, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));

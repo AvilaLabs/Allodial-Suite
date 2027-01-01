@@ -93,8 +93,8 @@ const FIRST = {
     "device": { "title": "From another device", "text": "This {here} got your key from another device and doesn’t know where it was created." },
     "app": { "title": "From the Allodial Key app", "text": "Your key is in the Allodial Key app. {app} never sees it." },
     "signer": { "title": "On a signing device", "text": "Your key was created there and has never been online." },
-    "text": "A hot seed is a key that has been on a device that goes online. It’s fine to start with. For long-term security, use a new key created on a signing device.",
-    "later": "We’re building a way to move to one.",
+    "text": "A hot seed is a key that has been on a device that goes online. It’s fine to start with. Later you can move to a key that was made on a signing device and never goes online.",
+    "later": "We’re building a way to do that.",
     "move": "Move to a signing device",
     "what": "What’s a signing device?"
   },

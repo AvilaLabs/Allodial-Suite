@@ -49,7 +49,7 @@ final class Tone {
 
     /** What can be chosen here. Older phones have no colors of their own. */
     static String[] names() {
-        return Build.VERSION.SDK_INT >= 31 ? new String[] {"Plain", "Moss", "Mist", "Dusk", "The phone's own colors"}
+        return Build.VERSION.SDK_INT >= 31 ? new String[] {"Plain", "Moss", "Mist", "Dusk", "The phone’s own colors"}
             : new String[] {"Plain", "Moss", "Mist", "Dusk"};
     }
 }

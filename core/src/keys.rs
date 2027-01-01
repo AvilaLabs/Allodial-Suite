@@ -49,7 +49,7 @@ pub fn seed(words: &str) -> Result<[u8; 64], String> {
     }
     let mut bits = Vec::new();
     for (i, w) in words.iter().enumerate() {
-        let n = list.binary_search(&w.as_str()).map_err(|_| format!("word {} isn't in the list", i + 1))?;
+        let n = list.binary_search(&w.as_str()).map_err(|_| format!("word {} isn’t in the list", i + 1))?;
         bits.extend((0..11).rev().map(|b| n >> b & 1 == 1));
     }
     let check = words.len() / 3;
@@ -57,7 +57,7 @@ pub fn seed(words: &str) -> Result<[u8; 64], String> {
         bits[..bits.len() - check].chunks(8).map(|c| c.iter().fold(0, |a, &b| a << 1 | u8::from(b))).collect();
     let sum = crate::crypto::sha256(&entropy)[0];
     if (0..check).any(|i| bits[bits.len() - check + i] != (sum >> (7 - i) & 1 == 1)) {
-        return Err("the words don't fit together, so one of them is wrong or in the wrong place".into());
+        return Err("the words don’t fit together, so one of them is wrong or in the wrong place".into());
     }
     // PBKDF2-HMAC-SHA512, 2048 rounds, one block.
     let phrase = words.join(" ");

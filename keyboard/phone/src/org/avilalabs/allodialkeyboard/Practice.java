@@ -54,7 +54,7 @@ final class Practice {
 
     View make() {
         LinearLayout c = page("Twenty sentences");
-        Look.add(c, Look.text(on, "Type each sentence the way you normally would. Don\'t fix mistakes that autocorrect handles.", 16, R.color.mid), 12);
+        Look.add(c, Look.text(on, "Type each sentence the way you normally would. Don’t fix mistakes that autocorrect handles.", 16, R.color.mid), 12);
         Look.add(c, Look.text(on, "Start with this keyboard, so it can learn where you tap. Then try your usual keyboard and compare.", 16, R.color.mid), 10);
         Look.add(c, Look.pill(on, Look.FULL, "With this keyboard", () -> begin(true)), 22);
         Look.add(c, Look.pill(on, Look.SOFT, "With my current keyboard", () -> begin(false)), 10);
@@ -122,7 +122,7 @@ final class Practice {
         e.setImeOptions(EditorInfo.IME_ACTION_NEXT | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         e.setInputType(InputType.TYPE_CLASS_TEXT);
         Look.add(c, e, 18);
-        Look.add(c, Look.text(on, "Tap the green key when you\'re done.", 14, R.color.dim), 10);
+        Look.add(c, Look.text(on, "Tap the green key when you’re done.", 14, R.color.dim), 10);
         e.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence t, int a, int b, int n) { }
 

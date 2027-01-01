@@ -13,7 +13,7 @@ import org.json.JSONObject;
 
 /** A group: who is in it, and what there is to do. */
 final class Group extends Page {
-    private static final String[] NOTIFY = {"All messages", "Only when you\'re mentioned", "Nothing"};
+    private static final String[] NOTIFY = {"All messages", "Only when you’re mentioned", "Nothing"};
 
     private final int n;
     private LinearLayout c;
