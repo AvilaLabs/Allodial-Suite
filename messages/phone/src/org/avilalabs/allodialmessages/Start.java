@@ -565,7 +565,7 @@ final class Start extends Page {
         title(c, "Where is your key?", 28);
         gap(c);
         way(c, "Use your key from Allodial Drive", "You don’t have to enter it again", this::ask);
-        way(c, "Enter my key", "Enter it from your paper", () -> go(this::have));
+        way(c, "Somewhere else", "On paper or on a signing device", () -> go(this::have));
         ends(c, null, null);
         return c;
     }
@@ -667,7 +667,9 @@ final class Start extends Page {
         LinearLayout c = page();
         title(c, "What’s a signing device?", 28);
         about(c);
-        ends(c, null, null);
+        // Somebody who has just written down a new key would lose it with that.
+        if (words.isEmpty()) ends(c, "I have one", this::signing);
+        else ends(c, null, null);
         return c;
     }
 
@@ -675,8 +677,8 @@ final class Start extends Page {
     static void about(LinearLayout c) {
         text(c, "A small device with its own screen and buttons that keeps your key offline, so malware on your phone can’t get it. You "
             + "can build one from an inexpensive board.", false);
-        text(c, "Messages doesn’t support signing devices yet. When you get one, create a new key on it. The words from this phone don’t "
-            + "belong on the device, and the device’s words don’t belong on this phone.", false);
+        text(c, "When you get one, create a new key on it. The words from this phone don’t belong on the device, and the device’s words "
+            + "don’t belong on this phone.", false);
         note(c, "It’s meant for long-term security, but it’s also new, and we don’t recommend it for important keys yet.");
     }
 
@@ -823,10 +825,20 @@ final class Start extends Page {
         title(c, "Where is your key?", 28);
         gap(c);
         way(c, "On paper", "Enter your key (12 or 24 words)", this::typed);
+        way(c, "On a signing device", "Connect it through the Allodial Key app", this::signing);
         way(c, "I’m not sure", "What to look for", () -> go(this::unsure));
-        note(c, "If your key is on a signing device, don’t enter it here. Messages doesn’t support those yet, so create a separate key.");
+        note(c, "If you have a signing device, don’t enter its key on this phone, even if you have it on paper.");
         ends(c, null, null);
         return c;
+    }
+
+    /** The key stays on the device. Words that were made here before don't count any more, and neither does a part from Drive. */
+    private void signing() {
+        given = null;
+        words = "";
+        device = true;
+        fresh = false;
+        begin();
     }
 
     private View unsure() {
