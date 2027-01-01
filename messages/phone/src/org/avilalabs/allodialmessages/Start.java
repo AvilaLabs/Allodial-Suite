@@ -1076,6 +1076,13 @@ final class Start extends Page {
         else p.ended(new Result(n, wrong), () -> p.go(() -> p.failed(wrong)));
     }
 
+    /** Android has ended the app while the key app was in front, and with it what the device had given. */
+    void again() {
+        go(this::have);
+        // An invitation that somebody brought is still kept, and is answered all the same.
+        if (Draft.is(on)) on.act(() -> Draft.kept(on), d -> { if (d != null) draft = d; });
+    }
+
     private static final int BEFORE = -1, NAMELESS = -2;
 
     private record Result(int n, String wrong) { }

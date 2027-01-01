@@ -21,6 +21,8 @@ final class Signer {
     }
 
     private static boolean busy;
+    /** The key app was asked. If it wasn't and it answers all the same, Android has ended this app meanwhile. */
+    private static boolean asked;
     private static Done then;
     /** The invitation that is answered once the phone is set up, or null. */
     private static Draft draft;
@@ -65,6 +67,7 @@ final class Signer {
                 .putExtra("request", request);
             try {
                 on.startActivityForResult(i, ASK);
+                asked = true;
             } catch (ActivityNotFoundException | SecurityException e) {
                 busy = false;
                 on.tell("Update Allodial Key to use your signing device.");
@@ -77,6 +80,14 @@ final class Signer {
 
     /** The key app is done. A no, or anything that went wrong there, was said there, and the page here stays. */
     static void back(MainActivity on, int result, Intent data) {
+        // What was waiting is gone with the app. A phone that wasn't set up has to begin that again.
+        if (!asked) {
+            on.act(() -> Core.json("state"), s -> {
+                if (!s.optBoolean("ready") && on.front() instanceof Start p) p.again();
+            });
+            return;
+        }
+        asked = false;
         byte[] answer = null;
         try {
             if (result == MainActivity.RESULT_OK && data != null) answer = data.getByteArrayExtra("answer");
