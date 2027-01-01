@@ -1563,7 +1563,7 @@ function firstStart(how, number) {
       h('p', {}, `A small device with its own screen and buttons that keeps your key offline, so malware on your ${it} can’t get it. You can build one from an inexpensive board.`),
       !to && h('p', {}, Phone ? 'Set it up on a computer with the Allodial Key app and open Drive there. Then you can add this phone from that computer without entering your key.' : 'Set up your signing device in the Allodial Key app on this computer, then come back here.'),
       to && h('p', {}, `Don’t enter the words you have now on one. They’ve already been on a ${it}, so create a new key on the device.`),
-      h('p', { class: 'note' }, 'It’s meant for long-term security, but it’s also new, and we don’t recommend it for important keys yet.'),
+      h('p', { class: 'note' }, 'It’s still new, so don’t use it for anything important yet.'),
       h('div', { class: 'actions' }, back(to || where), !to && h('button', { class: 'solid', onclick: Phone ? device : key }, 'Ready')));
   }
   async function create() {

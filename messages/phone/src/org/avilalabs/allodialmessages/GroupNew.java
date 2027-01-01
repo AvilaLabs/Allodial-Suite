@@ -100,7 +100,7 @@ final class GroupNew extends Page {
         list.removeAllViews();
         rows.clear();
         for (JSONObject p : can) row(p);
-        none.setText("Add contacts first to create a group.");
+        none.setText(to == 0 ? "Add contacts first to create a group." : "There’s no one else to add. Add contacts first.");
         filter();
     }
 

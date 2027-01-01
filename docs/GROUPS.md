@@ -132,6 +132,9 @@ isn't among those that a removal names, so it changes nothing.
 keys for this group and answers with a card, signed with them. The admin's program adds you with a new group key and sends you how the group is now. If several said yes by then, they
 come in together with one key. You don't see what was written before you came. Whoever lets you in tells your phone from which record on you can read, and it has to believe that.
 
+Only the phone that invited somebody knows who hasn't joined yet. It shows them on the page of the group, and can invite them again or cancel the invitation. A yes that comes after that doesn't count. Whoever says
+no isn't shown as having said so. Until somebody joins, a message in the group is *Sent* and never *Delivered*.
+
 If an old copy of the app's notes is put back that is from before you said yes, the keys you made then are gone. You say yes to the invitation again and
 come in with a new card, and the program of the admin who invited you takes the old one out.
 
@@ -305,7 +308,7 @@ learn that there is a group, how large it is, who is in it, or who writes. Four 
 
 ## 11. What is built
 
-Everything above works in the library that the app is made of. The app has no screens for groups yet. Nobody outside the project has reviewed the
+Everything above is in the app. Nobody outside the project has reviewed the
 design or the code.
 
 **How it was tested.** Three kinds of tests run without a phone.

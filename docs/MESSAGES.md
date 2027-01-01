@@ -159,6 +159,10 @@ phone puts the new text in place and keeps what it said before, so nobody can ch
 unsent is erased on both phones, and a line says that something was there. The other person may have seen it before. The time is counted by the clock of the messages.
 Erasing works because the other program goes along with it, so it doesn't help against somebody whose program keeps everything.
 
+**Your name and picture** are in the settings. Your contacts get both when you save them, and a new contact as soon as you are connected. The picture has at most 6 KB, and the newest one counts. It makes no
+line in the conversation, no sound and no unread mark. Whatever your contact chose for you themselves, a name, a picture or a letter, stays on their phone. If you call yourself something else, your page there says so. A
+version of the app from before this shows a line that asks for an update. After a move to a new phone your name is still there, and you choose the picture again, since the address book has no room for it.
+
 **The app lock** asks for your fingerprint or screen lock when you come back after a minute. It is off at first. It hides the app from somebody who holds your unlocked
 phone, and doesn't seal anything beyond what section 7 says. Screenshots are allowed unless you turn them off. Pages with the words of a key can't be captured in any
 case, and neither can the field for a code or an invitation at the first start.
@@ -502,10 +506,8 @@ Nothing has to change for what is described here. Three changes would make it be
 3. **Many at once.** `authority_replace` is approved for one contact at a time. With fifty contacts that is fifty times. A request with a list of
    contexts and one generation would need one approval, and the screen would show how many there are and let you page through them.
 
-The Allodial Key app on the phone has the cable, and Messages doesn't. For the two to work together the app needs an intent that takes one request of the
-table in its DESIGN.md section 7 from Messages, passes it to the device, and gives the answer back. It should take only `authority_get_watchonly`, `authority_get_everyday`
-and `authority_replace` for the wallets CHAT and SEAL, and `authority_sign` for contexts that begin with `chat/`. Until then you type the words of your key into
-the app when it needs them.
+Messages asks the device by way of the Allodial Key app on the same phone, which has the cable. Android hands the request over and the answer back. The app lets only the requests through that
+Messages needs, and the device asks before it signs or gives out a key.
 
 
 ## 12. Room for later
@@ -531,13 +533,14 @@ them. A build for testing can also start with public test words, and everybody w
 | A key of your own, and a protected connection to a host anywhere | built |
 | Text, replies, reactions, effects, photos, videos, a camera, files, disappearing messages | built |
 | Editing and unsending, voice messages, search, forwarding, pinned and muted people | built |
+| Your own name and picture | built |
 | Notes to yourself | built. They are only on the phone, and nothing copies them to another one |
 | Old messages under the device's key | built. In the app nobody has waited the 30 days, so it is tested only below the app |
 | A new phone from the address book | built |
 | Voice and video calls | built. [Calls](CALLS.md) says what was measured and what nobody has tried yet |
 | Twenty games | built. Eight ball, cups, letter blocks, draw and guess, archery, darts, basketball, mini golf and crokinole can't be played with a screen reader |
-| A real device | not connected. Section 11 says what is missing |
-| Groups | built below the app, without screens. [Groups](GROUPS.md) says how they work and what was tested |
+| A key on a signing device | built, by way of the Allodial Key app. Tried with the device's own program on a computer and not with a real one |
+| Groups | built. [Groups](GROUPS.md) says how they work and what was tested |
 | Tor, payments, conversations only on the device | not built |
 | Calls and messages while the app is closed | built. Only tried on an emulator, and the battery isn't measured |
 
@@ -592,7 +595,7 @@ moves on real hardware hasn't been measured, and it hasn't run with a real devic
 - On a small host, somebody who watches for weeks when programs come and go can guess who belongs together.
 - The first meeting trusts the phone. If it is already hacked, it can give a wrong key for the device (section 11).
 - A contact can send so many messages that your phone gets full. You can remove the contact.
-- Typing your words into a phone is as safe as the phone is. A device that keeps them away from it isn't connected yet.
+- Typing your words into a phone is as safe as the phone is. A signing device keeps them away from it.
 - A conversation that wasn't compared can still be used. The app says so under the name.
 
 Some limits are 128 contacts, 60 MB for a file, and 30 days that the host is read back. Whoever is away for longer misses what was written before that,
