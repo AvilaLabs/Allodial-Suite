@@ -126,6 +126,7 @@ a.button { display: inline-block; text-decoration: none; }
 .adds .tiles.two button { display: flex; align-items: center; justify-content: center; padding: 11px 4px; }
 .adds .tiles.two .icon svg { width: 20px; height: 20px; }
 .tiles span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adds .tiles span:last-child { white-space: normal; text-wrap: balance; line-height: 1.25; } /* what can be added is never cut off */
 .programs.edit .tiles button { position: relative; touch-action: none; }
 .programs.edit .tiles button::after { content: '+'; position: absolute; top: 6px; right: 18px; width: 18px; height: 18px; border-radius: 50%; background: var(--ink); color: var(--main); font-size: 14px; line-height: 17px; }
 .programs.edit section .tiles button::after { content: '−'; background: var(--line); color: var(--ink); }
