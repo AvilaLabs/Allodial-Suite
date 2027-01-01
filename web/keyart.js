@@ -33,10 +33,12 @@ const KeyArt = (() => {
   }
   const inside = (box, e) => { const a = box.getBoundingClientRect(), b = e.getBoundingClientRect(), k = box.clientWidth / a.width || 1; return { x: (b.x - a.x) * k, y: (b.y - a.y) * k, w: b.width * k, h: b.height * k }; };
 
-  /** The login that everybody knows. It falls apart, and one button is left in its place. */
-  function login() {
+  /** The login that everybody knows. It falls apart, and one button is left in its place. Pressing that does `go`. It stays a picture for screen
+   *  readers and the keyboard, as the button that goes on stands beside it. */
+  function login(go) {
     const e = el('login', `<div class="old"><b>Sign in</b><span class="f">Email</span><span class="f">Password</span><small>Forgot password?</small><span class="f go">Sign in</span></div>
       <div class="new"><svg viewBox="0 0 96 96">${LOGO}</svg>Continue with your Allodial Key</div>`, 'A login with an email and a password falls apart. One button is left, Continue with your Allodial Key.');
+    e.querySelector('.new').onclick = go;
     if (quietly()) { e.classList.add('changed'); return e; }
     setTimeout(() => {
       if (!e.isConnected) return;

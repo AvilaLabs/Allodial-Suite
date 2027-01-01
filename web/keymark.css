@@ -149,7 +149,8 @@
 .login .new { position: absolute; left: 0; right: 0; top: calc(50% - 29px); height: 58px; border-radius: 99px; display: flex; align-items: center; justify-content: center; gap: 11px; font-size: 15.5px; font-weight: 500; color: #1a110c; background: var(--key); opacity: 0; transition: opacity .32s; white-space: nowrap; }
 .login .new svg, .withkey svg { width: 20px; height: 20px; fill: currentColor; }
 .login.breaks .old { opacity: 0; transition: opacity .16s; }
-.login.changed .new { opacity: 1; }
+.login .new { pointer-events: none; }
+.login.changed .new { opacity: 1; pointer-events: auto; cursor: pointer; }
 .login.changed .old { opacity: 0; }
 
 .sites { width: 100%; height: 100%; }

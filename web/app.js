@@ -1513,7 +1513,7 @@ function firstStart(how, number) {
   const beside = (name, by) => FIRST.order[FIRST.order.indexOf(name) + by];
   const turn = (name) => (name === 'words' ? create() : name === 'prove' ? prove() : plain(name));
   const first = () => turn(FIRST.order[0]);
-  const DRAWN = { login: KeyArt.login, sites: () => KeyArt.sites(APPS, box.clientWidth <= 560 && box.clientHeight <= 790 ? 2 : 3), sheet: KeyMark.sheet, opened: () => [KeyMark.opened(mark, APPS.drive.svg)],
+  const DRAWN = { login: () => KeyArt.login(() => turn(beside('account', 1))), sites: () => KeyArt.sites(APPS, box.clientWidth <= 560 && box.clientHeight <= 790 ? 2 : 3), sheet: KeyMark.sheet, opened: () => [KeyMark.opened(mark, APPS.drive.svg)],
     words: () => KeyWords.land(fresh, KeyMark.land(mark).corners) };
   /** One of them with its drawing. `does` is what its choices do, and `low` stands at the bottom. */
   function page(name, does, more, ...low) {

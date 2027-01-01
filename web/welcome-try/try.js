@@ -136,7 +136,7 @@ function page(name, today, drawing, does, ...low) {
 }
 const next = (name, to) => solid(FIRST.page(name, at.app, here()).next, to);
 /** What an account is today, and what takes its place. */
-function account() { page('account', BUILT, KeyArt.login(), {}, back(at.invited ? keyFor : start), next('account', sites)); }
+function account() { page('account', BUILT, KeyArt.login(sites), {}, back(at.invited ? keyFor : start), next('account', sites)); }
 /** The sites could accept a key and don't yet. */
 function sites() { page('sites', BUILT, KeyArt.sites(APPS, phone() && $('#app').clientHeight <= 790 ? 2 : 3), {}, back(account), next('sites', where)); }
 function where() { page('where', BUILT, KeyMark.sheet(), { make: words, signer }, back(sites), phone() && h('button', { class: 'quiet later', onclick: () => advanced(where) }, 'Advanced')); }
