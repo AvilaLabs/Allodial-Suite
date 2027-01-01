@@ -60,9 +60,11 @@ const KeyWords = (() => {
     function draw() {
       const had = el.contains(document.activeElement); // what is pressed is made anew, and the keys of a keyboard still have to arrive
       const many = asked ? asked.length : list.length + (now ? 1 : 0) > 12 ? 24 : 12, grows = el.isConnected && shown.children.length !== many, top = () => keys.getBoundingClientRect().top, was = grows ? top() : 0;
+      shown.style.setProperty('--rows', many / 2); // all of a key’s words stand as on paper, in two columns from top to bottom
       shown.replaceChildren(...Array.from({ length: many }, (_, i) => {
         const n = asked ? asked[i] : i + 1, here = i === at, w = here ? now : list[i] || '';
-        return h('li', { class: here ? 'now' : '' }, h('i', {}, n), !here && w ? h('button', { 'aria-label': `Word ${n}, ${w}. Change it`, onclick: () => change(i) }, w) : h('b', {}, w));
+        const gap = !asked && i % (many / 2) && !(i % (many / 2) % 3); // after every third row
+        return h('li', { class: `${here ? 'now' : ''}${gap ? ' gap' : ''}` }, h('i', {}, n), !here && w ? h('button', { 'aria-label': `Word ${n}, ${w}. Change it`, onclick: () => change(i) }, w) : h('b', {}, w));
       }));
       const all = now ? can(now) : [];
       offers.replaceChildren(...[0, 1, 2].map((i) => h('button', { disabled: !all[i], onclick: () => take(all[i]) }, all[i] || '')));

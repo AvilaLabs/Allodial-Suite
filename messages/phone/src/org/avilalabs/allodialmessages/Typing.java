@@ -185,7 +185,7 @@ final class Typing extends LinearLayout {
             boolean there = !now.isEmpty() && i < can.size() && can.size() <= 60;
             offers[i].setText(there ? can.get(i) : "");
             offers[i].setTextSize(16);
-            fit(third(on, this) - Look.dp(on, 16), offers[i]);
+            fit(part(on, this, 3) - Look.dp(on, 16), offers[i]);
             offers[i].setVisibility(there ? VISIBLE : INVISIBLE);
         }
         boolean[] next = new boolean[26];
@@ -200,10 +200,10 @@ final class Typing extends LinearLayout {
         fill(on, grid, at, i -> i < w.length ? w[i] : i == w.length ? now : "", w.length);
     }
 
-    /** How wide each of three things in a row is. */
-    private static float third(Context on, View row) {
+    /** How wide each of `n` things in a row is. */
+    private static float part(Context on, View row, int n) {
         int all = row.getWidth() > 0 ? row.getWidth() : on.getResources().getDisplayMetrics().widthPixels - Look.dp(on, 44);
-        return (all - 2 * Look.dp(on, 6)) / 3f;
+        return (all - (n - 1) * Look.dp(on, 6)) / (float) n;
     }
 
     /** A long word in large letters gets as small as its place needs, and its number with it. */
@@ -215,13 +215,19 @@ final class Typing extends LinearLayout {
 
     interface Cells { String at(int i); }
 
-    /** Numbered words, three in a row. The one at `here` is being written. */
+    /** Numbered words. All of a key’s stand as on paper, in two columns from top to bottom, and the three that are asked for stand in a row. The one at `here` is being written. */
     static void fill(Context on, LinearLayout grid, int[] numbers, Cells words, int here) {
         grid.removeAllViews();
         boolean small = numbers.length > 12 || low(on) && numbers.length > 3;
-        LinearLayout r = null;
+        boolean all = numbers.length > 3;
+        int across = all ? 2 : 3, down = (numbers.length + across - 1) / across;
+        LinearLayout r = Look.add(grid, Look.row(on), 0);
+        LinearLayout[] columns = new LinearLayout[all ? 2 : 0];
+        for (int i = 0; i < columns.length; i++) {
+            Look.add(r, columns[i] = Look.column(on), 0, 0, 1);
+            if (i > 0) ((LayoutParams) columns[i].getLayoutParams()).leftMargin = Look.dp(on, 6);
+        }
         for (int i = 0; i < numbers.length; i++) {
-            if (i % 3 == 0) r = Look.add(grid, Look.row(on), i == 0 ? 0 : 6);
             LinearLayout c = Look.row(on);
             c.setMinimumHeight(Look.dp(on, small ? 30 : 44));
             c.setPadding(Look.dp(on, 9), 0, Look.dp(on, 4), 0);
@@ -233,11 +239,15 @@ final class Typing extends LinearLayout {
             c.addView(n);
             TextView t = Look.weight(Look.text(on, w, small ? 14 : 16, R.color.ink), 500);
             t.setSingleLine();
-            fit(third(on, grid) - c.getPaddingLeft() - c.getPaddingRight(), n, t);
+            fit(part(on, grid, across) - c.getPaddingLeft() - c.getPaddingRight(), n, t);
             c.addView(t);
             c.setContentDescription("Word " + numbers[i] + (w.isEmpty() ? i == here ? ", current" : ", empty" : ", " + w));
-            Look.add(r, c, 0, 0, 1);
-            if (i % 3 > 0) ((LayoutParams) c.getLayoutParams()).leftMargin = Look.dp(on, 6);
+            // A little more room after every third row.
+            if (all) Look.add(columns[i / down], c, i % down == 0 ? 0 : i % down % 3 == 0 ? 14 : 6);
+            else {
+                Look.add(r, c, 0, 0, 1);
+                if (i > 0) ((LayoutParams) c.getLayoutParams()).leftMargin = Look.dp(on, 6);
+            }
         }
     }
 }
