@@ -48,17 +48,22 @@ final class Signer {
         });
     }
 
-    /** Asks the key app for what is waiting. */
-    static void go(MainActivity on) {
-        if (busy) return;
+    /** What is missing before the key app can be asked, or null. */
+    static String missing(MainActivity on) {
         try {
             on.getPackageManager().getPackageInfo(Kin.KEY, 0);
         } catch (PackageManager.NameNotFoundException e) {
-            on.tell("Install Allodial Key to use your signing device.");
-            return;
+            return "Install Allodial Key to use your signing device.";
         }
-        if (!Kin.same(on, Kin.KEY)) {
-            on.tell("The Allodial Key app on this phone isn’t from us. Install ours to use your signing device.");
+        return Kin.same(on, Kin.KEY) ? null : "The Allodial Key app on this phone isn’t from us. Install ours to use your signing device.";
+    }
+
+    /** Asks the key app for what is waiting. */
+    static void go(MainActivity on) {
+        if (busy) return;
+        String missing = missing(on);
+        if (missing != null) {
+            on.tell(missing);
             return;
         }
         busy = true;
