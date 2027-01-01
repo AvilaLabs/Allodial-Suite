@@ -591,6 +591,7 @@ final class Start extends Page {
                 for (byte b : from) s.append(String.format("%02x", b));
                 drawing = s.toString();
                 given = part;
+                device = false;
                 begin();
             }
 
