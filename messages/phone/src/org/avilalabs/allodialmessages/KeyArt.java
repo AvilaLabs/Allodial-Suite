@@ -161,7 +161,7 @@ final class KeyArt {
             line.setAlpha(153);
             line.setStrokeWidth(2);
             for (int i = 0; i < 12; i++) {
-                float x = i > 5 ? 128 : 44, y = 66 + i % 6 * 24, w = LONG[i], t = part(ms, 300 + i * 90, 600 + i * 90);
+                float x = i > 5 ? 128 : 44, y = 62 + i % 6 * 23 + (i % 6 > 2 ? 9 : 0), w = LONG[i], t = part(ms, 300 + i * 90, 600 + i * 90);
                 g.drawLine(x - 14, y, x - 10, y, line);
                 if (t == 0) continue;
                 Path all = new Path(), some = new Path();
@@ -407,12 +407,12 @@ final class KeyArt {
     }
 
     /**
-     * The 12 words, three at each corner of the land that the key has in its drawing. The first time 128 points go to where the words are, 11 for each word and 7
+     * The 12 words in two columns, three at each corner of the land that the key has in its drawing. The first time 128 points go to where the words are, 11 for each word and 7
      * for the last, whose other 4 are worked out from the rest. Then the points are the words, and the land closes around them.
      */
     static final class Words extends ViewGroup {
         private static final int POINTS = 128, SETTLED = 2350;
-        private static final int[] TURN = {0, 1, 3, 2}; // the third group of words is at the bottom left
+        private static final int[] TURN = {0, 2, 3, 1}; // the left column comes first, from its top to its bottom
         private final float[][] at = new float[4][];
         private final Paint p;
         private final Path ground = new Path();
@@ -521,8 +521,8 @@ final class KeyArt {
             float w = wide(), h = b - t, top = h * .14f, all = h * .75f, one = all * .92f / 6;
             for (int i = 0; i < getChildCount(); i++) {
                 View v = getChildAt(i);
-                int row = i % 3 + i / 6 * 3;
-                float x = left() + w * (.13f + (i / 3 % 2) * .395f), y = top + row * one + (row > 2 ? all * .08f : 0) + (one - v.getMeasuredHeight()) / 2;
+                int row = i % 6;
+                float x = left() + w * (.13f + (i / 6) * .395f), y = top + row * one + (row > 2 ? all * .08f : 0) + (one - v.getMeasuredHeight()) / 2;
                 v.layout(Math.round(x), Math.round(y), Math.round(x) + v.getMeasuredWidth(), Math.round(y) + v.getMeasuredHeight());
             }
         }

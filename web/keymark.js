@@ -46,7 +46,7 @@ const KeyMark = (() => {
   /** The sheet on which the words will be. */
   function sheet() {
     const long = [44, 30, 52, 38, 47, 33, 40, 54, 29, 45, 36, 50];
-    const line = (w, i) => { const x = i > 5 ? 128 : 44, y = 66 + (i % 6) * 24; return `<path class="n" d="M${x - 14} ${y}h4"/><path class="w" pathLength="1" style="--late:${300 + i * 90}ms" d="M${x} ${y}c${w * 0.2}-7 ${w * 0.3} 6 ${w * 0.5} 0s${w * 0.3}-5 ${w * 0.5} 0"/>`; };
+    const line = (w, i) => { const x = i > 5 ? 128 : 44, y = 62 + (i % 6) * 23 + (i % 6 > 2 ? 9 : 0); return `<path class="n" d="M${x - 14} ${y}h4"/><path class="w" pathLength="1" style="--late:${300 + i * 90}ms" d="M${x} ${y}c${w * 0.2}-7 ${w * 0.3} 6 ${w * 0.5} 0s${w * 0.3}-5 ${w * 0.5} 0"/>`; };
     return drawn('sheet', 'A sheet of paper with twelve words written by hand', `<svg viewBox="0 0 220 230"><path class="page" d="M14 10H206V220H14z"/><path class="head" d="M30 36h62"/>${long.map(line).join('')}</svg>`);
   }
   /** The key and the app that it opens. Without `bytes` nobody knows how the key looks, and its sign stands there. */
