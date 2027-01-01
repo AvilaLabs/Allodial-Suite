@@ -9,6 +9,8 @@ await live('basic', 7401, async (w) => {
   await a.shot('live-three');
   const mark = await a.js(`(()=>{const e=document.querySelector('.item .mark.safe'),r=e.getBoundingClientRect(),d=document.createElement('i');d.style.color='light-dark(#c4c4c4, #5a5a5a)';document.body.append(d);const gray=getComputedStyle(d).color;d.remove();return [Math.round(r.width),Math.round(r.height),getComputedStyle(e).color===gray].join()})()`);
   w.check('the mark for a safe file is small and gray', mark === '14,14,true', mark);
+  const line = await a.js(`(()=>{const f=[...S.files.values()][0],was=f.sync;f.sync={state:'moving',p:0};status();const t=$('#foot .state').textContent;f.sync=was;status();return t})()`);
+  w.check('with no server nothing is on its way', line === 'Saving…', line);
   // the second window
   const b = await A.window();
   await b.ready();

@@ -611,11 +611,11 @@ function status() {
   const key = S.over && h('button', { class: 'alert stuck', onclick: () => { newer = null; newKeyThere(true); } }, 'Use it');
   const one = (list, text, act, kind) => list.length && h('button', { class: `alert ${kind}`, onclick: act }, text);
   const line = Servers.status(n) || (!S.online ? ['stuck', n ? `No connection. ${words.count(n, 'change')} ${n === 1 ? 'is' : 'are'} waiting here` : 'Offline. You can keep working']
-    : n ? ['moving', `${words.count(n, 'file')} on ${n === 1 ? 'its' : 'their'} way`]
+    : n ? ['moving', Servers.away() ? `${words.count(n, 'file')} on ${n === 1 ? 'its' : 'their'} way` : 'Saving…']
     : S.over ? ['stuck', `${HERE} needs the new key`]
     : S.trouble ? ['stuck', S.trouble]
     : !S.ready ? ['moving', 'Opening']
-    : !S.safe && !wrong.length ? ['moving', 'Saving']
+    : !S.safe && !wrong.length ? ['moving', Servers.away() ? 'Saving' : 'Saving…']
     : ['safe', wrong.length || two.length ? 'The rest is saved' : 'All changes saved']);
   const sig = JSON.stringify([S.over, line, wrong.length, two.length]);
   if (foot.dataset.sig === sig) return;
