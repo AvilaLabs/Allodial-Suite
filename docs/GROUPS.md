@@ -118,6 +118,8 @@ isn't among those that a removal names, so it changes nothing.
 
 **What follows from it.**
 
+- A new phone says how many records of each older one count. If another phone in between said a smaller number, that one counts, also if
+  the later phone never heard of it. So what somebody wrote with a phone that was replaced doesn't come back.
 - An admin can remove members, and the admins below them. Whoever a removed admin had added by then stays in the group.
 - Two admins can do things at the same time, and both count. If one of them was removed by somebody above at that moment, what they did then is undone, and
   the other admins see it in the conversation.

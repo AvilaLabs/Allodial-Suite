@@ -1934,6 +1934,14 @@ impl<'a> Work<'a> {
                 own.push(upto);
             }
         }
+        // And what the ones between said. A new phone that hadn't heard of the one before it would count more of the older ones than that
+        // one did, which could be what somebody else wrote with a stolen one. So the smaller number counts, as if it had heard.
+        let between: Vec<(u32, &Ends)> = (self.said(p).iter())
+            .filter_map(|i| match &all[*i].word.kind {
+                Kind::Phone { generation, upto, .. } => Some((*generation, upto)),
+                _ => None,
+            })
+            .collect();
         let mut each: BTreeMap<u32, Cid> = BTreeMap::from([(0, [0; 32])]);
         for i in self.said(p).iter().copied().filter(|i| matches!(all[*i].word.kind, Kind::Phone { .. })) {
             let e = each.entry(generation(i)).or_insert(all[i].id);
@@ -1942,6 +1950,7 @@ impl<'a> Work<'a> {
         let ends: Vec<usize> = v.outs.get(p).map(|o| self.last(o)).unwrap_or_default();
         for (g, by) in each {
             let mut most = if g == last { u32::MAX } else { own.iter().map(|e| upto(e, g)).max().unwrap_or(0) };
+            between.iter().filter(|b| b.0 > g && g != last).for_each(|b| most = most.min(upto(b.1, g)));
             for i in &ends {
                 if let Kind::Out { upto: e, .. } = &all[*i].word.kind {
                     most = most.min(upto(e, g));

@@ -372,6 +372,25 @@ fn a_stolen_phone_and_a_new_one() {
 }
 
 #[test]
+fn a_new_phone_that_did_not_hear_of_the_one_before_counts_no_more_than_that_one() {
+    let (mut p, [mut ann, mut ben, _, _]) = People::group();
+    let mut again = ben.clone();
+    // Ben's new phone hears of three records of the old one, and is lost too. What came after them was written by whoever has the old one.
+    // The one after that has heard neither of the new one nor of that.
+    for (phone, generation, upto) in [(&mut ben, 1, 3), (&mut again, 2, 5)] {
+        let new = p.pair();
+        let (owner, context) = &p.owners[&phone.who];
+        let (key, box_key) = (new.point, new.point);
+        let row = Box::new(quick::row(owner, context, generation, key, &mut |b| p.d.fill(b)));
+        p.keys.insert(key, new);
+        p.say(phone, Kind::phone(row, box_key, vec![(0, upto)])).unwrap();
+    }
+    assert_eq!(again.w.limit(&ben.who, 0), Some(5));
+    all_meet(&mut [&mut ann, &mut ben, &mut again]);
+    assert_eq!((ann.w.limit(&ben.who, 0), ann.w.state.member(&ben.who).unwrap().generation), (Some(3), 2));
+}
+
+#[test]
 fn leaving_takes_one_tap() {
     let (mut p, [mut ann, mut ben, mut cat, mut dan]) = People::group();
     p.act(&mut dan, Act::Leave).unwrap();

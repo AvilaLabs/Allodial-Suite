@@ -1320,14 +1320,21 @@ impl Group {
                     |e: &&Epoch| e.clock > clock && e.roster != [0; 32] && e.has(&m) && self.mine_in(e).is_some();
                 let ours = |c: &&Cid| self.words.word(c).is_some_and(|w| w.by == self.me);
                 let later = self.epochs.iter().filter(other).max_by_key(|e| (e.clock, e.id));
-                (later, self.words.line().filter(ours).copied().collect())
+                // If we came back by a door and haven't heard them since, maybe they have no key of ours, but they heard us knock.
+                let door = || self.epochs.iter().find(|e| e.roster == [0; 32] && self.mine_in(e).is_some());
+                (later.or_else(door), self.words.line().filter(ours).copied().collect())
             };
-            let Some(under) = under.map(|e| e.id) else { continue };
+            let Some(under) = under else { continue };
             let (own, rest): (Vec<Cid>, Vec<Cid>) =
                 new.into_iter().partition(|c| self.words.word(c).is_some_and(|w| w.by == self.me));
             // Our last word is that we leave.
             let first = own.len().saturating_sub(APART_MOST);
-            out.extend(own.into_iter().skip(first).chain(rest).take(APART_MOST).map(|c| (About::WordFor(c, m), under)));
+            let about = |c: Cid| {
+                // At a door the word about our new phone is said once for all. It is long.
+                let open = under.roster == [0; 32] && self.fits_under(under, &c);
+                (if open { About::Word(c) } else { About::WordFor(c, m) }, under.id)
+            };
+            out.extend(own.into_iter().skip(first).chain(rest).take(APART_MOST).map(about));
         }
         out.into_iter().for_each(|(about, under)| self.job(about, Some(under)));
     }
@@ -2223,9 +2230,13 @@ impl Group {
     }
 
     fn fitting(&self, e: &Epoch, some: &[Cid]) -> Vec<Cid> {
-        // At a door there is only whoever stands there.
-        let rows = e.rows.iter().filter(|_| e.roster != [0; 32]);
-        self.words.fit(some, rows.map(|r| (r.who, r.generation)))
+        // Only one writes at a door, and everybody who knows it can read, also whoever was removed or has a stolen phone. They may hear
+        // that somebody has a new phone, and nothing else.
+        if e.roster == [0; 32] {
+            let phone = |c: &&Cid| self.words.word(c).is_some_and(|w| matches!(w.kind, Kind::Phone { .. }));
+            return some.iter().filter(phone).copied().collect();
+        }
+        self.words.fit(some, e.rows.iter().map(|r| (r.who, r.generation)))
     }
 
     /// The last key that somebody has and under which a record can be sent once more, because all who have it were meant.
@@ -3185,7 +3196,7 @@ impl Group {
                 (o.0, o.1) = (now, o.1 + 1);
             }
             self.mark_dirty("main");
-            self.tell_back(c, &words, random, now);
+            self.tell_back(c, b, &words, random, now);
             return Some(());
         }
         let context = self.context.clone();
@@ -3218,7 +3229,7 @@ impl Group {
         self.take_words(t.words.copies(), now, random);
         self.doors_told(&t.doors, now);
         let theirs = self.key_told(&t.key, now, random);
-        let door = self.tell_back(c, &t.words, random, now);
+        let door = self.tell_back(c, b, &t.words, random, now);
         if self.is_member() && !self.copied && self.current().map(|e| e.id) != theirs {
             // Each side has a key that the other one doesn't. A new one that goes through the door is for all.
             self.new_key(door, me, now, random);
@@ -3227,13 +3238,19 @@ impl Group {
     }
 
     /// The answer shows which words of ours the others don't have, for example that we have a new phone. They hear them at the door.
-    fn tell_back(&mut self, c: &Caller, theirs: &Words, random: Random, now: u64) -> Option<Eid> {
+    /// What not everybody there may hear is sealed for the one who answered.
+    fn tell_back(&mut self, c: &Caller, answer: &[u8], theirs: &Words, random: Random, now: u64) -> Option<Eid> {
         let Who::Back { by, generation, key, .. } = &c.who else { return None };
         let e = Epoch::at_door(&c.group, &c.door, *by, *generation, key, now);
         let under = e.id;
         self.keep_epoch(e, None, random, now);
         let new: Vec<Cid> = self.words.line().filter(|c| !theirs.knows(c)).copied().collect();
-        new.into_iter().take(32).for_each(|c| self.job(About::Word(c), Some(under)));
+        // An answer begins with who gave it.
+        let from: Mid = Reader(answer).array()?;
+        let open = self.fitting(self.epoch(&under)?, &new);
+        for c in new.into_iter().take(32) {
+            self.job(if open.contains(&c) { About::Word(c) } else { About::WordFor(c, from) }, Some(under));
+        }
         Some(under)
     }
 
