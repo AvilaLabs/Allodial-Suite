@@ -81,16 +81,18 @@ final class Settings extends Page {
             First.Kind k = First.kind(on, on.kept("kind", "used"));
             Look.line(b, R.drawable.key, First.ofKinds(on, "title"), k.title(), Look.small(on, R.drawable.i_next, R.color.dim), () -> on.push(new Kind(on, k)));
         }
+        if (s.optBoolean("own")) Look.line(b, R.drawable.i_shield, "If you lose this phone", null, Look.small(on, R.drawable.i_next, R.color.dim),
+            () -> on.push(new Lost(on)));
         Look.line(b, R.drawable.i_info, "Good to know", null, Look.small(on, R.drawable.i_next, R.color.dim),
             () -> on.push(new People.Limits(on)));
 
-        TextView t = say(in, s.optBoolean("own") ? "You are " + s.optString("name") + ". If you lose this phone, you can restore your "
-            + "contacts with your key" + (Server.is(on, s.optString("host")) ? "." : " and the server code.") : "You are " + s.optString("name") + ", with set of words " + (s.optInt("person") + 1) + ", "
+        if (s.optBoolean("own")) return;
+        TextView t = say(in, "You are " + s.optString("name") + ", with set of words " + (s.optInt("person") + 1) + ", "
             + switch (s.optInt("generation")) {
                 case 0 -> "never replaced";
                 case 1 -> "replaced once";
                 default -> "replaced " + s.optInt("generation") + " times";
-            } + ". You\'ll need both to set up a new phone.", 22);
+            } + ". You’ll need both to set up a new phone.", 22);
         t.setTextSize(14);
         t.setTextColor(on.getColor(R.color.dim));
         t.setPadding(Look.dp(on, 4), 0, 0, 0);
@@ -168,6 +170,22 @@ final class Settings extends Page {
                     throw new IllegalStateException(e);
                 }
             }), 4);
+        }
+    }
+
+    /** What to do then. */
+    private static final class Lost extends Page {
+        Lost(MainActivity on) { super(on); }
+
+        @Override View make() {
+            JSONObject s = on.state();
+            LinearLayout c = plain("If you lose this phone");
+            say(c, "Install Messages on another phone, tap “I’ve used an Allodial app before”, and " + (s.optBoolean("signer") ? "use your signing device"
+                : "enter your " + on.number("words", 12) + " words") + ".", 14);
+            say(c, "Your contacts come back, and the lost phone is signed out. Your messages don’t come back. They were only on that phone.", 14);
+            say(c, "If someone else may have it, do this soon. The app asks when you lost it.", 14);
+            if (!Server.is(on, s.optString("host"))) say(c, "You’ll also need your server code.", 14);
+            return Look.scroll(c);
         }
     }
 

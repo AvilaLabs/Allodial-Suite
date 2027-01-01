@@ -1107,6 +1107,8 @@ final class Start extends Page {
             // An invitation can turn out to be used or too old. The rest is done then, and another one can be answered later.
             String of = drawing;
             boolean made = fresh, from = given != null, near = draft.scanned && draft.met;
+            // A key that was typed can have 24. One that another app gave has 12.
+            int count = words.isEmpty() ? 12 : words.split(" ").length;
             words = drawing = "";
             given = null;
             device = false;
@@ -1117,6 +1119,7 @@ final class Start extends Page {
             // Side by side the other one still scans this phone. From afar they can write at once.
             if (r.n > 0) on.push(near ? new Person(on, r.n) : new Talk(on, r.n));
             on.keep("kind", from ? "given" : made ? "made" : "typed");
+            on.number("words", 12, count);
             Part.opened(on);
             // Drive may still keep something for this app, or this one for Drive, and nobody needs that any more.
             if (!from) Ask.have(on, Kin.DRIVE);
