@@ -18,7 +18,7 @@ use suite_messages::away::{self, Found};
 use suite_messages::bell::Ended;
 use suite_messages::change::Rows;
 use suite_messages::crowd::Crowd;
-use suite_messages::device::{Answer, Request, SoftDevice};
+use suite_messages::device::{Answer, Reply, Request, SoftDevice};
 use suite_messages::games::Begins;
 use suite_messages::group::list::{may, Act, PICTURE_MOST};
 use suite_messages::invite;
@@ -41,6 +41,13 @@ pub const PEOPLE: [&str; 4] = [
 /// In the place of one of those, for somebody with a key of their own. The app only has what a signing device would give it. The
 /// words themselves are typed each time the owner's key is needed, and forgotten after it.
 const OWN: u8 = 255;
+/// And for somebody whose key is on a signing device. Allodial Key on the same phone asks it, and nothing here ever has a private key that
+/// the device didn't give out.
+const SIGNER: u8 = 254;
+const SEVERAL: &str = "Your key has several seeds. Messages doesn’t work with those yet.";
+const ANOTHER: &str = "This is a different key. Use the one you set Messages up with.";
+const NOT_ASKED: &str = "This isn’t what the device was asked for.";
+const NOTHING_THERE: &str = "This server has no contacts for this key. Is it the server you used before?";
 /// What Drive kept is from a version that this one doesn't know.
 const OLD: &str = "Drive’s version doesn’t match. Enter the key from your paper.";
 
@@ -49,6 +56,11 @@ type Out = Result<Vec<u8>, String>;
 /// Why the device is asked for something.
 enum Why {
     Setup,
+    /// The first phone with a signing device. It looks for an earlier one once it has the keys.
+    Begin,
+    /// With a signing device, the everyday branch of this generation, to find the address book. Nobody there knows how often a phone was
+    /// replaced, so it looks as `last` does.
+    Search(u32),
     /// The old branch, to find the address book.
     Find,
     Restore,
@@ -71,6 +83,8 @@ struct Settings {
     host: String,
     pace: u64,
     name: String,
+    /// The mark of the seed on the signing device.
+    mark: Option<[u8; 8]>,
 }
 
 struct Inner {
@@ -82,6 +96,22 @@ struct Inner {
     generation: u32,
     lost: Option<u64>,
     found: Option<Found>,
+    signer: Signing,
+}
+
+/// What is only needed while a phone is set up with a signing device.
+#[derive(Default)]
+struct Signing {
+    /// What the device gave for this key, so that it isn't asked for the same thing twice.
+    had: Vec<(Request, Answer)>,
+    /// The newest address book so far, and the generation that wrote it.
+    best: Option<(Found, u32)>,
+    /// The key has an earlier phone with this many contacts.
+    before: Option<usize>,
+    /// Somebody new, who hasn't given a name yet.
+    nameless: bool,
+    /// How many contacts came back, and who was left out.
+    restored: Option<(usize, Vec<String>)>,
 }
 
 pub struct App {
@@ -98,6 +128,7 @@ impl Settings {
         w.bytes(self.host.as_bytes());
         w.byte(0);
         w.num(self.pace);
+        self.mark.iter().for_each(|m| w.raw(m));
         w.0
     }
 
@@ -106,7 +137,9 @@ impl Settings {
         let person = r.byte()?;
         let host = String::from_utf8(r.bytes()?.to_vec()).ok()?;
         r.byte()?;
-        Some(Settings { person, host, pace: r.num()?, name: String::new() })
+        let pace = r.num()?;
+        let mark = if person == SIGNER { Some(r.array()?) } else { None };
+        Some(Settings { person, host, pace, name: String::new(), mark })
     }
 }
 
@@ -204,6 +237,7 @@ impl Inner {
                 Err("These words belong to a different key.".into())
             };
         }
+        // There is none for a signing device.
         let words = PEOPLE.get(usize::from(self.settings.person)).ok_or("There are four sets of test words.")?;
         Ok(SoftDevice(suite_core::keys::seed(words)?))
     }
@@ -265,6 +299,7 @@ impl App {
                 generation: 0,
                 lost: None,
                 found: None,
+                signer: Signing::default(),
             }),
             calls: Arc::default(),
         };
@@ -366,6 +401,7 @@ impl App {
                     host: host_in(a.text()?)?,
                     pace: a.num::<u64>()?.clamp(1, 60),
                     name: a.text()?.trim().into(),
+                    mark: None,
                 };
                 i.device(None)?;
                 if what == "setup" {
@@ -416,6 +452,7 @@ impl App {
                     host: host_in(a.text()?)?,
                     pace: a.num::<u64>()?.clamp(1, 60),
                     name: a.text()?.trim().into(),
+                    mark: None,
                 };
                 let device = i.device(Some(words))?;
                 if what == "begin" {
@@ -451,6 +488,7 @@ impl App {
                     host: host_in(a.text()?)?,
                     pace: a.num::<u64>()?.clamp(1, 60),
                     name: a.text()?.trim().into(),
+                    mark: None,
                 };
                 let branch = Branch { key: p.branch.key, chain: p.branch.chain };
                 // A phone that uses this key began with the same branch. Taking its place needs the next one, and so the words.
@@ -470,6 +508,44 @@ impl App {
                 self.settle(&mut i, phone)?;
                 return Ok(state(&i).into_bytes());
             }
+            // As `begin` and `back`, with a key on a signing device: they say what it has to be asked for.
+            "begin-signer" | "back-signer" => {
+                if i.shared.is_some() {
+                    return Err("The app is already set up.".into());
+                }
+                let host = host_in(a.text()?)?;
+                let pace = a.num::<u64>()?.clamp(1, 60);
+                let name: String = a.text()?.trim().into();
+                // Somebody who was just told of an earlier phone, or asked for a name, goes on with the same device.
+                let goes_on = match what {
+                    "back-signer" => i.signer.before.take().is_some(),
+                    _ => std::mem::take(&mut i.signer.nameless),
+                };
+                if !goes_on {
+                    i.signer = Signing::default();
+                    i.settings.mark = None;
+                }
+                i.settings = Settings { person: SIGNER, host, pace, name, mark: i.settings.mark };
+                i.found = None;
+                if what == "begin-signer" {
+                    i.asking = Some(Asking { why: Why::Begin, requests: Given::requests(0, 0), answers: vec![] });
+                } else {
+                    let days: f64 = a.num()?;
+                    i.lost = (days > 0.0).then(|| clock().saturating_sub((days * 86_400.0) as u64));
+                    i.signer.best = None;
+                    i.asking = Some(search(0));
+                }
+                self.onward(&mut i)?;
+                return Ok(state(&i).into_bytes());
+            }
+            // The CBOR request for the one that is waiting, as Allodial Key takes it.
+            "device-ask" => return self.device_ask(&i),
+            // What Allodial Key gave back for it.
+            "device-answer" => {
+                let raw = a.bytes()?;
+                self.device_answer(&mut i, raw)?;
+                return Ok(state(&i).into_bytes());
+            }
             // Whether these are the words of the key that this phone uses.
             "mine" => {
                 i.shared()?;
@@ -486,6 +562,9 @@ impl App {
             }
             "refuse" => {
                 i.asking = None;
+                if i.shared.is_none() {
+                    (i.signer, i.found) = (Signing::default(), None);
+                }
                 return Ok(state(&i).into_bytes());
             }
             "host" => {
@@ -1087,9 +1166,88 @@ impl App {
     /// Somebody pressed the button.
     fn approve(&self, i: &mut Inner, words: Option<&str>) -> Result<(), String> {
         let device = i.device(words)?;
-        let mut asking = i.asking.take().ok_or("The device isn’t asked for anything.")?;
+        let asking = i.asking.as_ref().ok_or("The device isn’t asked for anything.")?;
+        let answer = device.answer(&asking.requests[asking.answers.len()], &mut random);
+        // A request that the device refuses isn't asked again.
+        let answer = answer.inspect_err(|_| i.asking = None)?;
+        self.answered(i, answer)
+    }
+
+    /// The request that is waiting, for Allodial Key.
+    fn device_ask(&self, i: &Inner) -> Out {
+        if i.settings.person != SIGNER {
+            return Err("There is no signing device.".into());
+        }
+        let asking = i.asking.as_ref().ok_or("The device isn’t asked for anything.")?;
         let q = &asking.requests[asking.answers.len()];
-        asking.answers.push(device.answer(q, &mut random)?);
+        let kept = i.shared.as_ref().map(|s| (s, asked(q)));
+        let mut number = [0; 32];
+        if q.is_random() {
+            // The same request has to come again with the same number, also after the app was closed. With a new one each time, a
+            // dishonest device could break off until it likes the result.
+            let (s, note) = kept.as_ref().ok_or(NOT_ASKED)?;
+            match s.keep.get(note).map_err(|e| e.to_string())? {
+                Some(had) => number = had.try_into().map_err(|_| "The saved messages can’t be read.")?,
+                None => {
+                    random(&mut number);
+                    let note = [(note.clone(), Some(number.to_vec()))];
+                    s.keep.write(&note).map_err(|e| format!("Couldn’t save. {e}"))?;
+                }
+            }
+        }
+        let own = i.shared.as_ref().map(|s| lock(&s.phone).watch().clone());
+        q.ask(own.as_ref(), &number).ok_or_else(|| NOT_ASKED.into())
+    }
+
+    /// Checks what came and goes on with it as if the device had been asked directly.
+    fn device_answer(&self, i: &mut Inner, raw: &[u8]) -> Result<(), String> {
+        if i.settings.person != SIGNER {
+            return Err("There is no signing device.".into());
+        }
+        let asking = i.asking.as_ref().ok_or("The device isn’t asked for anything.")?;
+        let q = asking.requests[asking.answers.len()].clone();
+        let reply = Reply::read(raw).ok_or(NOT_ASKED)?;
+        let [mark] = reply.marks[..] else { return Err(SEVERAL.into()) };
+        if i.settings.mark.is_some_and(|had| had != mark) {
+            return Err(ANOTHER.into());
+        }
+        let note = asked(&q);
+        let mut number = [0; 32];
+        if q.is_random() {
+            let s = i.shared()?;
+            let had = s.keep.get(&note).map_err(|e| e.to_string())?.ok_or(NOT_ASKED)?;
+            number = had.try_into().map_err(|_| NOT_ASKED)?;
+        }
+        let own = i.shared.as_ref().map(|s| lock(&s.phone).watch().clone());
+        let answer = q.answered(&reply.result, own.as_ref(), &number).ok_or(NOT_ASKED)?;
+        i.settings.mark = Some(mark);
+        if q.is_random() {
+            let s = i.shared()?;
+            self.answered(i, answer)?;
+            return s.keep.write(&[(note, None)]).map_err(|e| format!("Couldn’t save. {e}"));
+        }
+        if i.shared.is_none() {
+            i.signer.had.push((q, answer.clone()));
+        }
+        self.answered(i, answer)?;
+        self.onward(i)
+    }
+
+    /// Answers what the device has given already.
+    fn onward(&self, i: &mut Inner) -> Result<(), String> {
+        while let Some(a) = i.asking.as_ref() {
+            let q = &a.requests[a.answers.len()];
+            let Some((_, had)) = i.signer.had.iter().find(|(had, _)| had == q) else { break };
+            let had = had.clone();
+            self.answered(i, had)?;
+        }
+        Ok(())
+    }
+
+    /// One answer for what is waiting, and what follows once all are there.
+    fn answered(&self, i: &mut Inner, answer: Answer) -> Result<(), String> {
+        let mut asking = i.asking.take().ok_or("The device isn’t asked for anything.")?;
+        asking.answers.push(answer);
         if asking.answers.len() < asking.requests.len() {
             i.asking = Some(asking);
             return Ok(());
@@ -1100,6 +1258,43 @@ impl App {
                 let g = given(&asking.answers, 0, 0)?;
                 let phone = Phone::new(&i.settings.name, g, i.settings.pace, clock());
                 self.settle(i, phone)
+            }
+            Why::Begin => {
+                let g = given(&asking.answers, 0, 0)?;
+                // As in `begin-part`: a phone that uses this key began with the same branch.
+                let there = away::find(&g.branch, i.settings.pace, &line::at(&i.settings.host), clock(), None);
+                if let Some(f) = there.map_err(|e| e.to_string())? {
+                    i.signer.before = Some(f.contacts());
+                    return Ok(());
+                }
+                // As in `begin`: only somebody new is asked for a name.
+                if i.settings.name.is_empty() {
+                    i.signer.nameless = true;
+                    return Ok(());
+                }
+                let phone = Phone::new(&i.settings.name, g, i.settings.pace, clock());
+                self.settle(i, phone)
+            }
+            Why::Search(g) => {
+                let [Answer::Everyday(old)] = &asking.answers[..] else { return Err(NOT_ASKED.into()) };
+                let host = line::at(&i.settings.host);
+                let found = away::find(old, i.settings.pace, &host, clock(), i.lost).map_err(|e| e.to_string())?;
+                let none = found.is_none();
+                if let Some(f) = found {
+                    i.signer.best = Some((f, g));
+                }
+                let newest = i.signer.best.as_ref().map_or(0, |b| b.1);
+                // One that never wrote an address book may lie in between.
+                let over = none && (g > newest + 1 || i.signer.best.is_none() && g > 1);
+                if !over && g + 1 < GENERATIONS {
+                    i.asking = Some(search(g + 1));
+                    return Ok(());
+                }
+                let (found, generation) = i.signer.best.take().ok_or(NOTHING_THERE)?;
+                let requests = found.requests(generation + 1);
+                (i.generation, i.found) = (generation, Some(found));
+                i.asking = Some(Asking { why: Why::Restore, requests, answers: vec![] });
+                Ok(())
             }
             Why::Find => {
                 let [Answer::Everyday(old)] = &asking.answers[..] else { return Err("This isn’t a key.".into()) };
@@ -1112,9 +1307,18 @@ impl App {
             }
             Why::Restore => {
                 let found = i.found.take().ok_or("The address book was deleted.")?;
+                let (contacts, left_out) = (found.contacts(), found.left_out.clone());
                 let g = given(&asking.answers, i.generation + 1, found.book.seal_generation)?;
                 let phone = found.phone(g, clock(), r).map_err(|e| e.to_string())?;
-                self.settle(i, phone)
+                self.settle(i, phone)?;
+                if i.settings.person == SIGNER {
+                    i.signer = Signing { restored: Some((contacts, left_out)), ..Signing::default() };
+                    // Telling the contacts goes on by itself.
+                    let s = i.shared()?;
+                    let next = lock(&s.phone).moves().into_iter().next();
+                    i.asking = next.map(|(n, q)| Asking { why: Why::Move(n), requests: vec![q], answers: vec![] });
+                }
+                Ok(())
             }
             Why::Move(n) => {
                 let s = i.shared()?;
@@ -1156,9 +1360,7 @@ impl App {
 
     /// A new phone for somebody who has their words.
     fn back(&self, i: &mut Inner, device: &SoftDevice, lost: Option<u64>) -> Out {
-        let (found, generation) = self
-            .last(i, device, lost)?
-            .ok_or("This server has no contacts for this key. Is it the server you used before?")?;
+        let (found, generation) = self.last(i, device, lost)?.ok_or(NOTHING_THERE)?;
         let (contacts, left_out) = (found.contacts(), found.left_out.clone());
         let g = given(&answers(device, &found.requests(generation + 1))?, generation + 1, found.book.seal_generation)?;
         let phone = found.phone(g, clock(), &mut random).map_err(|e| e.to_string())?;
@@ -1181,6 +1383,8 @@ impl App {
         let mut c = phone.changes();
         c.push(("settings".into(), Some(i.settings.write())));
         keep.write(&c).map_err(|e| e.to_string())?;
+        // Nothing is left of setting up with a device, also if the phone was set up with words after all. `state` would still say it.
+        i.signer = Signing::default();
         self.start(i, phone, keep);
         Ok(())
     }
@@ -1188,6 +1392,16 @@ impl App {
 
 fn answers(device: &SoftDevice, requests: &[Request]) -> Result<Vec<Answer>, String> {
     requests.iter().map(|q| device.answer(q, &mut random)).collect()
+}
+
+fn search(generation: u32) -> Asking {
+    let q = Request::Everyday { wallet: CHAT, generation };
+    Asking { why: Why::Search(generation), requests: vec![q], answers: vec![] }
+}
+
+/// The note with the random number for a request. It isn't among the notes that are read at the start.
+fn asked(q: &Request) -> String {
+    format!("p/asked/{}", hexed(&suite_core::crypto::sha256(&q.write())))
 }
 
 fn given(a: &[Answer], generation: u32, seal_generation: u32) -> Result<Given, String> {
@@ -1240,9 +1454,10 @@ fn state(i: &Inner) -> String {
         if let Some(a) = &i.asking {
             let k = a.answers.len();
             j.key("device").object(|j| {
+                j.flag("signer", i.settings.person == SIGNER);
                 let why = match a.why {
-                    Why::Setup => "setup",
-                    Why::Find => "find",
+                    Why::Setup | Why::Begin => "setup",
+                    Why::Search(_) | Why::Find => "find",
                     Why::Restore => "restore",
                     Why::Move(_) => "move",
                     Why::Proof(..) => "proof",
@@ -1253,6 +1468,17 @@ fn state(i: &Inner) -> String {
                 j.num("of", a.requests.len());
                 j.list("lines", |j| a.requests[k].screen().iter().for_each(|l| j.text(l)));
             });
+        }
+        // With a signing device: what `begin` and `back` say at once.
+        if let Some(n) = i.signer.before {
+            j.num("before", n);
+        }
+        if i.signer.nameless {
+            j.flag("nameless", true);
+        }
+        if let Some((n, left_out)) = &i.signer.restored {
+            j.num("restored", n);
+            j.list("restored_left_out", |j| left_out.iter().for_each(|n| j.text(n)));
         }
         if let Some(f) = &i.found {
             j.num("found", f.contacts());
@@ -1266,7 +1492,9 @@ fn state(i: &Inner) -> String {
         j.put("host", &shown_host(&i.settings.host));
         j.flag("guarded", Way::read(&i.settings.host).is_some());
         j.num("person", i.settings.person);
-        j.flag("own", i.settings.person == OWN);
+        // A key of their own, in words or on a device.
+        j.flag("own", matches!(i.settings.person, OWN | SIGNER));
+        j.flag("signer", i.settings.person == SIGNER);
         let p = lock(&s.phone);
         j.num("version", p.version);
         j.put("name", p.name());

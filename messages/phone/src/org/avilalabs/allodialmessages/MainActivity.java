@@ -779,6 +779,10 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == Signer.ASK) {
+            Signer.back(this, result, data);
+            return;
+        }
         Consumer<List<Uri>> then = picked;
         picked = null;
         if (request != PICK || result != RESULT_OK || data == null) return;

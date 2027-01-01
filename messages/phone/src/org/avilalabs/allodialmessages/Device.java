@@ -13,29 +13,33 @@ import org.json.JSONObject;
 
 /**
  * Asks for the key when something has to be signed or opened with it. Whoever has words of their own types them, and the phone forgets them
- * right after. With the test words this stands in for a signing device, and shows what that would show, word for word.
+ * right after. Whoever has a signing device confirms on that. With the test words this stands in for a signing device, and shows what that
+ * would show, word for word.
  */
 final class Device implements Layer {
     private final MainActivity on;
     private final FrameLayout all;
     private final LinearLayout screen;
     private final TextView step, found;
-    private final boolean own;
+    private final boolean own, signer;
     private String shown = "";
     private boolean busy;
 
     Device(MainActivity on) {
         this.on = on;
-        own = on.state().optBoolean("own");
+        signer = on.state().optBoolean("signer") || on.state().optJSONObject("device") != null
+            && on.state().optJSONObject("device").optBoolean("signer");
+        own = on.state().optBoolean("own") && !signer;
         all = new FrameLayout(on);
         all.setBackgroundColor(on.getColor(R.color.main));
         all.setClickable(true);
         LinearLayout c = Look.column(on);
         int side = Look.dp(on, 22);
         c.setPadding(side, own ? side : side * 2, side, side);
-        Look.add(c, Look.title(on, own ? "This needs your key" : "Your device"), 0);
-        Look.add(c, Look.text(on, own ? "Enter the words from your paper. They aren\'t saved on this phone." : "This page stands in "
-            + "for a signing device, for testing. It uses public test words.", 15, R.color.mid), 10);
+        Look.add(c, Look.title(on, signer ? "Confirm on your device" : own ? "This needs your key" : "Your device"), 0);
+        String missing = signer ? Signer.missing(on) : null;
+        Look.add(c, Look.text(on, missing != null ? missing : signer ? "Connect it to this phone with a cable." : own ? "Enter the words from your paper. They aren\'t "
+            + "saved on this phone." : "This page stands in for a signing device, for testing. It uses public test words.", 15, R.color.mid), 10);
         found = Look.add(c, Look.text(on, "", 16, R.color.ink), 18);
         screen = Look.column(on);
         screen.setBackground(Look.round(own ? on.getColor(R.color.side) : 0xff0d0d0d, Look.dp(on, 18)));
@@ -44,15 +48,17 @@ final class Device implements Layer {
         screen.setMinimumHeight(own ? 0 : Look.dp(on, 190));
         screen.setGravity(Gravity.CENTER_VERTICAL);
         Look.add(c, screen, own ? 14 : 24);
+        screen.setVisibility(signer ? View.GONE : View.VISIBLE);
         step = Look.add(c, Look.text(on, "", 14, R.color.dim), 10);
         step.setGravity(Gravity.CENTER_HORIZONTAL);
         LinearLayout r = Look.row(on);
         Typing[] t = {null};
-        TextView yes = Look.pill(on, Look.FULL, own ? "Confirm" : "Approve", () -> {
-            if (!own) on.act(() -> Core.json("approve"), on::fresh);
+        TextView yes = Look.pill(on, Look.FULL, signer ? "Continue" : own ? "Confirm" : "Approve", () -> {
+            if (signer) Signer.go(on);
+            else if (!own) on.act(() -> Core.json("approve"), on::fresh);
             else confirm(t[0]);
         });
-        Look.add(r, Look.pill(on, Look.SOFT, own ? "Not now" : "Refuse", on::refuse), 0, 0, 1);
+        Look.add(r, Look.pill(on, Look.SOFT, own || signer ? "Not now" : "Refuse", this::back), 0, 0, 1);
         Look.add(r, yes, 0, 0, 1);
         ((LinearLayout.LayoutParams) yes.getLayoutParams()).leftMargin = Look.dp(on, 10);
         if (own) Typing.ready(on, () -> {
@@ -94,6 +100,11 @@ final class Device implements Layer {
     }
 
     void show(JSONObject d) {
+        if (signer) {
+            found.setVisibility(View.GONE);
+            step.setVisibility(View.GONE);
+            return;
+        }
         if (d.toString().equals(shown)) return;
         shown = d.toString();
         screen.removeAllViews();
@@ -125,7 +136,10 @@ final class Device implements Layer {
         Look.rise(screen, 6);
     }
 
-    @Override public void back() { on.refuse(); }
+    @Override public void back() {
+        if (signer) Signer.stop(on);
+        else on.refuse();
+    }
 
     @Override public void backAt(float p) { all.setTranslationY(Look.dp(on, 48) * p); }
 

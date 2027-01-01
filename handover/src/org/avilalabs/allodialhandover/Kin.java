@@ -18,6 +18,8 @@ import java.util.Set;
  */
 public final class Kin {
     public static final String DRIVE = "org.avilalabs.allodialsuite", MESSAGES = "org.avilalabs.allodialmessages", PAY = "org.avilalabs.allodialpay";
+    /** Allodial Key, which gets no part of a key from anybody. It is asked for what a signing device has. */
+    public static final String KEY = "org.avilalabs.allodialkey";
     static final List<String> ALL = List.of(DRIVE, MESSAGES, PAY);
 
     private Kin() { }
@@ -26,7 +28,11 @@ public final class Kin {
     public static String called(String name) { return name.equals(DRIVE) ? "Drive" : name.equals(PAY) ? "Pay" : "Messages"; }
 
     public static boolean is(Context c, String name) {
-        if (name == null || !ALL.contains(name) || name.equals(c.getPackageName())) return false;
+        return name != null && ALL.contains(name) && !name.equals(c.getPackageName()) && same(c, name);
+    }
+
+    /** Whether an app is signed with exactly the certificates of this one. */
+    public static boolean same(Context c, String name) {
         Set<ByteBuffer> ours = signers(c, c.getPackageName());
         return !ours.isEmpty() && ours.equals(signers(c, name));
     }

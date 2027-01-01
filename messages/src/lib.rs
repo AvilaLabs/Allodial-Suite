@@ -2,6 +2,7 @@
 
 pub mod away;
 pub mod bell;
+pub mod cbor;
 pub mod change;
 pub mod crowd;
 pub mod device;

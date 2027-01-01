@@ -117,5 +117,7 @@
         <package android:name="org.avilalabs.allodialsuite" />
         <package android:name="org.avilalabs.allodialpay" />
         <package android:name="org.avilalabs.allodialkeyboard" />
+        <!-- It asks the signing device (Signer). -->
+        <package android:name="org.avilalabs.allodialkey" />
     </queries>
 </manifest>

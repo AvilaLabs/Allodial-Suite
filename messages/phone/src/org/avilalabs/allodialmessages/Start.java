@@ -59,6 +59,8 @@ final class Start extends Page {
     private static boolean fresh, seen;
     /** What Drive gave instead of words, or null. */
     private static byte[] given;
+    /** The key is on a signing device, so there are no words. */
+    private static boolean device;
 
     Start(MainActivity on) {
         super(on);
@@ -563,7 +565,7 @@ final class Start extends Page {
         title(c, "Where is your key?", 28);
         gap(c);
         way(c, "Use your key from Allodial Drive", "You don’t have to enter it again", this::ask);
-        way(c, "Enter my key", "Enter it from your paper", () -> go(this::have));
+        way(c, "Somewhere else", "On paper or on a signing device", () -> go(this::have));
         ends(c, null, null);
         return c;
     }
@@ -589,6 +591,7 @@ final class Start extends Page {
                 for (byte b : from) s.append(String.format("%02x", b));
                 drawing = s.toString();
                 given = part;
+                device = false;
                 begin();
             }
 
@@ -664,7 +667,9 @@ final class Start extends Page {
         LinearLayout c = page();
         title(c, "What’s a signing device?", 28);
         about(c);
-        ends(c, null, null);
+        // Somebody who has just written down a new key would lose it with that.
+        if (words.isEmpty()) ends(c, "I have one", this::signing);
+        else ends(c, null, null);
         return c;
     }
 
@@ -672,8 +677,8 @@ final class Start extends Page {
     static void about(LinearLayout c) {
         text(c, "A small device with its own screen and buttons that keeps your key offline, so malware on your phone can’t get it. You "
             + "can build one from an inexpensive board.", false);
-        text(c, "Messages doesn’t support signing devices yet. When you get one, create a new key on it. The words from this phone don’t "
-            + "belong on the device, and the device’s words don’t belong on this phone.", false);
+        text(c, "When you get one, create a new key on it. The words from this phone don’t belong on the device, and the device’s words "
+            + "don’t belong on this phone.", false);
         note(c, "It’s meant for long-term security, but it’s also new, and we don’t recommend it for important keys yet.");
     }
 
@@ -716,6 +721,7 @@ final class Start extends Page {
     private void create() {
         if (busy) return;
         given = null;
+        device = false;
         if (fresh && !words.isEmpty()) {
             go(this::written);
             return;
@@ -819,10 +825,20 @@ final class Start extends Page {
         title(c, "Where is your key?", 28);
         gap(c);
         way(c, "On paper", "Enter your key (12 or 24 words)", this::typed);
+        way(c, "On a signing device", "Connect it through the Allodial Key app", this::signing);
         way(c, "I’m not sure", "What to look for", () -> go(this::unsure));
-        note(c, "If your key is on a signing device, don’t enter it here. Messages doesn’t support those yet, so create a separate key.");
+        note(c, "If you have a signing device, don’t enter its key on this phone, even if you have it on paper.");
         ends(c, null, null);
         return c;
+    }
+
+    /** The key stays on the device. Words that were made here before don't count any more, and neither does a part from Drive. */
+    private void signing() {
+        given = null;
+        words = "";
+        device = true;
+        fresh = false;
+        begin();
     }
 
     private View unsure() {
@@ -849,6 +865,7 @@ final class Start extends Page {
 
     private void typed() {
         given = null;
+        device = false;
         Typing.ready(on, () -> go(this::type));
     }
 
@@ -940,6 +957,10 @@ final class Start extends Page {
             go(draft.code.isEmpty() ? this::connect : this::names);
             return;
         }
+        if (device) {
+            signer(null);
+            return;
+        }
         busy = true;
         String w = words;
         byte[] part = given;
@@ -1014,16 +1035,16 @@ final class Start extends Page {
             if (busy) return;
             String w = words, d = days.getText().toString().trim();
             Draft x = draft;
+            if (device) {
+                signer(d.isEmpty() ? "0" : d);
+                return;
+            }
             busy = true;
             on.hideKeys();
             on(go[0], false);
             on.act(() -> attempt(() -> {
                 var r = Core.json("back", w, x.code, pace(), "", d.isEmpty() ? "0" : d);
-                JSONArray out = r.optJSONArray("left_out");
-                int k = r.optInt("contacts");
-                left = (k == 0 ? "Your contact list is empty." : k == 1 ? "1 contact restored." : k + " contacts restored.")
-                    + (out == null || out.length() == 0 ? "" : " " + out.length()
-                    + " more were left out because their details changed after you added them.");
+                left = restored(r.optInt("contacts"), r.optJSONArray("left_out"));
                 ForApp.keep(on, w);
                 return x.invitation ? Core.json("accept", x.code, x.them, x.scanned && x.met ? 1 : 0).optInt("n") : 0;
             }), r -> ended(r, () -> {
@@ -1035,6 +1056,32 @@ final class Start extends Page {
     }
 
     private String left = "";
+
+    private static String restored(int k, JSONArray out) {
+        return (k == 0 ? "Your contact list is empty." : k == 1 ? "1 contact restored." : k + " contacts restored.")
+            + (out == null || out.length() == 0 ? "" : " " + out.length() + " more were left out because their details changed after you added them.");
+    }
+
+    private void signer(String days) { Signer.start(on, draft, days, Start::signed); }
+
+    /** The signing device is through. The page that asked for it may be gone, and then the one that is there goes on. */
+    private static void signed(MainActivity on, Draft d, int n, String wrong, JSONObject s) {
+        // A phone that is set up shows the app by now, and then this page is only there to finish.
+        Start p = on.front() instanceof Start k ? k : new Start(on);
+        p.draft = d;
+        p.has = true;
+        if (s.has("restored")) p.left = restored(s.optInt("restored"), s.optJSONArray("restored_left_out"));
+        if (n == BEFORE) p.go(p::before);
+        else if (n == NAMELESS) p.go(p::names);
+        else p.ended(new Result(n, wrong), () -> p.go(() -> p.failed(wrong)));
+    }
+
+    /** Android has ended the app while the key app was in front, and with it what the device had given. */
+    void again() {
+        go(this::have);
+        // An invitation that somebody brought is still kept, and is answered all the same.
+        if (Draft.is(on)) on.act(() -> Draft.kept(on), d -> { if (d != null) draft = d; });
+    }
 
     private static final int BEFORE = -1, NAMELESS = -2;
 
@@ -1062,6 +1109,7 @@ final class Start extends Page {
             boolean made = fresh, from = given != null, near = draft.scanned && draft.met;
             words = drawing = "";
             given = null;
+            device = false;
             fresh = seen = false;
             Draft.drop(on);
             draft = new Draft();

@@ -36,7 +36,7 @@ For each page we asked whether it would be good enough for a Bitcoin wallet.
 - The last page says what follows from your key in the app that you're in. It has the drawing of your key, which is the same in every app.
 - On a phone, an app that has your key can give another Allodial app its own part of it. You allow that with your fingerprint. The words aren't in it.
 - The invitation and the names come before the key. The app keeps them while you look for a pen.
-- With a signing device, Drive on a computer works today. Drive on a phone works by way of that computer. Messages needs a change in Allodial Key first.
+- With a signing device, Drive on a computer works today. Drive on a phone works by way of that computer. Messages works with one by way of the Allodial Key app on the same phone.
 
 
 ## 3. The pages
@@ -157,7 +157,7 @@ Built.
 >
 > For long-term security, use a signing device.
 
-Messages doesn't work with a signing device yet, so there the only way is **Create my key**, without the question. It tells about signing devices after the key is there.
+In Messages the only way on this page is **Create my key**, without the question. Whoever has a signing device says so under **Where is your key?** It tells about signing devices after the key is there.
 
 The cost has the first line of the page, in bright letters, and nobody gets to a key without it. All of this page has to be on the screen at normal letter
 size, on a small phone too. The simple way is the first of the two, because no signing device is recommended yet for a key that matters. That can change
@@ -229,7 +229,7 @@ Built.
 > *On a phone.* You prepare it once on a computer, with the Allodial Key app, and open Drive there with it. After that you can add this phone from there, and
 > you don't type your key on either.
 >
-> *In Messages.* Messages doesn't support signing devices yet. When you get one, create a new key on it. The words from this phone don't belong on
+> *In Messages.* When you get one, create a new key on it. The words from this phone don't belong on
 > the device, and the device's words don't belong on this phone.
 >
 > *On a computer.* Set up your signing device in the Allodial Key app on this computer, then come back here.
@@ -652,8 +652,8 @@ app or with two codes. One app can't check there who another one is, so handing 
 | **Drive on a phone** | By way of a computer. Open Drive there with the device, then "Add a device" | K1 in section 12, for doing it directly |
 | **Messages on a phone** | Not possible | K1 and K2 |
 
-So nobody types a word for Drive. For Messages the page says that it can't use a signing device yet, and that one shouldn't type its words for that. A
-separate key for Messages is the honest advice until K2 is there. It costs a second paper.
+So nobody types a word for Drive. For Messages the page **Where is your key?** has "On a signing device", which goes through the Allodial Key app
+on the same phone, and it says that one shouldn't type the device's words.
 
 When it's built, the phone shows this.
 
