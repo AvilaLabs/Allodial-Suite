@@ -124,7 +124,7 @@ final class Signer {
         } else if (s.has("before")) done.done(-1, null, s);
         else if (s.has("nameless")) done.done(-2, null, s);
         else if (!s.optBoolean("ready") || !d.invitation) done.done(0, wrong, s);
-        else on.act(() -> Core.json("accept", d.code, d.them, d.scanned && d.met ? 1 : 0).optInt("n"), n -> done.done(n, null, s),
+        else on.act(() -> Core.json("accept", d.code, d.them, d.scanned && d.met ? 1 : 0).optInt("n"), n -> done.done(n, wrong, s),
             no -> done.done(0, no, s));
     }
 }
