@@ -78,7 +78,6 @@ const FIRST = {
     "body": [
       { "text": "You wrote it down and checked it, so you can start. A key created on a {here} is called a hot seed, because the {here} goes online." },
       { "text": "For long-term security, you’ll want a key from a signing device, a small device that stays offline." },
-      { "when": "later", "text": "You’ll be able to move everything to a new key on a signing device. We’re still building that." },
       { "when": "now", "text": "You can move everything to a new key on a signing device at any time, in Settings." },
       { "link": "What’s a signing device?", "does": "signer" }
     ],
