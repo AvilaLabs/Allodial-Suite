@@ -40,7 +40,7 @@ await live('server-on', 7475, async (w) => {
     await one.kill(); await b.add([['No first.txt', 'x']]); await w.until('the first server isn’t needed any more', async () => (await a.names()).includes('No first.txt'), 60000);
 
     // back to this computer
-    await a.js(`go('storage')`); await pick(a, 'Move back to this computer'); w.check('it says what that means', /18 files/.test(await box(a)) && /is lost/.test(await box(a)) && /keep using the server/.test(await box(a)), await box(a)); await a.shot('server-on-back');
+    await a.js(`go('storage')`); await pick(a, 'Move back to this computer'); w.check('it says what that means', /18 files/.test(await box(a)) && /you’ll lose anything/.test(await box(a)) && /keep using the server/.test(await box(a)), await box(a)); await a.shot('server-on-back');
     await a.click(a.text('Cancel', 'dialog')); await sleep(1200); w.check('a no is a no here too', await there(a, Q));
     await pick(a, 'Move back to this computer'); await a.click(a.text('Move them back', 'dialog'));
     await w.until('they are here', () => a.js(`!S.place.server&&S.place.at===S.place.notes&&S.safe`), 60000); await sleep(300); w.check('and it says so', /Saved on this computer/.test(await foot(a)) && /Your files are on this computer/.test(await at(a)), await foot(a));
