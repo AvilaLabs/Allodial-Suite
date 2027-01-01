@@ -14,17 +14,16 @@ final class Signer {
     /** What MainActivity hears from the other app with. */
     static final int ASK = 8;
 
-    /** How setting up ended, as Start goes on with it. */
+    /** How setting up ended, as Start goes on with it. Android may have built the window anew meanwhile, so nothing of one is kept here. */
     interface Done {
         /** `n` is -1 if the key has an earlier phone, -2 if somebody new has no name yet, else whom the invitation is from, or 0. */
-        void done(int n, String wrong, JSONObject state);
+        void done(MainActivity on, Draft draft, int n, String wrong, JSONObject state);
     }
 
     private static boolean busy;
     private static Done then;
     /** The invitation that is answered once the phone is set up, or null. */
     private static Draft draft;
-    private static MainActivity from;
 
     private Signer() { }
 
@@ -32,7 +31,6 @@ final class Signer {
     static void start(MainActivity on, Draft d, String days, Done done) {
         if (busy) return;
         busy = true;
-        from = on;
         then = done;
         draft = d;
         on.act(() -> days == null ? Core.json("begin-signer", d.code, Start.pace(), d.name)
@@ -79,8 +77,6 @@ final class Signer {
 
     /** The key app is done. A no, or anything that went wrong there, was said there, and the page here stays. */
     static void back(MainActivity on, int result, Intent data) {
-        // Android may have built the window anew meanwhile, and then the page that waited is gone.
-        if (on != from) then = null;
         byte[] answer = null;
         try {
             if (result == MainActivity.RESULT_OK && data != null) answer = data.getByteArrayExtra("answer");
@@ -121,10 +117,10 @@ final class Signer {
         then = null;
         if (done == null) {
             if (wrong != null) on.tell(wrong);
-        } else if (s.has("before")) done.done(-1, null, s);
-        else if (s.has("nameless")) done.done(-2, null, s);
-        else if (!s.optBoolean("ready") || !d.invitation) done.done(0, wrong, s);
-        else on.act(() -> Core.json("accept", d.code, d.them, d.scanned && d.met ? 1 : 0).optInt("n"), n -> done.done(n, wrong, s),
-            no -> done.done(0, no, s));
+        } else if (s.has("before")) done.done(on, d, -1, null, s);
+        else if (s.has("nameless")) done.done(on, d, -2, null, s);
+        else if (!s.optBoolean("ready") || !d.invitation) done.done(on, d, 0, wrong, s);
+        else on.act(() -> Core.json("accept", d.code, d.them, d.scanned && d.met ? 1 : 0).optInt("n"), n -> done.done(on, d, n, wrong, s),
+            no -> done.done(on, d, 0, no, s));
     }
 }

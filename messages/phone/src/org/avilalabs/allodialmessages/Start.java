@@ -1062,13 +1062,18 @@ final class Start extends Page {
             + (out == null || out.length() == 0 ? "" : " " + out.length() + " more were left out because their details changed after you added them.");
     }
 
-    private void signer(String days) {
-        Signer.start(on, draft, days, (n, wrong, s) -> {
-            if (s.has("restored")) left = restored(s.optInt("restored"), s.optJSONArray("restored_left_out"));
-            if (n == BEFORE) go(this::before);
-            else if (n == NAMELESS) go(this::names);
-            else ended(new Result(n, wrong), () -> go(() -> failed(wrong)));
-        });
+    private void signer(String days) { Signer.start(on, draft, days, Start::signed); }
+
+    /** The signing device is through. The page that asked for it may be gone, and then the one that is there goes on. */
+    private static void signed(MainActivity on, Draft d, int n, String wrong, JSONObject s) {
+        // A phone that is set up shows the app by now, and then this page is only there to finish.
+        Start p = on.front() instanceof Start k ? k : new Start(on);
+        p.draft = d;
+        p.has = true;
+        if (s.has("restored")) p.left = restored(s.optInt("restored"), s.optJSONArray("restored_left_out"));
+        if (n == BEFORE) p.go(p::before);
+        else if (n == NAMELESS) p.go(p::names);
+        else p.ended(new Result(n, wrong), () -> p.go(() -> p.failed(wrong)));
     }
 
     private static final int BEFORE = -1, NAMELESS = -2;
