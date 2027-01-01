@@ -43,7 +43,7 @@ await live('server-on', 7475, async (w) => {
     await a.js(`go('storage')`); await pick(a, 'Move back to this computer'); w.check('it says what that means', /18 files/.test(await box(a)) && /is lost/.test(await box(a)) && /keep using the server/.test(await box(a)), await box(a)); await a.shot('server-on-back');
     await a.click(a.text('Cancel', 'dialog')); await sleep(1200); w.check('a no is a no here too', await there(a, Q));
     await pick(a, 'Move back to this computer'); await a.click(a.text('Move them back', 'dialog'));
-    await w.until('they are here', () => a.js(`!S.place.server&&S.place.at===S.place.notes&&S.safe`), 60000); await sleep(300); w.check('and it says so', /Saved on this computer/.test(await foot(a)) && /already on this computer/.test(await at(a)), await foot(a));
+    await w.until('they are here', () => a.js(`!S.place.server&&S.place.at===S.place.notes&&S.safe`), 60000); await sleep(300); w.check('and it says so', /Saved on this computer/.test(await foot(a)) && /Your files are on this computer/.test(await at(a)), await foot(a));
     await two.kill(); await w.stop(); await w.start(); await a.load(); await a.ready(); w.check('everything opens without any server', (await a.names()).length === 17 && await textOf(a, 'Before.txt') === 'still at the first' && await textOf(a, 'After.txt') === 'after the move');
     await a.add([['Home.txt', 'home']]); await a.safe(); two = await serve('second', Q); await sleep(15000); w.check('the other one gets nothing more, and is told to go nowhere', !(await b.names()).includes('Home.txt') && await there(b, Q) && !/moved/.test(await foot(b)), await foot(b));
   } finally { for (const p of others) p.kill('SIGKILL'); }

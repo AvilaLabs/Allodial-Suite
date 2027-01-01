@@ -518,7 +518,7 @@ final class KeyArt {
         private float wide() { return Math.min(getWidth(), Look.dp(getContext(), widest)); }
 
         @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
-            float w = wide(), h = b - t, top = h * .14f, all = h * .75f, one = all * .92f / 6;
+            float w = wide(), h = b - t, top = h * .125f, all = h * .73f, one = all * .92f / 6;
             for (int i = 0; i < getChildCount(); i++) {
                 View v = getChildAt(i);
                 int row = i % 6;

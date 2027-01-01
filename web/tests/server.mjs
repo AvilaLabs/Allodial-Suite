@@ -12,7 +12,7 @@ await live('server', 7470, async (w) => {
     await a.ready(); await a.add([['One.txt', 'secret words here'], ['Large.bin', 9000000], ...Array.from({ length: 30 }, (_, i) => [`${i}.txt`, `number ${i}`])]); await a.safe();
     w.check('it says where they are', /Saved on this computer/.test(await foot(a)), await foot(a)); w.check('it has what sharing takes', await a.js('S.sharing') === 'ready', await a.js('S.sharing'));
     // the sheet, and no
-    await a.js(`go('storage')`); await w.until('Storage says so too', async () => /already on this computer/.test(await at(a))); await a.shot('server-before');
+    await a.js(`go('storage')`); await w.until('Storage says so too', async () => /Your files are on this computer/.test(await at(a))); await a.shot('server-before');
     await a.click(a.text('Save to a server')); w.check('it says what a server is for', /keeps them safe if it breaks/.test(await box(a)), await box(a)); await a.shot('server-sheet');
     await a.click(a.text('Not now', 'dialog')); w.check('a no is a no', !(await box(a)));
     const connect = async (p, c) => { await p.js(`(()=>{const f=[...document.querySelectorAll('textarea.server-code')].at(-1);f.value=${JSON.stringify(c)}})()`); await p.click(p.text('Connect', 'dialog')); };

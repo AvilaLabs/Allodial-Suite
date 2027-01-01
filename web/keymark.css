@@ -82,7 +82,7 @@
 @keyframes opens { from { filter: grayscale(1); opacity: .3; transform: scale(.8); } }
 
 /* A piece of land with a stone at each corner, and the words in it. */
-.words { list-style: none; counter-reset: w; padding: 0; margin: 0; position: absolute; inset: 14% 8% 11% 13%; display: grid; grid-template: repeat(3, 1fr) 8% repeat(3, 1fr) / 1fr 1fr; align-items: center; }
+.words { list-style: none; counter-reset: w; padding: 0; margin: 0; position: absolute; inset: 12.5% 8% 14.5% 13%; display: grid; grid-template: repeat(3, 1fr) 8% repeat(3, 1fr) / 1fr 1fr; align-items: center; }
 .words li { counter-increment: w; font-size: 17px; }
 .words b { font-weight: 400; }
 .words li::before { content: counter(w); display: inline-block; width: 28px; font-size: 14px; color: var(--dim); }
